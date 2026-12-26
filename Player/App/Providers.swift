@@ -536,15 +536,34 @@ final class EmbyProvider: SourceProvider {
         if let item = try? await get("/Users/\(source.userId)/Items/\(file.id)"),
            let ms = item.arr("MediaSources").first {
             let msid = ms.str("Id") ?? file.id
-            for st in ms.arr("MediaStreams") where st.str("Type") == "Subtitle" && (st["IsExternal"] as? Bool) == true {
-                guard let idx = st.int("Index") else { continue }
-                var codec = (st.str("Codec") ?? "srt").lowercased()
-                if codec == "subrip" { codec = "srt" }
+            // 888 服务器外挂字幕按「偏好语言 → codec 优先级（ASS>SSA>SRT>VTT>SMI，
+            // 与本地 sidecar 同口径）→ 服务器原序」排序，起播默认选中的第一条才对。
+            // 图形轨（pgssub/dvdsub/dvb/xsub 等）过滤不挂：下载验真/副字幕都只认文本，
+            // 挂上只会报「未加载」假失败；内封图形轨仍在片源里走引擎，不受影响。
+            // 未知 codec 同样不挂（Stream.<未知> 验真必拒），只认文本白名单并归一扩展名。
+            let textCodec888: [String: String] = [
+                "ass": "ass", "ssa": "ssa", "srt": "srt", "subrip": "srt",
+                "vtt": "vtt", "webvtt": "vtt", "smi": "smi", "sami": "smi",
+                "lrc": "lrc", "sbv": "sbv",
+            ]
+            var serverSubs888: [(lang: Bool, rank: Int, order: Int, url: URL)] = []
+            for (order, st) in ms.arr("MediaStreams").enumerated()
+            where st.str("Type") == "Subtitle" && (st["IsExternal"] as? Bool) == true {
+                guard let idx = st.int("Index"),
+                      let codec = textCodec888[(st.str("Codec") ?? "srt").lowercased()] else { continue }
                 let path = source.kind == .jellyfin
                     ? "/Videos/\(file.id)/\(msid)/Subtitles/\(idx)/0/Stream.\(codec)"
                     : "/Videos/\(file.id)/\(msid)/Subtitles/\(idx)/Stream.\(codec)"
-                if let u = URL(string: base + path + "?api_key=\(source.token)") { p.subtitleFiles.append(u) }
+                guard let u = URL(string: base + path + "?api_key=\(source.token)") else { continue }
+                let langName = [st.str("Language"), st.str("DisplayTitle")].compactMap { $0 }.joined(separator: " ")
+                serverSubs888.append((SubtitleService.trackMatchesPreferred(langName),
+                                      SubtitleService.formatRank888(codec), order, u))
             }
+            p.subtitleFiles += serverSubs888.sorted {
+                if $0.lang != $1.lang { return $0.lang && !$1.lang }
+                if $0.rank != $1.rank { return $0.rank > $1.rank }
+                return $0.order < $1.order
+            }.map(\.url)
         }
         return p
     }
@@ -589,7 +608,7 @@ final class AliyunProvider: SourceProvider {
         if !source.token.isEmpty, let e = source.tokenExpiry, e > Date() { return }
         // 875 轮换档：刷新前先拉别台最新令牌，拉到的令牌还有效就不刷（旧 rt 可能已作废）
         let before875 = source.refreshToken
-        source = await ICloudFolderSync874.beforeRefresh875(source)
+        source = await FSyncBridge890.beforeRefresh890(source)
         if source.refreshToken != before875, !source.token.isEmpty,
            (source.tokenExpiry ?? .distantPast) > Date() { return }
         guard !source.refreshToken.isEmpty else { throw AppError.message("请先扫码登录阿里云盘") }
@@ -605,7 +624,7 @@ final class AliyunProvider: SourceProvider {
         if let rt = o.str("refresh_token") { source.refreshToken = rt }
         source.tokenExpiry = Date().addingTimeInterval(Double(o.int("expires_in") ?? 7000) - 120)
         await SourceStore.shared.updateCredentials(source)
-        await ICloudFolderSync874.afterRefresh875(source)   // 875 刷新后立即发布新令牌
+        await FSyncBridge890.afterRefresh890(source)   // 875 刷新后立即发布新令牌
     }
 
     func call(_ path: String, _ body: [String: Any]) async throws -> [String: Any] {
@@ -915,7 +934,7 @@ final class BaiduProvider: SourceProvider {
         if !source.token.isEmpty, let e = source.tokenExpiry, e > Date() { return }
         // 875 轮换档：刷新前先拉别台最新令牌
         let before875 = source.refreshToken
-        source = await ICloudFolderSync874.beforeRefresh875(source)
+        source = await FSyncBridge890.beforeRefresh890(source)
         if source.refreshToken != before875, !source.token.isEmpty,
            (source.tokenExpiry ?? .distantPast) > Date() { return }
         guard !source.refreshToken.isEmpty else { throw AppError.message("请先登录百度网盘") }
@@ -926,7 +945,7 @@ final class BaiduProvider: SourceProvider {
         source.refreshToken = o.str("refresh_token") ?? source.refreshToken
         source.tokenExpiry = Date().addingTimeInterval(Double(o.int("expires_in") ?? 2_592_000) - 600)
         await SourceStore.shared.updateCredentials(source)
-        await ICloudFolderSync874.afterRefresh875(source)   // 875 刷新后立即发布
+        await FSyncBridge890.afterRefresh890(source)   // 875 刷新后立即发布
     }
 
     func list(_ dir: RemoteFile?) async throws -> [RemoteFile] {

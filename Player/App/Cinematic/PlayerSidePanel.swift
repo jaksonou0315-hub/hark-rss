@@ -133,7 +133,7 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
     let audios: [(id: String, name: String, source: String)]
     @Binding var selectedSubtitle: String?      // nil = 关闭
     @Binding var selectedAudio: String
-    @Binding var delay: Double                  // -5...5 秒（存量超界时滑杆范围临时扩到存量，见 delayRange818）
+    @Binding var delay: Double                  // 888 统一 -10...10 秒（与控制器 clamp/持久化一致）
     var delayEnabled = true
     /// 851 延迟禁用原因（原生内核空实现），显示在滑杆下方
     var delayNote851: String? = nil
@@ -143,8 +143,6 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
     /// 818 操控设置 btnSub/btnAudio 真生效：关掉的页签不显示（样式随字幕）；两个都关时兜底全显
     var showSubtitleTab = true
     var showAudioTab = true
-    /// 818 存量延迟超 ±5（旧版 chips 无上限攒的）：滑杆范围扩到含存量，首拖不跳回 ±5，文本照实显示
-    @State private var delayRange818: ClosedRange<Double> = -5...5
     var onSearchOnline: () -> Void
     var onClose: () -> Void
     /// 原字幕面板多出的功能（副字幕 / AI 翻译 / 导入等），挂在字幕页签下方不丢
@@ -191,9 +189,9 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
                     }
                     Text("同步").font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).padding(.leading, 4)
                     HStack(spacing: 10) {
-                        Button("−") { delay = max(delayRange818.lowerBound, delay - 0.1) }
-                        Slider(value: $delay, in: delayRange818, step: 0.1).tint(.white)
-                        Button("+") { delay = min(delayRange818.upperBound, delay + 0.1) }
+                        Button("−") { delay = max(-10, delay - 0.1) }
+                        Slider(value: $delay, in: -10...10, step: 0.1).tint(.white)
+                        Button("+") { delay = min(10, delay + 0.1) }
                         Text(String(format: "%.1fs", delay)).font(.system(size: 13).monospacedDigit())
                             .foregroundStyle(.white.opacity(0.6)).frame(width: 40, alignment: .trailing)
                     }
@@ -221,11 +219,6 @@ struct SubtitleAudioPanel<Extras: View, StyleContent: View>: View {
                 }
             }
             .padding(.bottom, 16)
-            .onAppear {
-                // 818 存量超 ±5 时把滑杆范围扩到存量（向上取整到 0.5），首拖从真实值走不跳回
-                if delay > 5 { delayRange818 = -5...(delay * 2).rounded(.up) / 2 }
-                else if delay < -5 { delayRange818 = (delay * 2).rounded(.down) / 2...5 }
-            }
         }
     }
 
@@ -345,11 +338,8 @@ struct CPSubtitleAudioSidePanel: View {
                 set: { v in vm.controller?.setSubDelay851(seconds: v) }
             ),
             delayEnabled: vm.controller?.subDelaySupported851 ?? false,
-            delayNote851: (vm.controller != nil && vm.controller?.subDelaySupported851 == false)
-                ? (vm.controller?.request.hls115 == true
-                    ? "115 HLS 原生内核不支持字幕延迟"
-                    : "原生内核不支持字幕延迟，导入外挂字幕切换 MPV 后可调")
-                : nil,
+            // 888 说明走控制器统一口径：不支持原因，或 AV+外挂副字幕时「移的是副字幕」
+            delayNote851: vm.controller?.subDelayNote888,
             width: width,
             tab: $tab,
             showSubtitleTab: showSubtitleTab,

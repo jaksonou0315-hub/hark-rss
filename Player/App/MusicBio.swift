@@ -317,6 +317,7 @@ struct AlbumBlurb: View {
     var title: String
     var artist: String
     var ink806: Color? = nil   // 806 专辑页按封面明暗显式传墨色
+    var inset889: CGFloat = 20   // 889 内部横边距：手机/单栏 20 原样；宽屏左栏传 0，靠左栏容器 28 对齐封面/标题/按钮边缘
     @State private var r: MusicBioResult?
     @State private var full = false
     @Environment(\.colorScheme) private var scheme739   // 739 专辑页浅底黑字
@@ -332,7 +333,7 @@ struct AlbumBlurb: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .padding(.horizontal, 20).padding(.top, 16)
+                .padding(.horizontal, inset889).padding(.top, 16)   // 889 宽屏左栏 inset889=0，总边距=左栏容器 28
                 .sheet(isPresented: $full) { BioFullSheet(title: title, text: t, source: r?.source).sheetSize623(.fixed, corner787: 38) }
             }
         }

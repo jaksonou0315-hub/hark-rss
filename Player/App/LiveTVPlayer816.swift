@@ -42,19 +42,25 @@ struct LivePlayer816: View {
 
     var body: some View {
         GeometryReader { outer858 in
-        // 858 iPad 横屏内容宽 900→1120 与主页同口径，视频/信息/节目同宽对齐；
-        // 手机与 iPad 竖屏不变
-        let wide858 = Device.isPad && outer858.size.width > outer858.size.height
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                videoArea
-                if let c = channel { info(c) }
-                controls(wide858: wide858)
-                if let c = channel { programArea(c) }
-                Color.clear.frame(height: 90)
+        // 891 iPad 横屏改左右分栏一屏放完（同音乐 890）：左视频+全部播放
+        // 功能、右接下来；无节目单数据整栏居中不留空右栏，不再下滑找控件。
+        // 手机与 iPad 竖屏/分屏原 ScrollView 单栏不变
+        let wide891 = Device.isPad && outer858.size.width > outer858.size.height
+            && outer858.size.width >= 900
+        if wide891 {
+            wideContent891(size: outer858.size)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    videoArea
+                    if let c = channel { info(c) }
+                    controls()
+                    if let c = channel { programArea(c) }
+                    Color.clear.frame(height: 90)
+                }
+                .padding(.horizontal, 20).padding(.top, 14)
+                .frame(maxWidth: 900).frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, 20).padding(.top, 14)
-            .frame(maxWidth: wide858 ? 1120 : 900).frame(maxWidth: .infinity)
         }
         }
         .background(LiveBG816().ignoresSafeArea())
@@ -84,6 +90,92 @@ struct LivePlayer816: View {
         .onChange(of: store.programs) { _, _ in refreshUpcoming875() }
         .task { await tickLoop818() }
         .onChange(of: store.channels) { _, _ in channelsChanged818() }
+    }
+
+    // 891 iPad 横屏分栏：有接下来节目才分栏（upcoming875 真数据驱动）；
+    // 左栏宽按右栏预留 340+间距算并封顶 760，视频 16:9 高+信息+控件
+    // 一屏内放完（11 寸横屏左 760→视频 428+信息约100+控件90+间距36
+    // ≈654 < 可用高约760）；右栏节目卡两列纵滚，页面本身不滚
+    @ViewBuilder private func wideContent891(size: CGSize) -> some View {
+        let hasNext891 = !upcoming875.isEmpty
+        if hasNext891, let c = channel {
+            let leftW891: CGFloat = min(880, size.width - 40 - 24 - 340,
+                                        max(560, (size.height - 240) * 16 / 9))
+            HStack(alignment: .top, spacing: 24) {
+                leftColumn891(width: leftW891, channel: c, showPrograms: false)
+                programAreaWide891(c)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 16)
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .animation(.spring(response: 0.45, dampingFraction: 0.86), value: hasNext891)
+        } else {
+            // 无节目单数据：整个播放区居中，宽按可用高反推防超高
+            // （信息+控件+接下来空态+间距预留约 330）
+            let centerW891: CGFloat = min(900, size.width - 40,
+                                          max(480, (size.height - 330) * 16 / 9))
+            VStack {
+                Spacer(minLength: 0)
+                if let c = channel {
+                    leftColumn891(width: centerW891, channel: c, showPrograms: true)
+                } else {
+                    videoArea.frame(width: centerW891)
+                    controls(wide858: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .frame(width: size.width, height: size.height)
+            .animation(.spring(response: 0.45, dampingFraction: 0.86), value: hasNext891)
+        }
+    }
+
+    // 891 左栏/居中栏同一组：视频（含 LIVE/线路/PiP/AirPlay/全屏）+
+    // 台名信息 + 上一台/播放/下一台/收藏；showPrograms 时带接下来空态
+    // 与完整节目单入口（无数据居中态不丢入口）
+    private func leftColumn891(width: CGFloat, channel c: LiveChannel816,
+                               showPrograms: Bool) -> some View {
+        // 894 恢复 891 顺序（视频→台名信息→控件），只把控件位置放好：
+        // 视频下 16 接台名、台名下 20 接控件，控件 560 封顶居中
+        // （controls wide858），整组在左栏垂直居中不沉底不贴边
+        VStack(alignment: .leading, spacing: 0) {
+            videoArea
+            info(c).padding(.top, 16)
+            controls(wide858: true).padding(.top, 20)
+            if showPrograms { programArea(c).padding(.top, 18) }
+        }
+        .frame(width: width)
+        .frame(maxHeight: .infinity, alignment: .center)
+    }
+
+    // 891 右栏接下来：标题+完整节目单入口，节目卡两列纵滚（卡仍
+    // 871 的 172 宽大卡+铃铛提醒，右栏约 370 起两列刚好）
+    private func programAreaWide891(_ c: LiveChannel816) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("接下来").font(.system(size: 20, weight: .bold))
+                Spacer()
+                if path871 != nil {
+                    Button {
+                        wasPlayingGuide875 = engine.isPlaying || engine.state == .loading
+                        inGuide875 = true
+                        path871?.wrappedValue.append(.guide)
+                    } label: {
+                        Text("完整节目单 ›").font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .frame(height: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("完整节目单")
+                }
+            }
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: [GridItem(.fixed(172), spacing: 14),
+                                    GridItem(.fixed(172), spacing: 14)],
+                          alignment: .leading, spacing: 18) {
+                    ForEach(upcoming875, id: \.stableID818) { p in nextCard871(c, p) }
+                }
+                .padding(.bottom, 16)
+            }
+        }
     }
 
     // 878 编译修复：body 处理逻辑拆命名函数，防 type-check 超时

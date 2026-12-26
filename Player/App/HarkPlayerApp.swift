@@ -26,7 +26,7 @@ struct HarkPlayerApp: App {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 800 << 20)
         _ = AppActivity.shared
         MPVGuard.checkLastRun()
-        Task { @MainActor in KeyboardIdle.shared.start(); AutoScan.shared.start(); AudiobookListenLog.shared.start(); ICloudFolderSync874.shared.start874() }     // 1.23.272 有声书今日收听统计（只观察播放器）；874 iCloud 文件夹同步恢复授权+启动拉取
+        Task { @MainActor in KeyboardIdle.shared.start(); AutoScan.shared.start(); AudiobookListenLog.shared.start(); FSyncBridge890.shared.start890() }     // 1.23.272 有声书今日收听统计（只观察播放器）；874 iCloud 文件夹同步恢复授权+启动拉取
     }
 
     var body: some Scene {

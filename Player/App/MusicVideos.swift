@@ -158,7 +158,6 @@ struct MusicMVGrid: View {
     var showArtist = true
     var sub597 = false
     @Environment(\.musicWidth) private var mWidth
-    @Environment(\.horizontalSizeClass) private var hSize
 
     var body: some View {
         if list.isEmpty {
@@ -166,7 +165,8 @@ struct MusicMVGrid: View {
                 .font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 20)
         } else {
             // 597 行距 18（列距 12 在 mvColumns）；其他入口原 12
-            LazyVGrid(columns: MusicLayout.mvColumns(mWidth, hSize), alignment: .leading,
+            // 889 MV 列数按实际宽连续增（旧版 compact 恒 2 列，分屏宽窗口卡拉得过大）
+            LazyVGrid(columns: MusicAdaptive889.mvColumns(mWidth), alignment: .leading,
                       spacing: sub597 ? 18 : 12) {
                 ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist, sub597: sub597) }
             }

@@ -1,8 +1,8 @@
 import Foundation
 import UIKit
 
-// MARK: - 880 旧网盘快照同步已删，只留 iCloud 同步
-// 本文件只剩 iCloud 同步复用的 SyncDrive 身份/打包工具与 DriveSave 用的 115 上传。
+// MARK: - 880 旧网盘快照同步已删
+// 本文件只剩多设备同步（FolderSync）复用的 SyncDrive 身份/打包工具与 DriveSave 用的 115 上传。
 
 /// One drive's hidden folder.
 protocol SyncDriveIO: AnyObject {
@@ -15,20 +15,114 @@ protocol SyncDriveIO: AnyObject {
 enum SyncDrive {
     static let folder = ".harkplayer"
 
+    /// 895 Critical3：身份键会进同步条目 ID 与同步文件，host 里内嵌的
+    /// user:pass@、签名/令牌 query、fragment、路径令牌段必须先剥掉，
+    /// 否则密码/令牌明文落进别台设备与 iCloud 文件夹。无秘密的 host
+    /// 保持原样（不重序列化），已发布的身份键不漂移。
+    static func sanitizedHostForIdentity(_ raw: String) -> String {
+        var h = raw.trimmed.lowercased()
+        // fragment 不进身份
+        if let hash = h.firstIndex(of: "#") { h = String(h[..<hash]) }
+        // query：只留非秘密参数（原顺序），秘密参数整段丢弃
+        if let q = h.firstIndex(of: "?") {
+            let head = String(h[..<q])
+            let query = String(h[h.index(after: q)...])
+            let kept = query.split(separator: "&", omittingEmptySubsequences: true)
+                .map(String.init)
+                .filter { pair in
+                    let name = pair.split(separator: "=", maxSplits: 1)
+                        .first.map(String.init) ?? pair
+                    return !isSecretQueryName(name)
+                }
+            h = kept.isEmpty ? head : head + "?" + kept.joined(separator: "&")
+        }
+        // userinfo：authority 段（scheme:// 之后、首个 / 之前；无 scheme
+        // 时为首个 / 之前）里的 user:pass@ 整段剥掉
+        let authorityStart: String.Index
+        if let scheme = h.range(of: "://") {
+            authorityStart = scheme.upperBound
+        } else {
+            authorityStart = h.startIndex
+        }
+        let authorityEnd = h[authorityStart...].firstIndex(of: "/") ?? h.endIndex
+        if let at = h[authorityStart..<authorityEnd].lastIndex(of: "@") {
+            h = String(h[..<authorityStart]) + String(h[h.index(after: at)...])
+        }
+        // 路径令牌段：/token/<值>/、/auth/<值> 等命名段的值脱敏，
+        // JWT 形态的段整段脱敏（与 FSyncDomains890C.cleanURL890 同口径）
+        h = scrubPathTokens(h)
+        while h.hasSuffix("/") { h.removeLast() }
+        return h
+    }
+
+    /// query 参数名是否秘密类：按 -/_ 切词判组件，避免 author 误伤 auth
+    static func isSecretQueryName(_ rawName: String) -> Bool {
+        let name = rawName.lowercased()
+            .removingPercentEncoding ?? rawName.lowercased()
+        let exact: Set<String> = ["api_key", "apikey", "api-key", "x-api-key",
+            "token", "access_token", "access-token", "accesstoken",
+            "refresh_token", "refresh-token", "refreshtoken", "id_token",
+            "x-emby-token", "x-mediabrowser-token", "auth", "auth_token",
+            "authtoken", "authentication", "authorization", "bearer", "jwt",
+            "signature", "sign", "x-amz-signature", "x-amz-credential",
+            "x-amz-security-token", "x-goog-signature", "ossaccesskeyid",
+            "key", "secret", "secret_key", "secretkey", "client_secret",
+            "clientsecret", "private_key", "password", "passwd", "pass",
+            "pwd", "cookie", "set-cookie", "pickcode", "pc", "session",
+            "session_id", "sessionid", "sid", "credential", "credentials",
+            "security-token", "otp", "totp", "auth_code", "verification_code"]
+        if exact.contains(name) { return true }
+        let parts = name.split(whereSeparator: { $0 == "-" || $0 == "_" })
+            .map(String.init)
+        let secretParts: Set<String> = ["token", "secret", "password",
+            "passwd", "pwd", "credential", "credentials", "signature",
+            "cookie", "auth", "session", "jwt", "bearer"]
+        return parts.contains { secretParts.contains($0) }
+    }
+
+    /// 路径里的命名令牌段与 JWT 段脱敏（只动值，保留路径结构）
+    static func scrubPathTokens(_ raw: String) -> String {
+        guard raw.contains("/") else { return raw }
+        let names: Set<String> = ["token", "access_token", "refresh_token",
+            "auth", "api_key", "apikey", "password", "passwd", "pass",
+            "pwd", "secret", "session", "sid", "key", "sign", "signature",
+            "credential", "cookie", "jwt", "bearer"]
+        var segments = raw.split(separator: "/", omittingEmptySubsequences: false)
+            .map(String.init)
+        var changed = false
+        for i in segments.indices {
+            let seg = segments[i]
+            let lower = seg.lowercased()
+            if names.contains(lower), i + 1 < segments.count,
+               !segments[i + 1].isEmpty {
+                segments[i + 1] = "redacted"
+                changed = true
+            } else if let eq = seg.firstIndex(of: "="),
+                      names.contains(String(seg[..<eq]).lowercased()) {
+                segments[i] = String(seg[...eq]) + "redacted"
+                changed = true
+            } else if lower.hasPrefix("eyj"), seg.filter({ $0 == "." }).count == 2 {
+                segments[i] = "redacted"
+                changed = true
+            }
+        }
+        return changed ? segments.joined(separator: "/") : raw
+    }
+
     /// Same drive on another device → same string (the local source UUIDs differ per device).
+    /// 895：host 先经 sanitizedHostForIdentity 脱敏，身份键不含密码/令牌。
     static func identity(_ s: MediaSource) -> String? {
         switch s.kind {
         case .pan115:
             let uid = uid115(s)
             return uid.isEmpty ? nil : "115:" + uid
         case .webdav, .cd2:
-            var h = s.host.trimmed.lowercased()
-            while h.hasSuffix("/") { h.removeLast() }
+            let h = sanitizedHostForIdentity(s.host)
             return h.isEmpty ? nil : "dav:\(h)|\(s.username)"
         case .smb:
-            var h = s.host.trimmed.lowercased()
-            if h.hasPrefix("smb://") { h = String(h.dropFirst(6)) }
-            while h.hasSuffix("/") { h.removeLast() }
+            var raw = s.host.trimmed
+            if raw.lowercased().hasPrefix("smb://") { raw = String(raw.dropFirst(6)) }
+            let h = sanitizedHostForIdentity(raw)
             return h.isEmpty ? nil : "smb:\(h)|\(s.username)"
         default:
             // 账号型网盘：账号 id 查到之后才有身份（CloudSync.resolve）

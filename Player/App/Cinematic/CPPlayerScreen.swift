@@ -8,6 +8,7 @@ import UIKit
 
 struct CPPlayerScreen: View {
     @StateObject private var vm: CPPlayerViewModel
+    @ObservedObject private var subStyle888 = SubtitleStyle.shared   // 888 副字幕字号跟随样式设置，改样式即刷新
     @Environment(\.dismiss) private var dismiss
     let onNext: (PlayRequest) -> Void
 
@@ -141,7 +142,7 @@ struct CPPlayerScreen: View {
                     if !c.secondaryLine.isEmpty {
                         VStack {
                             Text(c.secondaryLine)
-                                .font(.system(size: 17, weight: .semibold))
+                                .font(.system(size: c.secondaryFontSize888, weight: .semibold))   // 888 与普通播放页同口径，不再固定 17
                                 .foregroundStyle(.white)
                                 .multilineTextAlignment(.center)
                                 .shadow(color: .black.opacity(0.9), radius: 2)

@@ -133,10 +133,49 @@ enum AIUsage {
     static func reset() { UserDefaults.standard.removeObject(forKey: key) }
 }
 
+/// 888 一次翻译开工时定格的配置：中途在设置里换厂商/模型/Key 不串进正在跑的整份翻译，
+/// 并发任务也不再边读边被 UI 改（原 chat 每批现读 shared）。
+struct AISnapshot888 {
+    let provider: AIProvider
+    let apiKey: String
+    let model: String
+    let baseURL: String
+    let extraPrompt: String
+    var isReady: Bool { (!apiKey.isEmpty || provider == .custom) && !model.isEmpty && URL(string: baseURL) != nil }
+}
+
+extension AITranslateConfig {
+    var snapshot888: AISnapshot888 {
+        AISnapshot888(provider: provider, apiKey: apiKey, model: model, baseURL: baseURL, extraPrompt: extraPrompt)
+    }
+}
+
+/// 888 翻译失败分类：决定重试/拆批/直接报错，不再一律拆到单句拿原文冒充
+enum AITranslateFailure888: LocalizedError {
+    case http(Int, String)
+    case truncated(String)
+    case malformed(String)
+    var errorDescription: String? {
+        switch self {
+        case .http(let code, let msg): return msg.isEmpty ? "接口返回 \(code)" : msg
+        case .truncated(let msg), .malformed(let msg): return msg
+        }
+    }
+    /// 密钥/模型/地址类错误拆批重试也没用，直接报
+    var isFatal888: Bool {
+        if case .http(let code, _) = self { return code == 401 || code == 403 || code == 404 }
+        return false
+    }
+    var isTransient888: Bool {
+        if case .http(let code, _) = self { return code == 429 || code >= 500 }
+        return false
+    }
+}
+
 enum AITranslator {
     /// GET {base}/models (OpenAI-compatible; Claude uses x-api-key).
     static func listModels() async throws -> [String] {
-        let cfg = AITranslateConfig.shared
+        let cfg = AITranslateConfig.shared.snapshot888
         let base = cfg.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let u = URL(string: base + "/models") else { throw AppError.message("接口地址无效") }
         var req = URLRequest(url: u); req.timeoutInterval = 20
@@ -151,7 +190,9 @@ enum AITranslator {
         guard (200..<300).contains(code) else { throw AppError.message("获取模型失败（\(code)）") }
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         let arr = (obj?["data"] as? [[String: Any]]) ?? (obj?["models"] as? [[String: Any]]) ?? []
-        return arr.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) }.sorted()
+        let names = Array(Set(arr.compactMap { ($0["id"] as? String) ?? ($0["name"] as? String) })).sorted()
+        guard !names.isEmpty else { throw AppError.message("接口没有返回模型列表（检查接口地址和 Key）") }
+        return names
     }
 
     static func languageName(_ code: String) -> String {
@@ -167,104 +208,96 @@ enum AITranslator {
 
     /// One chat call.
     static func chat(system: String, user: String) async throws -> String {
-        let cfg = AITranslateConfig.shared
-        let base = cfg.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        var req: URLRequest
-        var body: [String: Any]
-        if cfg.provider == .claude {
-            guard let u = URL(string: base + "/messages") else { throw AppError.message("接口地址无效") }
-            req = URLRequest(url: u)
-            req.setValue(cfg.apiKey, forHTTPHeaderField: "x-api-key")
-            req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            body = ["model": cfg.model, "max_tokens": 8000, "temperature": 0.2, "system": system,
-                    "messages": [["role": "user", "content": user]]]
-        } else {
-            guard let u = URL(string: base + "/chat/completions") else { throw AppError.message("接口地址无效") }
-            req = URLRequest(url: u)
-            if !cfg.apiKey.isEmpty { req.setValue("Bearer \(cfg.apiKey)", forHTTPHeaderField: "Authorization") }
-            if cfg.provider == .openrouter { req.setValue("HarkPlayer", forHTTPHeaderField: "X-Title") }
-            body = ["model": cfg.model, "temperature": 0.2, "stream": false,
-                    "messages": [["role": "system", "content": system], ["role": "user", "content": user]]]
-        }
-        req.httpMethod = "POST"
-        req.timeoutInterval = 120
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        guard (200..<300).contains(code) else {
-            let msg = ((obj?["error"] as? [String: Any])?["message"] as? String) ?? (obj?["message"] as? String)
-                ?? String(data: data.prefix(200), encoding: .utf8) ?? ""
-            throw AppError.message("\(cfg.provider.title) 返回 \(code)：\(msg)")
-        }
-        if let u = obj?["usage"] as? [String: Any] {
-            let inT = (u["prompt_tokens"] as? Int) ?? (u["input_tokens"] as? Int) ?? 0
-            let outT = (u["completion_tokens"] as? Int) ?? (u["output_tokens"] as? Int) ?? 0
-            AIUsage.add(model: cfg.model, input: inT, output: outT)
-        }
-        if cfg.provider == .claude {
-            let parts = (obj?["content"] as? [[String: Any]]) ?? []
-            return parts.compactMap { $0["text"] as? String }.joined()
-        }
-        let choices = obj?["choices"] as? [[String: Any]]
-        let msg = choices?.first?["message"] as? [String: Any]
-        if let s = msg?["content"] as? String { return s }
-        throw AppError.message("\(cfg.provider.title) 没有返回内容")
+        try await chatCore888(system: system, history: [("user", user)],
+                              temperature: 0.2, maxTokens: 8000,
+                              snap: AITranslateConfig.shared.snapshot888)
     }
 
     /// 851 AI 观影助手通用多轮 chat：与字幕翻译共用 AITranslateConfig
     /// （provider / baseURL / model / Keychain key），请求写法同 chat(system:user:)；
     /// history 为 (role, text)，role 只取 "user" / "assistant"。未配置直接抛错，不造假回复。
     static func chatAssistant851(system: String, history: [(String, String)]) async throws -> String {
-        let cfg = AITranslateConfig.shared
-        guard cfg.isReady else {
+        let snap = AITranslateConfig.shared.snapshot888
+        guard snap.isReady else {
             throw AppError.message("还没有配置 AI 服务：请先到「设置 › AI 翻译」选择厂商并填写 API Key（自定义接口可留空），再回来提问。")
         }
-        let base = cfg.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return try await chatCore888(system: system, history: history,
+                                     temperature: 0.7, maxTokens: 2000, snap: snap)
+    }
+
+    /// 888 chat 核心（翻译/助手共用）：配置定格传入；空回复、被截断、HTTP 错误都明确抛错，
+    /// 不再把空字符串当成功往下传（原 Claude 空 content 直接 return ""）。
+    private static func chatCore888(system: String, history: [(String, String)],
+                                    temperature: Double, maxTokens: Int,
+                                    snap: AISnapshot888) async throws -> String {
+        guard snap.isReady else {
+            throw AppError.message("请先在「设置 › AI 翻译」里选择厂商并填写 API Key")
+        }
+        if Task.isCancelled { throw CancellationError() }
+        let base = snap.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         var req: URLRequest
         var body: [String: Any]
-        if cfg.provider == .claude {
+        if snap.provider == .claude {
             guard let u = URL(string: base + "/messages") else { throw AppError.message("接口地址无效") }
             req = URLRequest(url: u)
-            req.setValue(cfg.apiKey, forHTTPHeaderField: "x-api-key")
+            req.setValue(snap.apiKey, forHTTPHeaderField: "x-api-key")
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-            body = ["model": cfg.model, "max_tokens": 2000, "temperature": 0.7, "system": system,
+            body = ["model": snap.model, "max_tokens": maxTokens, "temperature": temperature, "system": system,
                     "messages": history.map { ["role": $0.0, "content": $0.1] }]
         } else {
             guard let u = URL(string: base + "/chat/completions") else { throw AppError.message("接口地址无效") }
             req = URLRequest(url: u)
-            if !cfg.apiKey.isEmpty { req.setValue("Bearer \(cfg.apiKey)", forHTTPHeaderField: "Authorization") }
-            if cfg.provider == .openrouter { req.setValue("HarkPlayer", forHTTPHeaderField: "X-Title") }
-            body = ["model": cfg.model, "temperature": 0.7, "stream": false,
+            if !snap.apiKey.isEmpty { req.setValue("Bearer \(snap.apiKey)", forHTTPHeaderField: "Authorization") }
+            if snap.provider == .openrouter { req.setValue("HarkPlayer", forHTTPHeaderField: "X-Title") }
+            body = ["model": snap.model, "temperature": temperature, "stream": false,
                     "messages": [["role": "system", "content": system]] + history.map { ["role": $0.0, "content": $0.1] }]
         }
         req.httpMethod = "POST"
         req.timeoutInterval = 120
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: req)
+        let data: Data
+        let resp: URLResponse
+        do {
+            (data, resp) = try await URLSession.shared.data(for: req)
+        } catch let e as URLError where e.code == .cancelled {
+            throw CancellationError()
+        }
+        if Task.isCancelled { throw CancellationError() }
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         guard (200..<300).contains(code) else {
             let msg = ((obj?["error"] as? [String: Any])?["message"] as? String) ?? (obj?["message"] as? String)
                 ?? String(data: data.prefix(200), encoding: .utf8) ?? ""
-            throw AppError.message("\(cfg.provider.title) 返回 \(code)：\(msg)")
+            throw AITranslateFailure888.http(code, "\(snap.provider.title) 返回 \(code)：\(msg)")
         }
         if let u = obj?["usage"] as? [String: Any] {
             let inT = (u["prompt_tokens"] as? Int) ?? (u["input_tokens"] as? Int) ?? 0
             let outT = (u["completion_tokens"] as? Int) ?? (u["output_tokens"] as? Int) ?? 0
-            AIUsage.add(model: cfg.model, input: inT, output: outT)
+            AIUsage.add(model: snap.model, input: inT, output: outT)
         }
-        if cfg.provider == .claude {
+        // 输出被长度上限截断：译文必然缺句，明确报截断让上层拆批，不当完整结果
+        let finish = ((obj?["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String)
+            ?? (obj?["stop_reason"] as? String)
+        if finish == "length" || finish == "max_tokens" {
+            throw AITranslateFailure888.truncated("\(snap.provider.title) 输出被截断（太长），需要拆小批次重试")
+        }
+        var text = ""
+        if snap.provider == .claude {
             let parts = (obj?["content"] as? [[String: Any]]) ?? []
-            let text = parts.compactMap { $0["text"] as? String }.joined()
-            if !text.isEmpty { return text }
-        } else if let s = ((obj?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])?["content"] as? String,
-                  !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return s
+            text = parts.compactMap { $0["text"] as? String }.joined()
+        } else {
+            let msg = ((obj?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any])
+            if let str = msg?["content"] as? String {
+                text = str
+            } else if let parts = msg?["content"] as? [[String: Any]] {
+                text = parts.compactMap { $0["text"] as? String }.joined()
+            }
         }
-        throw AppError.message("\(cfg.provider.title) 没有返回内容")
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AITranslateFailure888.malformed("\(snap.provider.title) 没有返回内容")
+        }
+        return text
     }
 
     static func test() async -> String {
@@ -274,101 +307,190 @@ enum AITranslator {
         } catch { return error.localizedDescription }
     }
 
-    private static func systemPrompt(target: String) -> String {
+    private static func systemPrompt(target: String, snap: AISnapshot888) -> String {
         var p = """
         You are a professional film and TV subtitle translator. Translate every subtitle line into \(languageName(target)).
         Rules: keep the meaning, tone and names natural for viewers; keep it concise like real subtitles; do not merge or split lines; \
         do not add notes. Input is a JSON array of strings. Output ONLY a JSON array of translated strings with exactly the same length and order.
         """
-        let extra = AITranslateConfig.shared.extraPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let extra = snap.extraPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !extra.isEmpty { p += "\nExtra instructions from the viewer: " + extra }
         return p
     }
 
-    private static func parseArray(_ s: String) -> [String]? {
+    /// 888 严格解析：只接受纯 JSON 字符串数组（可带代码围栏）。
+    /// 原实现从第一个 [ 截到最后一个 ]，且把数字/null/对象用 "\(\$0)" 拼成译文，模型乱回也能蒙混过关。
+    private static func parseArray888(_ s: String) -> [String]? {
         var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let a = t.range(of: "["), let b = t.range(of: "]", options: .backwards), a.lowerBound < b.upperBound {
-            t = String(t[a.lowerBound..<b.upperBound])
+        if t.hasPrefix("```") {
+            var lines = t.components(separatedBy: "\n")
+            lines.removeFirst()
+            if lines.last?.trimmingCharacters(in: .whitespaces).hasPrefix("```") == true { lines.removeLast() }
+            t = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        guard let d = t.data(using: .utf8), let arr = try? JSONSerialization.jsonObject(with: d) as? [Any] else { return nil }
-        return arr.map { ($0 as? String) ?? "\($0)" }
+        guard t.hasPrefix("["), t.hasSuffix("]"),
+              let d = t.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: d) as? [Any] else { return nil }
+        var out: [String] = []
+        out.reserveCapacity(arr.count)
+        for el in arr {
+            guard let str = el as? String else { return nil }
+            out.append(str)
+        }
+        return out
     }
 
     /// Translates a batch; if the model returns the wrong number of lines, splits and retries.
+    /// 888 单句也失败就明确抛错，不再 return 原文冒充译文；密钥类错误不拆批空转；
+    /// 整批原样返回原文（模型没翻译）判失败。
     static func translateBatch(_ lines: [String], target: String, context: String) async throws -> [String] {
+        let snap = AITranslateConfig.shared.snapshot888
+        guard snap.isReady else { throw AppError.message("请先在「设置 › AI 翻译」里选择厂商并填写 API Key") }
+        return try await translateBatch888(lines, target: target, context: context, snap: snap, isTop888: true)
+    }
+
+    private static func translateBatch888(_ lines: [String], target: String, context: String,
+                                          snap: AISnapshot888, isTop888: Bool) async throws -> [String] {
+        if lines.isEmpty { return [] }
+        if Task.isCancelled { throw CancellationError() }
         let input = String(data: try JSONSerialization.data(withJSONObject: lines), encoding: .utf8) ?? "[]"
         let user = (context.isEmpty ? "" : "Previous lines for context (do not translate): \(context)\n\n") + input
-        var lastErr: Error?
-        for _ in 0..<2 {
+        var lastFailure: Error?
+        for attempt in 0..<2 {
+            if Task.isCancelled { throw CancellationError() }
             do {
-                let out = try await chat(system: systemPrompt(target: target), user: user)
-                if let arr = parseArray(out), arr.count == lines.count { return arr }
-            } catch { lastErr = error }
+                let out = try await chatCore888(system: systemPrompt(target: target, snap: snap),
+                                                history: [("user", user)],
+                                                temperature: 0.2, maxTokens: 8000, snap: snap)
+                if let arr = parseArray888(out), arr.count == lines.count,
+                   zip(arr, lines).allSatisfy({ !$0.0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                       || $0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+                    // 整批与原文逐句相同 = 模型没翻译（人名/数字单句相同不算，整批相同才判）
+                    if isTop888, lines.count >= 3, arr == lines {
+                        throw AITranslateFailure888.malformed("模型把原文原样返回了，没有翻译，未用原文冒充译文")
+                    }
+                    return arr
+                }
+                lastFailure = AITranslateFailure888.malformed("模型返回的句数/格式对不上（要 \(lines.count) 句）")
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let e as AITranslateFailure888 {
+                if e.isFatal888 { throw e }
+                if case .malformed(let m) = e, m.contains("原样返回") { throw e }
+                lastFailure = e
+                // 限流/服务端错误：重试一次就报，不拆批加重限流
+                if e.isTransient888, attempt == 1 { throw e }
+                if e.isTransient888 { continue }
+                break   // 截断/乱回：直接拆批，不原样重试
+            } catch let e as URLError where e.code == .timedOut {
+                lastFailure = e
+                break   // 超时多半是批太大，拆小
+            } catch {
+                lastFailure = error
+                if attempt == 1 { throw error }
+            }
         }
-        if let e = lastErr, lines.count <= 1 { throw e }
-        if lines.count <= 1 { return lines }
+        if lines.count <= 1 {
+            throw lastFailure ?? AITranslateFailure888.malformed("模型没有按要求返回译文，未用原文冒充")
+        }
         let mid = lines.count / 2
-        let a = try await translateBatch(Array(lines[..<mid]), target: target, context: context)
-        let b = try await translateBatch(Array(lines[mid...]), target: target, context: lines[..<mid].suffix(3).joined(separator: " / "))
+        let a = try await translateBatch888(Array(lines[..<mid]), target: target, context: context,
+                                            snap: snap, isTop888: false)
+        if Task.isCancelled { throw CancellationError() }
+        let b = try await translateBatch888(Array(lines[mid...]), target: target,
+                                            context: lines[..<mid].suffix(3).joined(separator: " / "),
+                                            snap: snap, isTop888: false)
         return a + b
     }
 
     static func translateFile(_ url: URL, bilingual: Bool, progress: @escaping @MainActor (Int, Int) -> Void) async throws -> URL {
-        let cfg = AITranslateConfig.shared
-        guard cfg.isReady else { throw AppError.message("请先在「设置 › AI 翻译」里选择厂商并填写 API Key") }
+        let snap = AITranslateConfig.shared.snapshot888
+        guard snap.isReady else { throw AppError.message("请先在「设置 › AI 翻译」里选择厂商并填写 API Key") }
         let data = try Data(contentsOf: url)
         guard let raw = SubtitleService.decode(data) else { throw AppError.message("无法读取字幕文件") }
         let cues = SubtitleTranslator.parse(raw, ext: url.pathExtension.lowercased())
         guard !cues.isEmpty else { throw AppError.message("字幕里没有可翻译的文本（图形字幕不支持翻译）") }
         let texts = cues.map { $0.text.replacingOccurrences(of: "\n", with: " ") }
+        let cfg = AITranslateConfig.shared
         let size = max(5, min(cfg.batchSize, 200))
         let chunks = stride(from: 0, to: texts.count, by: size).map { $0..<min($0 + size, texts.count) }
         let target = AppSettings.shared.translateTarget
         var results = [Int: [String]]()
+        var failures888: [(Range<Int>, String)] = []
         var done = 0
-        var firstError: Error?
         let conc = max(1, min(cfg.concurrency, 8))
         await progress(0, chunks.count)
-        let jobs: [(Int, [String], String)] = chunks.enumerated().map { i, r in
-            (i, Array(texts[r]), r.lowerBound > 0 ? texts[max(0, r.lowerBound - 3)..<r.lowerBound].joined(separator: " / ") : "")
+        let jobs: [(Int, [String], String, Range<Int>)] = chunks.enumerated().map { i, r in
+            (i, Array(texts[r]), r.lowerBound > 0 ? texts[max(0, r.lowerBound - 3)..<r.lowerBound].joined(separator: " / ") : "", r)
         }
-        try await withThrowingTaskGroup(of: (Int, [String]?, String?).self) { group in
+        try await withThrowingTaskGroup(of: (Int, [String]?, String?, Bool).self) { group in
             var next = 0
             while next < min(conc, jobs.count) {
                 let j = jobs[next]; next += 1
                 group.addTask {
-                    do { return (j.0, try await translateBatch(j.1, target: target, context: j.2), nil) }
-                    catch { return (j.0, nil, error.localizedDescription) }
+                    do {
+                        return (j.0, try await translateBatch888(j.1, target: target, context: j.2,
+                                                                 snap: snap, isTop888: true), nil, false)
+                    } catch is CancellationError {
+                        return (j.0, nil, nil, true)
+                    } catch {
+                        return (j.0, nil, error.localizedDescription, false)
+                    }
                 }
             }
-            while let (i, out, err) = try await group.next() {
-                if let out { results[i] = out } else if firstError == nil { firstError = AppError.message(err ?? "翻译失败") }
+            while let (i, out, err, cancelled) = try await group.next() {
+                if cancelled || Task.isCancelled {
+                    group.cancelAll()
+                    throw CancellationError()
+                }
+                if let out {
+                    results[i] = out
+                } else {
+                    failures888.append((jobs[i].3, err ?? "翻译失败"))
+                }
                 done += 1
                 await progress(done, chunks.count)
-                if done == 1, results.isEmpty, let e = firstError { group.cancelAll(); throw e }
-                if next < jobs.count {
+                // 888 有一段失败就不再开新段（省 token），在飞的跑完后整份判失败
+                if failures888.isEmpty, next < jobs.count {
                     let j = jobs[next]; next += 1
                     group.addTask {
-                        do { return (j.0, try await translateBatch(j.1, target: target, context: j.2), nil) }
-                        catch { return (j.0, nil, error.localizedDescription) }
+                        do {
+                            return (j.0, try await translateBatch888(j.1, target: target, context: j.2,
+                                                                     snap: snap, isTop888: true), nil, false)
+                        } catch is CancellationError {
+                            return (j.0, nil, nil, true)
+                        } catch {
+                            return (j.0, nil, error.localizedDescription, false)
+                        }
                     }
                 }
             }
         }
-        if results.isEmpty { throw firstError ?? AppError.message("翻译失败") }
+        if Task.isCancelled { throw CancellationError() }
+        // 888 部分失败不报成功、不回存、不用原文补齐：明说失败段
+        guard failures888.isEmpty else {
+            let segs = failures888.prefix(3).map { "第 \($0.0.lowerBound + 1)–\($0.0.upperBound) 句" }.joined(separator: "、")
+            let more = failures888.count > 3 ? "等 \(failures888.count) 段" : ""
+            throw AppError.message("AI 翻译未完成：\(segs)\(more)失败（\(failures888[0].1)），其余未继续；未保存不完整译文，也没有用原文冒充")
+        }
+        guard results.count == chunks.count else {
+            throw AppError.message("AI 翻译未完成（只完成 \(results.count)/\(chunks.count) 段），未保存不完整译文")
+        }
         var out = ""
         for (ci, r) in chunks.enumerated() {
-            let tr = results[ci]
+            guard let tr = results[ci], tr.count == r.count else {
+                throw AppError.message("AI 翻译句数对不上（第 \(r.lowerBound + 1)–\(r.upperBound) 句），未保存不完整译文")
+            }
             for (k, n) in r.enumerated() {
                 let c = cues[n]
-                let t = tr?[k] ?? c.text
-                out += "\(n + 1)\n\(c.start) --> \(c.end)\n\(t)\n"
+                out += "\(n + 1)\n\(c.start) --> \(c.end)\n\(tr[k])\n"
                 if bilingual { out += texts[n] + "\n" }
                 out += "\n"
             }
         }
+        if Task.isCancelled { throw CancellationError() }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("subs", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let dst = dir.appendingPathComponent("ai-\(UUID().uuidString.prefix(8)).srt")
         try out.data(using: .utf8)!.write(to: dst)
         return dst

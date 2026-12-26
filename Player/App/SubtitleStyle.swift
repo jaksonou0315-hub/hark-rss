@@ -4,30 +4,58 @@ import CoreText
 import UniformTypeIdentifiers
 
 /// User-adjustable look of text subtitles (SRT/VTT and plain embedded text tracks).
-/// ASS/SSA tracks keep their own styling (rendered by libass).
+/// 888：ASS 只被字号缩放（MPV sub-scale），其余样式保留自带；开「忽略自带位置」时
+/// MPV sub-ass-override=force 会用本页样式覆盖 ASS。图形字幕（PGS/VobSub/SUP）是图片，
+/// 颜色/字体/描边/背景对它无效，字号至多整体缩放——UI footer 明说，不假动。
 final class SubtitleStyle: ObservableObject {
+    /// 888 字号统一范围：设置页与播放页同为 50...300（旧设置页上限 200 与播放页 300 不一致）
+    static let scaleRange888: ClosedRange<Double> = 50...300
+    /// 888 恢复默认的位置（旧版 reset() 不动位置、设置页另设 95，两处不一致）
+    static let defaultPosition888: Double = 95
+    /// 888 「系统默认」实际是苹方（VLC/MPV 无字体名时中文易缺字），标签明说；
+    /// 苹果内核例外：不下发字体名，用真系统字体。
+    static let defaultFontLabel888 = "默认（苹方）"
+    /// 888 VLC 重建状态/失败说明，由 VLCEngine 写、样式编辑器与设置页显示（不静默假成功）
+    @Published var vlcNote888: String?
     static let shared = SubtitleStyle()
     private let d = UserDefaults.standard
 
     /// 0xRRGGBB
     @Published var color: Int { didSet { d.set(color, forKey: "subStyle.color") } }
-    /// 50 ... 200 (%)
-    @Published var scale: Double { didSet { d.set(scale, forKey: "subStyle.scale") } }
-    /// 0 常规, 1 中粗, 2 粗, 3 特粗. Player engines only have bold on/off (on from 粗); AI captions use every step.
-    @Published var weight: Int { didSet { d.set(weight, forKey: "subStyle.weight") } }
+    /// 50 ... 300 (%)，888 didSet clamp：旧存档/外部写入超范围也不进引擎
+    @Published var scale: Double { didSet {
+        let c = min(Self.scaleRange888.upperBound, max(Self.scaleRange888.lowerBound, scale))
+        if c != scale { scale = c }
+        d.set(scale, forKey: "subStyle.scale")
+    } }
+    /// 0 常规, 1 中粗, 2 粗, 3 特粗. 888 明说塌缩：播放内核只有粗/不粗两档（粗起加粗，
+    /// 中粗=常规、特粗=粗），四档只对 AI 字幕全生效——UI caption 写明，不假动。
+    @Published var weight: Int { didSet {
+        let c = max(0, min(3, weight)); if c != weight { weight = c }
+        d.set(weight, forKey: "subStyle.weight")
+    } }
     var bold: Bool { weight >= 2 }
     static let weightNames = ["常规", "中粗", "粗", "特粗"]
     static let outlineNames = ["无", "细", "中", "粗"]
-    /// 0 none, 1 thin, 2 normal, 3 thick
-    @Published var outline: Int { didSet { d.set(outline, forKey: "subStyle.outline") } }
+    /// 0 none, 1 thin, 2 normal, 3 thick（苹果内核只有无/投影/描边三档，中=粗，UI 明说）
+    @Published var outline: Int { didSet {
+        let c = max(0, min(3, outline)); if c != outline { outline = c }
+        d.set(outline, forKey: "subStyle.outline")
+    } }
     @Published var background: Bool { didSet { d.set(background, forKey: "subStyle.bg") } }
     /// 0 ... 1
-    @Published var backgroundOpacity: Double { didSet { d.set(backgroundOpacity, forKey: "subStyle.bgOpacity") } }
-    /// font family name, "" = system default
+    @Published var backgroundOpacity: Double { didSet {
+        let c = max(0, min(1, backgroundOpacity)); if c != backgroundOpacity { backgroundOpacity = c }
+        d.set(backgroundOpacity, forKey: "subStyle.bgOpacity")
+    } }
+    /// font family name, "" = 默认苹方（888 标签明说；苹果内核不下发字体名用真系统字体）
     @Published var font: String { didSet { d.set(font, forKey: "subStyle.font") } }
     @Published var importedFamilies: [String] = []
     /// mpv sub-pos: 100 = bottom edge, 0 = top. Changed by two-finger vertical drag in the player.
-    @Published var position: Double { didSet { d.set(position, forKey: "subStyle.pos") } }
+    @Published var position: Double { didSet {
+        let c = max(0, min(100, position)); if c != position { position = c }
+        d.set(position, forKey: "subStyle.pos")
+    } }
     /// Ignore the subtitle file's own placement ({\an8} / ASS styles) so the position above always applies.
     @Published var forcePosition: Bool { didSet { d.set(forcePosition, forKey: "subStyle.forcePos") } }
 
@@ -39,13 +67,15 @@ final class SubtitleStyle: ObservableObject {
 
     private init() {
         color = d.object(forKey: "subStyle.color") as? Int ?? 0xFFFFFF
-        scale = d.object(forKey: "subStyle.scale") as? Double ?? 100
-        weight = d.object(forKey: "subStyle.weight") as? Int ?? ((d.object(forKey: "subStyle.bold") as? Bool ?? false) ? 2 : 0)
-        outline = d.object(forKey: "subStyle.outline") as? Int ?? 2
+        // 888 init 不走 didSet，旧存档超范围在这里 clamp
+        scale = min(Self.scaleRange888.upperBound, max(Self.scaleRange888.lowerBound,
+                      d.object(forKey: "subStyle.scale") as? Double ?? 100))
+        weight = max(0, min(3, d.object(forKey: "subStyle.weight") as? Int ?? ((d.object(forKey: "subStyle.bold") as? Bool ?? false) ? 2 : 0)))
+        outline = max(0, min(3, d.object(forKey: "subStyle.outline") as? Int ?? 2))
         background = d.object(forKey: "subStyle.bg") as? Bool ?? false
-        backgroundOpacity = d.object(forKey: "subStyle.bgOpacity") as? Double ?? 0.5
+        backgroundOpacity = max(0, min(1, d.object(forKey: "subStyle.bgOpacity") as? Double ?? 0.5))
         font = d.string(forKey: "subStyle.font") ?? ""
-        position = (d.object(forKey: "subStyle.pos") as? Double) ?? 100
+        position = max(0, min(100, (d.object(forKey: "subStyle.pos") as? Double) ?? Self.defaultPosition888))
         forcePosition = d.bool(forKey: "subStyle.forcePos")
         registerImportedFonts()
     }
@@ -62,8 +92,9 @@ final class SubtitleStyle: ObservableObject {
         return list
     }
 
-    // MARK: VLC
+    // MARK: VLC（freetype 选项只在建 VLCMediaPlayer 实例时读，播放中改样式靠重建实例，见 Engines VLCEngine）
 
+    /// 整数档位：高百分比区相邻 10% 可能同档（如 280/290 同为 6），同档不重建也不假装变了
     var vlcRelFontSize: Int { max(4, min(40, Int((16.0 / (scale / 100)).rounded()))) }
     var vlcOutline: Int { [0, 2, 4, 6][max(0, min(3, outline))] }
     var vlcFontName: String { font.isEmpty ? "PingFang SC" : font }
@@ -91,8 +122,9 @@ final class SubtitleStyle: ObservableObject {
             kCMTextMarkupAttribute_ForegroundColorARGB as String: [1.0, r, g, b],
             kCMTextMarkupAttribute_RelativeFontSize as String: scale,
             kCMTextMarkupAttribute_BoldStyle as String: bold,
+            // 888 苹果内核只有三档：无 / 投影（细）/ 描边（中、粗同档，UI 明说）；旧映射细=中同为投影
             kCMTextMarkupAttribute_CharacterEdgeStyle as String: outline == 0 ? kCMTextMarkupCharacterEdgeStyle_None
-                : (outline == 3 ? kCMTextMarkupCharacterEdgeStyle_Uniform : kCMTextMarkupCharacterEdgeStyle_DropShadow),
+                : (outline == 1 ? kCMTextMarkupCharacterEdgeStyle_DropShadow : kCMTextMarkupCharacterEdgeStyle_Uniform),
         ]
         if !font.isEmpty { attrs[kCMTextMarkupAttribute_FontFamilyName as String] = font }
         attrs[kCMTextMarkupAttribute_BackgroundColorARGB as String] = [background ? backgroundOpacity : 0.0, 0.0, 0.0, 0.0]
@@ -199,8 +231,20 @@ final class SubtitleStyle: ObservableObject {
         return (lines.joined(separator: "\n"), hasFailure)
     }
 
+    /// 888 恢复默认含位置/忽略位置，设置页与播放页共用同一份（旧版位置靠设置页另设 95）
     func reset() {
         color = 0xFFFFFF; scale = 100; weight = 0; outline = 2; background = false; backgroundOpacity = 0.5; font = ""
+        position = Self.defaultPosition888; forcePosition = false
+    }
+
+    /// 888 样式页统一说明：适用范围与各内核塌缩/代价明说，不让滑杆假动
+    static let styleFooter888 = "文本字幕（SRT / VTT / 内封文本轨）全生效。ASS 只被字号缩放、保留自带字体颜色（开「忽略自带位置」后 MPV 用本页样式覆盖）；PGS / VobSub / SUP 图形字幕是图片，颜色/字体/描边/背景无效，字号至多整体缩放。粗细在播放内核只有常规/粗两档（中粗=常规、特粗=粗），四档只对 AI 字幕全生效。苹果内核描边只有无/投影/描边三档（中=粗）。MPV 开背景时描边改为阴影。VLC 改样式需重建播放实例：画面短暂黑屏/缓冲，进度与音轨/字幕轨保留。"
+
+    /// 888 预览字体与引擎一致：默认即苹方（旧预览用系统字体，与 VLC/MPV 实际不符）；
+    /// 粗细按引擎两档（bold 开关），不按 AI 四档演
+    func previewFont888(size: Double) -> Font {
+        let name = font.isEmpty ? "PingFang SC" : font
+        return .custom(name, size: size).weight(bold ? .bold : .regular)
     }
 }
 
@@ -223,9 +267,11 @@ struct SubtitleStyleEditor: View {
         Section {
             preview
             ColorSlider(color: $style.color)
-            FillSlider(title: "字幕大小", value: $style.scale, range: 50...300, step: 10) { "\(Int($0))%" }
+            FillSlider(title: "字幕大小", value: $style.scale, range: SubtitleStyle.scaleRange888, step: 10) { "\(Int($0))%" }
             FillSlider(title: "粗细", value: Binding(get: { Double(style.weight) }, set: { style.weight = Int($0.rounded()) }),
                        range: 0...3, step: 1) { SubtitleStyle.weightNames[max(0, min(3, Int($0.rounded())))] }
+            Text("播放内核粗细只有常规/粗两档（中粗=常规、特粗=粗）；四档只对 AI 字幕全生效")
+                .font(.footnote).foregroundStyle(.secondary)
             FillSlider(title: "描边", value: Binding(get: { Double(style.outline) }, set: { style.outline = Int($0.rounded()) }),
                        range: 0...3, step: 1) { SubtitleStyle.outlineNames[max(0, min(3, Int($0.rounded())))] }
             Toggle("字幕背景", isOn: $style.background)
@@ -240,7 +286,7 @@ struct SubtitleStyleEditor: View {
                 FillSlider(title: "背景不透明度", value: $style.backgroundOpacity, range: 0.1...1, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
             }
             Picker("字体", selection: $style.font) {
-                Text("系统默认").tag("")
+                Text(SubtitleStyle.defaultFontLabel888).tag("")
                 ForEach(style.availableFonts, id: \.1) { Text($0.0).font(.custom($0.1, size: 17)).tag($0.1) }
             }
             Button { importing = true } label: {
@@ -253,7 +299,11 @@ struct SubtitleStyleEditor: View {
             }
             Button("恢复默认样式", role: .destructive) { style.reset() }
         } header: { Text("字幕样式") } footer: {
-            Text("对 SRT / VTT 等文本字幕生效；ASS 特效字幕保留自带样式。")
+            // 888 VLC 重建状态/失败明说在最前，下面是统一适用范围说明
+            if let note = style.vlcNote888 {
+                Text(note).foregroundStyle(.orange)
+            }
+            Text(SubtitleStyle.styleFooter888)
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: UTType.fontFiles, allowsMultipleSelection: true) { r in
             switch r {
@@ -277,18 +327,26 @@ struct SubtitleStyleEditor: View {
     }
 
     private var preview: some View {
-        let base = 18.0 * style.scale / 100
-        let f: Font = style.font.isEmpty ? .system(size: base, weight: style.bold ? .bold : .regular) : .custom(style.font, size: base).weight(style.bold ? .bold : .regular)
-        return ZStack {
+        // 888 预览字号封顶并让预览框随之长高：旧版 300% 时 54pt 塞 90pt 框被裁、50% 时 9pt 看不清
+        let base = max(11.0, min(40.0, 16.0 * style.scale / 100))
+        let stroke = [0.0, 0.8, 1.5, 2.5][max(0, min(3, style.outline))]
+        // 888 预览位置跟随滑杆（仅 MPV 真生效，滑杆标题已标）；旧版恒居中
+        let align: Alignment = style.position < 33 ? .top : (style.position > 66 ? .bottom : .center)
+        return ZStack(alignment: align) {
             LinearGradient(colors: [.gray.opacity(0.6), .black], startPoint: .top, endPoint: .bottom)
             Text("字幕预览 Subtitle Preview")
-                .font(f)
+                .font(style.previewFont888(size: base))
                 .foregroundStyle(style.swiftUIColor)
-                .shadow(color: .black.opacity(style.outline == 0 ? 0 : 1), radius: CGFloat(style.outline) * 0.8)
+                .shadow(color: .black, radius: stroke)
+                .shadow(color: .black, radius: stroke)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                .multilineTextAlignment(.center)
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(style.background ? Color.black.opacity(style.backgroundOpacity) : .clear, in: RoundedRectangle(cornerRadius: 4))
+                .padding(.vertical, 8)
         }
-        .frame(height: 90)
+        .frame(height: max(90.0, base * 2.8))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
     }

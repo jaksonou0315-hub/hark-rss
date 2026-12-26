@@ -14,7 +14,7 @@ struct SettingsView: View {
     }
     @State private var page: Page?
     @State private var dest: Dest?
-    @ObservedObject private var icSync874 = ICloudFolderSync874.shared   // 874 多设备同步行 iCloud 状态小字
+    @ObservedObject private var fsync890 = FSyncBridge890.shared.engine   // 890 多设备同步行 iCloud 状态小字
     @AppStorage(MetaSource.key) private var metaSource = "tmdb"
     @AppStorage("scan.low115") private var low115 = true
 
@@ -85,7 +85,7 @@ struct SettingsView: View {
                         SettingsNavRow(icon: ("rectangle.on.rectangle", .purple), title: "系列与版本") { dest = .collections }
                         SettingsNavRow(icon: ("text.bubble.fill", .cyan), title: "弹幕") { dest = .danmaku }
                         SettingsNavRow(icon: ("arrow.triangle.2.circlepath", .blue), title: "多设备同步",
-                                       value: icSync874.enabled874 ? "iCloud" : nil) { dest = .sync }
+                                       value: fsync890.isConnected ? "iCloud" : nil) { dest = .sync }
                     }
 
                     SettingsSection(title: "媒体库 · \(library.items.count.formatted()) 部影片 · \(fileCount.formatted()) 个文件") {
@@ -518,7 +518,8 @@ struct SubtitleSettingsPage: View {
             SectionHeader684("字幕样式")
             subtitlePreview692
 
-            SettingsSection(footer: "对 SRT / VTT 等文本字幕生效；ASS 特效字幕保留自带样式。", dividerInset: 16) {
+            // 888 footer 与播放页样式编辑器共用同一份说明（ASS 缩放/图形字幕/塌缩/重建代价明说）
+            SettingsSection(footer: SubtitleStyle.styleFooter888, dividerInset: 16) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("字幕颜色").font(.system(size: SettingsMetrics.titleSize)).foregroundStyle(.primary)
                     HStack(spacing: 12) {
@@ -534,18 +535,25 @@ struct SubtitleSettingsPage: View {
                     }
                 }
                 .padding(16)
-                SliderRow692(title: "字幕大小", value: $style.scale, range: 50...200, step: 5) { "\(Int($0))%" }
+                // 888 上限与播放页统一 300（旧设置页 200）
+                SliderRow692(title: "字幕大小", value: $style.scale, range: SubtitleStyle.scaleRange888, step: 5) { "\(Int($0))%" }
                 SegmentRow692(title: "粗细", options: SubtitleStyle.weightNames, selection: $style.weight)
+                Text("播放内核粗细只有常规/粗两档（中粗=常规、特粗=粗）；四档只对 AI 字幕全生效")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
                 SegmentRow692(title: "描边", options: SubtitleStyle.outlineNames, selection: $style.outline)
                 PlainToggleRow687(title: "字幕背景", isOn: $style.background)
                 if style.background {
                     SliderRow692(title: "背景不透明度", value: $style.backgroundOpacity, range: 0.1...1, step: 0.05) { "\(Int(($0 * 100).rounded()))%" }
                 }
-                SliderRow692(title: "字幕位置", value: $style.position, range: 0...100, step: 1) { "\(Int($0))%" }
+                // 888 设置页位置也标仅 MPV（旧版只播放页标，设置页像全内核有效）
+                SliderRow692(title: "字幕位置（仅 MPV）", value: $style.position, range: 0...100, step: 1) {
+                    $0 >= 99.5 ? "底部" : $0 <= 0.5 ? "顶部" : "\(Int($0))%"
+                }
                 PlainToggleRow687(title: "忽略字幕自带位置（仅 MPV）", isOn: $style.forcePosition)
                 PlainRow687(title: "字体") {
                     Menu {
-                        Button("系统默认") { style.font = "" }
+                        Button(SubtitleStyle.defaultFontLabel888) { style.font = "" }
                         ForEach(style.availableFonts, id: \.1) { f in
                             Button(f.0) { style.font = f.1 }
                         }
@@ -565,6 +573,11 @@ struct SubtitleSettingsPage: View {
                     // 881 多选逐个结果 + 当前生效字体；有失败标红，全成功用次级色
                     Text(importError692).font(.system(size: 13))
                         .foregroundStyle(importHasFailure881 ? .red : .secondary)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                }
+                if let note = style.vlcNote888 {
+                    // 888 VLC 重建状态/失败明说（播放中在设置里改样式也会触发重建）
+                    Text(note).font(.system(size: 13)).foregroundStyle(.orange)
                         .padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
@@ -632,7 +645,7 @@ struct SubtitleSettingsPage: View {
         }
     }
     private var fontLabel692: String {
-        if style.font.isEmpty { return "系统默认" }
+        if style.font.isEmpty { return SubtitleStyle.defaultFontLabel888 }
         return style.availableFonts.first { $0.1 == style.font }?.0 ?? style.font
     }
     private func color692(_ c: Int) -> Color {
@@ -648,10 +661,9 @@ struct SubtitleSettingsPage: View {
     }
 
     private var subtitlePreview692: some View {
-        let base = 18.0 * style.scale / 100
-        let f: Font = style.font.isEmpty
-            ? .system(size: base, weight: style.bold ? .bold : .regular)
-            : .custom(style.font, size: base).weight(style.bold ? .bold : .regular)
+        // 888 预览字号封顶（旧版 200% 起 36pt+ 塞 110pt 框被裁）、字体默认苹方与引擎一致
+        let base = max(11.0, min(40.0, 16.0 * style.scale / 100))
+        let f = style.previewFont888(size: base)
         let stroke = [0.0, 0.8, 1.5, 2.5][max(0, min(3, style.outline))]
         return ZStack(alignment: .init(horizontal: .center, vertical: .top)) {
             LinearGradient(colors: [Color(white: 0.28), .black], startPoint: .top, endPoint: .bottom)
@@ -661,6 +673,9 @@ struct SubtitleSettingsPage: View {
                     .foregroundStyle(style.swiftUIColor)
                     .shadow(color: .black, radius: stroke)
                     .shadow(color: .black, radius: stroke)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 8).padding(.vertical, 2)
                     .background(style.background ? Color.black.opacity(style.backgroundOpacity) : .clear,
                                 in: RoundedRectangle(cornerRadius: 4))
@@ -669,7 +684,7 @@ struct SubtitleSettingsPage: View {
                               y: max(20, min(g.size.height - 20, g.size.height * style.position / 100 - 12)))
             }
         }
-        .frame(height: 110)
+        .frame(height: max(110.0, base * 3.0))
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.black.opacity(0.08), lineWidth: 0.5))
         .padding(.horizontal, 16)
@@ -678,9 +693,8 @@ struct SubtitleSettingsPage: View {
     }
 
     private func resetStyle692() {
+        // 888 reset() 已含位置/忽略位置，与播放页恢复默认一致
         style.reset()
-        style.position = 95
-        style.forcePosition = false
     }
 }
 
@@ -758,7 +772,7 @@ struct AISettingsPage: View {
             SettingsSection(dividerInset: 16) { PlainToggleRow687(title: "启用 AI 字幕", isOn: $aiOn) }
 
             Group {
-                SettingsSection(title: "语音转字幕 · Beta", footer: "识别音轨中的语音生成字幕，在 iPhone 本机运行，会占用额外内存。播放时在字幕菜单里打开「AI 实时字幕」。", dividerInset: 16) {
+                SettingsSection(title: "语音转字幕 · Beta", footer: "识别音轨中的语音生成字幕，会占用额外内存。支持本机识别的语言在本机运行；不支持的语言音频可能发送到 Apple 服务器。播放时在字幕菜单里打开「AI 实时字幕」。", dividerInset: 16) {
                     PlainRow687(title: "影片原声语言") {
                         Menu {
                             ForEach(AILanguages.speech, id: \.0) { l in
@@ -1255,12 +1269,12 @@ struct StorageDetailView: View {
 }
 
 
-// MARK: - 多设备同步（880 旧网盘快照同步已删，只留 iCloud 同步）
+// MARK: - 多设备同步（890 FolderSync 引擎替换 874/875）
 
 struct SyncSettingsView: View {
     var body: some View {
         SettingsPage(title: "多设备同步") {
-            ICloudSyncSection874()
+            FSyncSettingsSection890()
         }
     }
 }

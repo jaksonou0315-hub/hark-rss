@@ -23,8 +23,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.23.884"
-    CURRENT_PROJECT_VERSION: "1068"
+    MARKETING_VERSION: "1.23.895"
+    CURRENT_PROJECT_VERSION: "1079"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -60,6 +60,8 @@ targets:
       - sdk: libbz2.tbd
       # 1.23.217 漫画 RAR / CBR：系统 libarchive
       - sdk: libarchive.tbd
+      # 892 FolderSync 本地 SQLite 真相库
+      - sdk: libsqlite3.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ouyanghong.harkplayer

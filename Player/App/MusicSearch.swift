@@ -135,7 +135,7 @@ struct MusicSearchView: View {
                                         MusicCover(cover: a.cover, size: al, corner: 10, gen: (a.title, a.artist))
                                             .musicZoomSource(a.id, row: "searchRecent", corner: 10)
                                             .musicCoverRim(10)
-                                        Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).foregroundStyle(SourceInk759.primary).lineLimit(1).minimumScaleFactor(0.75)
+                                        AlbumTitle886(rawTitle: a.title, size: 12, weight: .medium, tint: SourceInk759.primary, badgeTint: SourceInk759.secondary, minScale: 0.75)   // 886
                                         Text(ArtistAlias.display(a.artist)).font(.system(size: 11)).foregroundStyle(SourceInk759.secondary).lineLimit(1).minimumScaleFactor(0.75)
                                     }.frame(width: al, alignment: .leading)
                                 }.buttonStyle(.plain)
@@ -185,6 +185,10 @@ struct MusicSearchView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                // 889 搜索 iPad 限宽 820 居中（旧版不限宽，搜索框/行卡拉满整屏；
+                // 横滑排的 -16 出血在限宽内照常；手机宽 <820 不变）
+                .frame(maxWidth: 820)
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, 120)
             }
             .scrollDismissesKeyboard(.immediately)
@@ -370,7 +374,7 @@ struct MusicSearchView: View {
                     .musicCoverRim(12)
                     .shadow(color: .black.opacity(0.12), radius: 6, y: 3)   // 781 白底影收淡
                     .padding(.bottom, 4)
-                Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .medium)).foregroundStyle(SourceInk759.primary).lineLimit(1).minimumScaleFactor(0.75)
+                AlbumTitle886(rawTitle: a.title, size: 12, weight: .medium, tint: SourceInk759.primary, badgeTint: SourceInk759.secondary, minScale: 0.75)   // 886
                 Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(SourceInk759.secondary).lineLimit(1).minimumScaleFactor(0.75)
             }
             .frame(width: 84)

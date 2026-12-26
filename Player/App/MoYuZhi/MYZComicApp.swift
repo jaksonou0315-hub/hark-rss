@@ -1514,13 +1514,16 @@ struct ShelfView: View {
     /// Importer.make 内 startAccessing 读图拷贝；呈现失败明说
     private func pickComicFolder882() {
         // 884 同步选择器同修：空回调/呈现失败明说，用户取消静默，在途防重弹
-        _ = FolderPicker882.present882({ url in
-            library.importItems([url], source: "文件")
-        }, onCancel: { empty in
-            if empty { importPickError881 = "导入失败：没选上文件夹，请重试" }
-        }, onFail: {
-            importPickError881 = "导入失败：文件夹选择器打不开，请重试"
-        })
+        // 892 旧同步引擎删除后改走 FolderSync 选择器（UIKit 多选绕自签单选坑）
+        FSyncFolderPicker890.shared.pick { result in
+            switch result {
+            case .success(let url):
+                library.importItems([url], source: "文件")
+            case .failure(let error):
+                // 895 取消静默，只真失败明说
+                if let msg = error.errorDescription { importPickError881 = msg }
+            }
+        }
     }
 
     private var emptyState: some View {

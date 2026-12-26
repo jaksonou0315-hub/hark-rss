@@ -478,17 +478,16 @@ struct CPSubtitleSettingsPanel: View {
             }
             .padding(.vertical, 6)
             HStack(spacing: 7) {
-                // 818 夹在 ±5 秒内，不再攒出滑杆范围外的存量（存量超界由侧面板滑杆扩范围承接）
-                chip("提前 0.5 秒") { if c.subDelayMs > -5000 { c.shiftSubDelay(max(-500, -5000 - c.subDelayMs)) } }
-                chip("延后 0.5 秒") { if c.subDelayMs < 5000 { c.shiftSubDelay(min(500, 5000 - c.subDelayMs)) } }
+                // 888 与控制器统一 ±10 秒（shiftSubDelay 内 clamp+持久化），不再影院页单独 ±5
+                chip("提前 0.5 秒") { c.shiftSubDelay(-500) }
+                chip("延后 0.5 秒") { c.shiftSubDelay(500) }
             }
             // 851 AV 原生内核延迟是空实现：禁用并标注，不让数值假动
             .disabled(!c.subDelaySupported851)
             .opacity(c.subDelaySupported851 ? 1 : 0.4)
-            if !c.subDelaySupported851 {
-                cpNote(c.request.hls115
-                       ? "115 HLS 原生内核不支持字幕延迟。"
-                       : "原生内核不支持字幕延迟；导入外挂字幕切换到 MPV 后可调。")
+            // 888 说明走控制器统一口径：不支持原因，或 AV+外挂副字幕时「移的是副字幕」
+            if let note = c.subDelayNote888 {
+                cpNote(note + "。")
                     .padding(.vertical, 4)
             }
             cpSelectableRow(icon: "textformat", title: "字幕样式", detail: "颜色、大小、粗细、描边、背景、位置、字体", selected: false) {
@@ -551,9 +550,10 @@ struct CPSubtitleSettingsPanel: View {
         Divider().overlay(.white.opacity(0.1)).padding(.vertical, 6)
         cpSectionLabel("AI 字幕与翻译")
         if aiOn {
-            cpSelectableRow(icon: "waveform", title: "AI 实时字幕", detail: captioner.running ? "已开启 · 边播边识别语音" : "边播边识别语音", selected: captioner.running) {
+            cpSelectableRow(icon: "waveform", title: "AI 实时字幕", detail: captioner.detail888, selected: captioner.running) {
                 Task { await c.toggleAICaptions() }
             }
+            AILanguageRows888(captioner: captioner)
         }
         if c.loadedSubs.isEmpty {
             cpNote("这个视频还没有外挂字幕。先加载或搜索字幕，再回来翻译（内封字幕不支持翻译）。")
@@ -561,15 +561,15 @@ struct CPSubtitleSettingsPanel: View {
         } else {
             ForEach(Array(c.loadedSubs.enumerated()), id: \.offset) { _, s in
                 if aiTranslateOn {
-                    cpSelectableRow(icon: "sparkles", title: "AI 翻译 · \(s.name)", detail: c.translating ? "翻译中…" : AITranslateConfig.shared.provider.title, selected: false) {
-                        Task { await c.aiTranslateSub(s.url, name: s.name) }
+                    cpSelectableRow(icon: "sparkles", title: "AI 翻译 · \(s.name)", detail: c.translating ? "翻译中…点按取消（不保存）" : AITranslateConfig.shared.provider.title, selected: false) {
+                        if c.translating { c.cancelTranslation888() }
+                        else { Task { await c.aiTranslateSub(s.url, name: s.name) } }
                     }
-                    .disabled(c.translating)
                 }
-                cpSelectableRow(icon: "translate", title: "系统翻译 · \(s.name)", detail: c.translating ? "翻译中…" : "iPhone 本地翻译", selected: false) {
-                    Task { await c.translateSub(s.url, name: s.name) }
+                cpSelectableRow(icon: "translate", title: "系统翻译 · \(s.name)", detail: c.translating ? "翻译中…点按取消（不保存）" : "iPhone 本地翻译", selected: false) {
+                    if c.translating { c.cancelTranslation888() }
+                    else { Task { await c.translateSub(s.url, name: s.name) } }
                 }
-                .disabled(c.translating)
             }
         }
         if aiTranslateOn {

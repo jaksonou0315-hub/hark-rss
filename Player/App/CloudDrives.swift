@@ -97,13 +97,13 @@ final class QuarkTVProvider: SourceProvider {
         if !force, !source.token.isEmpty, let e = source.tokenExpiry, e > Date() { return }
         // 875 轮换档：刷新前先拉别台最新令牌（rt+deviceId 成套），拉到有效的就不刷
         let before875 = source.refreshToken
-        source = await ICloudFolderSync874.beforeRefresh875(source)
+        source = await FSyncBridge890.beforeRefresh890(source)
         if source.refreshToken != before875, !source.token.isEmpty,
            (source.tokenExpiry ?? .distantPast) > Date() { return }
         guard !source.refreshToken.isEmpty else { throw AppError.message("请先扫码登录夸克网盘") }
         source = try await Self.token(source, refresh: source.refreshToken)
         await SourceStore.shared.updateCredentials(source)
-        await ICloudFolderSync874.afterRefresh875(source)   // 875 刷新后立即发布
+        await FSyncBridge890.afterRefresh890(source)   // 875 刷新后立即发布
     }
 
     private func get(_ path: String, _ q: [String: String]) async throws -> [String: Any] {
@@ -258,7 +258,7 @@ final class GuangyaProvider: SourceProvider {
     private static func refreshed(_ s: MediaSource) async throws -> MediaSource {
         // 875 轮换档：单飞锁内刷新前先拉别台最新令牌，光鸭 rt 一次性轮换，
         // 拉到的令牌还有效就直接用，绝不拿已作废的旧 rt 去刷
-        let pulled875 = await ICloudFolderSync874.beforeRefresh875(s)
+        let pulled875 = await FSyncBridge890.beforeRefresh890(s)
         if pulled875.refreshToken != s.refreshToken, !pulled875.token.isEmpty,
            (pulled875.tokenExpiry ?? .distantPast) > Date() { return pulled875 }
         let s = pulled875
@@ -267,7 +267,7 @@ final class GuangyaProvider: SourceProvider {
             json: ["client_id": clientId(s), "grant_type": "refresh_token", "refresh_token": s.refreshToken.trimmed]))
         let ns = try apply(o, to: s)
         await SourceStore.shared.updateCredentials(ns)
-        await ICloudFolderSync874.afterRefresh875(ns)   // 875 刷新后立即发布
+        await FSyncBridge890.afterRefresh890(ns)   // 875 刷新后立即发布
         return ns
     }
 

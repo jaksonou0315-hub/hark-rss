@@ -237,7 +237,7 @@ struct GenCoverArt: View {
                 LinearGradient(colors: [Color(hue: hue, saturation: 0.55, brightness: 0.55), Color(hue: (hue + 0.12).truncatingRemainder(dividingBy: 1), saturation: 0.65, brightness: 0.3)], // 生成封面本身颜色保留，只清背景
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 VStack(alignment: .leading, spacing: w * 0.02) {
-                    Text(title.isEmpty ? "未知专辑" : title).font(.system(size: max(9, w * 0.1), weight: .heavy)).lineLimit(3).minimumScaleFactor(0.5)
+                    Text(title.isEmpty ? "未知专辑" : ReleaseType886.clean(title)).font(.system(size: max(9, w * 0.1), weight: .heavy)).lineLimit(3).minimumScaleFactor(0.5)
                     Text(artist).font(.system(size: max(7, w * 0.06), weight: .semibold)).opacity(0.8).lineLimit(1)
                 }
                 .foregroundStyle(.white)

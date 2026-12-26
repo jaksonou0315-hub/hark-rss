@@ -215,7 +215,7 @@ struct MusicAlbumScrapeSheet: View {
                     HStack(spacing: 14) {
                         MusicCover(cover: album.cover, size: 70, corner: 10)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(album.title).font(.headline).lineLimit(1)
+                            AlbumTitle886(rawTitle: album.title, size: 17, weight: .semibold)   // 886 headline 锁定等值
                             Text(album.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                             Text("\(album.tracks.count) 首 · \(Int((album.duration / 60).rounded())) 分钟").font(.subheadline).foregroundStyle(.tertiary)
                         }

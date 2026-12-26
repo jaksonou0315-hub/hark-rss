@@ -97,7 +97,7 @@ class TokenDrive {
     func refreshToken() async throws {
         // 875 轮换档（OneDrive/Yandex；Dropbox 无轮换档钩子内部直接返回原源）
         let before875 = source.refreshToken
-        source = await ICloudFolderSync874.beforeRefresh875(source)
+        source = await FSyncBridge890.beforeRefresh890(source)
         if source.refreshToken != before875, !source.token.isEmpty,
            (source.tokenExpiry ?? .distantPast) > Date() { return }
         let r = try await OpListAuth.renew(source.kind, refresh: source.refreshToken.trimmed)
@@ -105,7 +105,7 @@ class TokenDrive {
         source.refreshToken = r.refresh
         source.tokenExpiry = Date().addingTimeInterval(Double(r.expires) - 300)
         await SourceStore.shared.updateCredentials(source)
-        await ICloudFolderSync874.afterRefresh875(source)   // 875 刷新后立即发布
+        await FSyncBridge890.afterRefresh890(source)   // 875 刷新后立即发布
     }
 
     var authHeader: String { "Bearer \(source.token)" }
@@ -247,12 +247,12 @@ final class BoxProvider: TokenDrive, SourceProvider {
     override func refreshToken() async throws {
         // 875 轮换档：刷新前先拉别台最新令牌（rt+clientSecret 成套）
         let before875 = source.refreshToken
-        source = await ICloudFolderSync874.beforeRefresh875(source)
+        source = await FSyncBridge890.beforeRefresh890(source)
         if source.refreshToken != before875, !source.token.isEmpty,
            (source.tokenExpiry ?? .distantPast) > Date() { return }
         source = try await Self.token(source)
         await SourceStore.shared.updateCredentials(source)
-        await ICloudFolderSync874.afterRefresh875(source)   // 875 刷新后立即发布
+        await FSyncBridge890.afterRefresh890(source)   // 875 刷新后立即发布
     }
     func list(_ dir: RemoteFile?) async throws -> [RemoteFile] {
         var out: [RemoteFile] = []

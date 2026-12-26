@@ -108,8 +108,9 @@ struct MusicKindChips: View {
 
     private func chipLabel(_ title: String, _ icon: String, on: Bool) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: icon).font(.body.weight(.semibold))
-            if on { Text(title).font(.subheadline.weight(.semibold)).lineLimit(1) }
+            // 889 顶部通道胶囊字号锁定（.body/.subheadline 跟系统文字大小变 → 固定 17/15 原值）
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            if on { Text(title).font(.system(size: 15, weight: .semibold)).lineLimit(1) }
         }
         .padding(.horizontal, on ? 16 : 14).frame(height: 44)
         .foregroundStyle(on ? Color.black : (podcast ? PodAddTheme.ink : Color.primary))   // 1.23.525 播客奶油底未选中胶囊图标改深棕（原 primary 在深色环境=白，奶油上看不清）
@@ -573,8 +574,11 @@ struct MusicChartView: View {
     @ObservedObject private var player = MusicPlayer.shared
     var body: some View {
         ScrollView {
+            // 889 排行整页 iPad 限宽 820 居中（旧版不限宽、行卡拉满 1366；手机不变）
             MusicChartSection(full: true)
                 .padding(.horizontal, 16)
+                .frame(maxWidth: 820)
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, player.current == nil ? 40 : 110)
         }
         .scrollIndicators(.hidden)
@@ -593,10 +597,12 @@ struct MusicRecentAlbumsView: View {
     // 1.23.554 右上 ⋯（排序）改底部弹窗（552 漏网补齐）
     @State private var showMenu554 = false
     @EnvironmentObject private var artworkEngine554: CinematicArtworkBackgroundEngine
-    /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
+    /// 889 列数按实际宽连续增（手机仍一行三张；旧版 sizeClass 门控 + 1000 处掉列）
     @Environment(\.musicWidth) private var mWidth
-    @Environment(\.horizontalSizeClass) private var hSize
-    private var cols: [GridItem] { MusicLayout.gridColumns(mWidth, hSize) }
+    private var cols: [GridItem] {
+        // 页内左右各 16、内容限宽 1000：按限宽后净宽算列，免得超宽时多算一列挤小封面
+        MusicAdaptive889.gridColumns(min(MusicAdaptive889.eff(mWidth), 1000) - 32)
+    }
 
     var body: some View {
         let list: [MusicAlbum] = recentCache.get(MusicLibKey.mix([MusicLibKey.albums(store.albums), sort.rawValue.hashValue])) {
@@ -622,20 +628,9 @@ struct MusicRecentAlbumsView: View {
                                 MusicCover(cover: a.cover, corner: 12, gen: (a.title, a.artist))
                                     .musicZoomSource(a.id, row: "recentAll", corner: 12)
                                     .musicCoverRim(12)
-                                    .overlay(alignment: .bottomTrailing) {
-                                        if Self.isEP603(a.title) {
-                                            Text("EP").font(.system(size: 10, weight: .bold))
-                                                .foregroundStyle(Color.white)
-                                                .padding(.horizontal, 6).padding(.vertical, 2)
-                                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                                    .fill(Color.black.opacity(0.55)))
-                                                .padding(6)
-                                        }
-                                    }
                                     .shadow(color: .black.opacity(0.18), radius: 16, y: 6)   // 781 白底影收浅
-                                Text(a.title.isEmpty ? "未知专辑" : a.title)
-                                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.primary)   // 781 白底深字
-                                    .lineLimit(1).truncationMode(.tail).padding(.top, 7)
+                                AlbumTitle886(rawTitle: a.title, size: 13, weight: .semibold, tint: Color.primary)   // 886 类型标随标题，封面 EP 牌删
+                                    .padding(.top, 7)
                                 Text(ArtistAlias.display(a.artist))
                                     .font(.system(size: 11.5)).foregroundStyle(Color.black.opacity(0.55))
                                     .lineLimit(1).truncationMode(.tail).padding(.top, 2)
@@ -648,6 +643,8 @@ struct MusicRecentAlbumsView: View {
                 }
             }
             .padding(.horizontal, 16)
+            .frame(maxWidth: 1000)   // 889 iPad 限宽居中（compact 宽窗口旧版不限宽；手机不变）
+            .frame(maxWidth: .infinity)
             .padding(.bottom, 140)
         }
         .whitePage758()   // 781 最近专辑白底+light+字号锁定（原封面深底撤）
@@ -687,12 +684,6 @@ struct MusicRecentAlbumsView: View {
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("排序")
             }
         }
-    }
-
-    /// 603 EP 牌：专辑名带独立词 EP（前后非英文字母）才标
-    private static func isEP603(_ t: String) -> Bool {
-        t.range(of: "(?<![A-Za-z])EP(?![A-Za-z])",
-                options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private func closeMenu554() {

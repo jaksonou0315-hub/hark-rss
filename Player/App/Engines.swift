@@ -120,29 +120,81 @@ extension EngineChooser {
 
 @MainActor
 final class VLCEngine: MediaEngine {
-    let player: VLCMediaPlayer = {
-        var o = SubtitleStyle.shared.vlcOptions
-        if AppSettings.shared.dolbyStereo { o.append("--stereo-mode=1") }
-        return VLCMediaPlayer(options: o)
-    }()
+    /// 888 freetype 样式选项只在建 VLCMediaPlayer 实例时被 libvlc 读，播放中没有公开 API
+    /// 能改字号/字体/描边/背景（旧版私有 selector setTextRendererFont* 真机证实假动，已删；
+    /// 轨切 -1 再切回的闪断也删）。真路径：样式签名真变时在本引擎内重建 player 实例，
+    /// 保进度/音轨/字幕轨/倍速/字幕延迟/外挂字幕/画面裁切；代价是短暂黑屏/缓冲，
+    /// 状态写 SubtitleStyle.vlcNote888 在样式页明说。重建失败回退旧实例并明说未生效。
+    /// player 对外只读（PlayerExtras 读 videoSize/截图/裁切），重建后自动指向新实例。
+    private(set) var player: VLCMediaPlayer
     let view = UIView()
     var name: String { "VLC" }
 
+    private var appliedSig888: String
+    private var opened888: PlayableMedia?
+    private var slaves888: [(url: URL, select: Bool)] = []
+    private var rate888: Float = 1
+    private var subDelayMs888 = 0
+    private var wantPlay888 = true
+    private var stopped888 = false
+    private var rebuildWork888: DispatchWorkItem?
+    /// 重建确认前保留的旧实例（已暂停、摘 drawable），新实例报错时回退
+    private var oldPlayer888: VLCMediaPlayer?
+    private var rebuildGen888 = 0
+    /// 重建遮罩：新实例 opening 期间对外报缓冲+原进度，避免上层看门狗误判 error/ended
+    /// 去断流重开（那会清外挂字幕）或误判播完跳下一集
+    private var mask888: (targetMs: Int32, lengthMs: Int32, until: Date)?
+
+    private static func options888() -> [String] {
+        var o = SubtitleStyle.shared.vlcOptions
+        if AppSettings.shared.dolbyStereo { o.append("--stereo-mode=1") }
+        return o
+    }
+    private static var currentSig888: String { options888().joined(separator: "\n") }
+
     init() {
+        let o = Self.options888()
+        player = VLCMediaPlayer(options: o)
+        appliedSig888 = o.joined(separator: "\n")
         view.backgroundColor = .black
         player.drawable = view
     }
 
     func open(_ p: PlayableMedia) {
+        stopped888 = false
+        opened888 = p
+        slaves888 = []
+        rate888 = 1
+        subDelayMs888 = 0
+        wantPlay888 = true
+        rebuildWork888?.cancel(); rebuildWork888 = nil
+        mask888 = nil
+        oldPlayer888?.stop(); oldPlayer888 = nil
+        // 888 没播放时改过样式：开播前换新实例，无黑屏代价
+        if Self.currentSig888 != appliedSig888 {
+            player.stop()
+            player.drawable = nil
+            let o = Self.options888()
+            player = VLCMediaPlayer(options: o)
+            appliedSig888 = o.joined(separator: "\n")
+            player.drawable = view
+        }
         let media = VLCMedia(url: p.url)
         for o in p.vlcOptions { media.addOption(o) }
         player.media = media
         player.play()
     }
-    func play() { player.play() }
-    func pause() { player.pause() }
-    var isPlaying: Bool { player.isPlaying }
+    func play() { wantPlay888 = true; player.play() }
+    func pause() { wantPlay888 = false; player.pause() }
+    var isPlaying: Bool { mask888 != nil ? wantPlay888 : player.isPlaying }
     var state: EngineState {
+        if let m = mask888, Date() < m.until {
+            switch player.state {
+            case .playing: return .playing
+            case .paused: return wantPlay888 ? .buffering : .paused
+            default: return wantPlay888 ? .buffering : .paused
+            }
+        }
         switch player.state {
         case .opening: return .opening
         case .buffering: return player.isPlaying ? .playing : .buffering
@@ -155,9 +207,16 @@ final class VLCEngine: MediaEngine {
         default: return player.isPlaying ? .playing : .paused
         }
     }
-    var timeMs: Int32 { player.time.intValue }
-    var lengthMs: Int32 { player.media?.length.intValue ?? 0 }
-    var position: Float { player.position }
+    var timeMs: Int32 {
+        if let m = mask888, Date() < m.until { return max(player.time.intValue, m.targetMs) }
+        return player.time.intValue
+    }
+    var lengthMs: Int32 {
+        let l = player.media?.length.intValue ?? 0
+        if let m = mask888, Date() < m.until { return max(l, m.lengthMs) }
+        return l
+    }
+    var position: Float { lengthMs > 0 ? Float(timeMs) / Float(lengthMs) : player.position }
     func seek(position: Float) { player.position = position }
     func seek(ms: Int32) { player.time = VLCTime(int: ms) }
     func jump(seconds s: Int32) { if s > 0 { player.jumpForward(s) } else { player.jumpBackward(-s) } }
@@ -175,25 +234,125 @@ final class VLCEngine: MediaEngine {
     var currentAudio: Int32 { player.currentAudioTrackIndex }
     func selectSub(_ id: Int32) { player.currentVideoSubTitleIndex = id }
     func selectAudio(_ id: Int32) { player.currentAudioTrackIndex = id }
-    func setRate(_ r: Float) { player.rate = r }
-    func setSubDelay(ms: Int) { player.currentVideoSubTitleDelay = ms * 1000 }
-    func addSubtitle(_ url: URL, select: Bool) { player.addPlaybackSlave(url, type: .subtitle, enforce: select) }
+    func setRate(_ r: Float) { rate888 = r; player.rate = r }
+    func setSubDelay(ms: Int) { subDelayMs888 = ms; player.currentVideoSubTitleDelay = ms * 1000 }
+    func addSubtitle(_ url: URL, select: Bool) {
+        slaves888.append((url, select))
+        player.addPlaybackSlave(url, type: .subtitle, enforce: select)
+    }
 
+    /// 888 debounce 合并拖动；签名没真变（同字号档/只动位置）不重建、不闪断
     func applySubtitleStyle() {
-        let st = SubtitleStyle.shared
-        let p = player as NSObject
-        func call(_ name: String, _ v: Any) {
-            let sel = NSSelectorFromString(name)
-            if p.responds(to: sel) { p.perform(sel, with: v) }
+        guard !stopped888, opened888 != nil else { return }   // 未开播：open 时按新样式建实例
+        guard Self.currentSig888 != appliedSig888 else { rebuildWork888?.cancel(); rebuildWork888 = nil; return }
+        rebuildWork888?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.rebuild888() }
+        rebuildWork888 = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: w)
+    }
+
+    private func rebuild888() {
+        guard !stopped888, let media888 = opened888 else { return }
+        let sig = Self.currentSig888
+        guard sig != appliedSig888 else { return }
+        let targetMs = player.time.intValue
+        let totalMs = player.media?.length.intValue ?? 0
+        // 片尾/已播完不重建打扰：下次 open 换实例，明说
+        if totalMs > 0, totalMs - targetMs < 5000 {
+            SubtitleStyle.shared.vlcNote888 = "VLC：接近片尾，本次字幕样式将在下次播放生效"
+            return
         }
-        call("setTextRendererFont:", st.vlcFontName as NSString)
-        call("setTextRendererFontSize:", NSNumber(value: st.vlcRelFontSize))
-        call("setTextRendererFontColor:", NSNumber(value: st.color))
-        call("setTextRendererFontForceBold:", NSNumber(value: st.bold))
-        let cur = player.currentVideoSubTitleIndex
-        if cur >= 0 {
-            player.currentVideoSubTitleIndex = -1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.player.currentVideoSubTitleIndex = cur }
+        let oldSig = appliedSig888
+        let audioIdx = player.currentAudioTrackIndex
+        let subIdx = player.currentVideoSubTitleIndex
+        let crop = player.videoCropGeometry.map { String(cString: $0) }
+        let aspect = player.videoAspectRatio.map { String(cString: $0) }
+        oldPlayer888?.stop()   // 上一轮未确认的旧实例先释放
+        let old = player
+        old.pause()
+        old.drawable = nil
+        oldPlayer888 = old
+        let o = Self.options888()
+        let np = VLCMediaPlayer(options: o)
+        player = np
+        appliedSig888 = sig
+        np.drawable = view
+        let m = VLCMedia(url: media888.url)
+        for opt in media888.vlcOptions { m.addOption(opt) }
+        if targetMs > 2000 { m.addOption(":start-time=\(targetMs / 1000)") }
+        np.media = m
+        np.play()   // 暂停态也先 play 出帧，restore 时再 pause 回去（短暂出声，代价明说在样式页）
+        for s in slaves888 { np.addPlaybackSlave(s.url, type: .subtitle, enforce: false) }
+        np.rate = rate888
+        np.currentVideoSubTitleDelay = subDelayMs888 * 1000
+        if let crop { np.videoCropGeometry = strdup(crop) }
+        if let aspect { np.videoAspectRatio = strdup(aspect) }
+        mask888 = (targetMs, totalMs, Date().addingTimeInterval(6))
+        SubtitleStyle.shared.vlcNote888 = "VLC 字幕样式更新中：画面短暂黑屏/缓冲为重建代价，进度与音轨/字幕轨保留"
+        rebuildGen888 += 1
+        let gen = rebuildGen888
+        for delay in [0.5, 1.2, 2.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.restore888(gen: gen, targetMs: targetMs, audioIdx: audioIdx, subIdx: subIdx, seekFix: delay < 2)
+            }
+        }
+        for delay in [1.2, 2.5, 5.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.confirm888(gen: gen, oldSig: oldSig, targetMs: targetMs, last: delay >= 5)
+            }
+        }
+    }
+
+    /// 轨/倍速/延迟在新实例轨道就绪后恢复；start-time 被忽略（网络流）时 seek 补回
+    private func restore888(gen: Int, targetMs: Int32, audioIdx: Int32, subIdx: Int32, seekFix: Bool) {
+        guard gen == rebuildGen888, !stopped888, oldPlayer888 != nil else { return }
+        if audioIdx >= 0, audioTracks.contains(where: { $0.id == audioIdx }),
+           player.currentAudioTrackIndex != audioIdx {
+            player.currentAudioTrackIndex = audioIdx
+        }
+        if subIdx < 0 {
+            if player.currentVideoSubTitleIndex >= 0 { player.currentVideoSubTitleIndex = -1 }
+        } else if subtitleTracks.contains(where: { $0.id == subIdx }),
+                  player.currentVideoSubTitleIndex != subIdx {
+            player.currentVideoSubTitleIndex = subIdx
+        }
+        player.rate = rate888
+        player.currentVideoSubTitleDelay = subDelayMs888 * 1000
+        let now = player.time.intValue
+        if seekFix, targetMs > 2000, now < targetMs - 2000, (player.media?.length.intValue ?? 0) > 0 {
+            player.time = VLCTime(int: targetMs)
+        }
+        if !wantPlay888 { player.pause() }
+    }
+
+    /// 新实例报错→回退旧实例明说未生效；可用→释放旧实例；超时未定→保留新实例（慢网络不回退）
+    private func confirm888(gen: Int, oldSig: String, targetMs: Int32, last: Bool) {
+        guard gen == rebuildGen888, !stopped888, let old = oldPlayer888 else { return }
+        if player.state == .error {
+            let failed = player
+            failed.stop()
+            failed.drawable = nil
+            player = old
+            oldPlayer888 = nil
+            mask888 = nil
+            appliedSig888 = oldSig   // 签名回到旧的，再动滑杆可重试
+            old.drawable = view
+            if targetMs > 2000, abs(old.time.intValue - targetMs) > 2000 {
+                old.time = VLCTime(int: targetMs)
+            }
+            if wantPlay888 { old.play() } else { old.pause() }
+            SubtitleStyle.shared.vlcNote888 = "VLC 按新样式重载失败，已恢复原画面；本次样式未生效，再改动滑杆可重试"
+            return
+        }
+        let usable = player.state == .playing || player.state == .paused
+            || (player.media?.length.intValue ?? 0) > 0
+        if usable || last {
+            old.stop()
+            oldPlayer888 = nil
+            mask888 = nil
+            SubtitleStyle.shared.vlcNote888 = usable
+                ? "VLC 已按新字幕样式重载（短暂黑屏/缓冲为重建代价）"
+                : "VLC 已按新字幕样式重载，仍在缓冲；若长时间无画面请退出重进"
         }
     }
 
@@ -208,7 +367,13 @@ final class VLCEngine: MediaEngine {
         return audio
     }
     var reportsDolbyVision: Bool { false }
-    func stop() { player.stop() }
+    func stop() {
+        stopped888 = true
+        rebuildWork888?.cancel(); rebuildWork888 = nil
+        mask888 = nil
+        oldPlayer888?.stop(); oldPlayer888 = nil
+        player.stop()
+    }
 }
 
 // MARK: - mpv (libplacebo: Dolby Vision profile 5/8 reshaping, HDR tone mapping, EDR output)
@@ -659,8 +824,10 @@ final class MPVEngine: MediaEngine {
 
     func applySubtitleStyle() {
         let st = SubtitleStyle.shared
+        // 888 字体名与 VLC 共用：默认苹方（UI 标签明说，非系统字体）
         core.set("sub-font", st.vlcFontName)
-        // sub-scale also enlarges ASS / embedded styled subs (sub-font-size only touched plain text ones)
+        // 888 sub-scale 连 ASS/图形字幕一起整体缩放（sub-font-size 只动纯文本轨）；
+        // 与样式页 footer 一致：ASS 只被字号缩放，其余保留自带（force 时除外，见下）
         core.set("sub-font-size", "52")
         core.set("sub-scale", String(format: "%.2f", st.scale / 100))
         core.set("sub-color", String(format: "#%06X", st.color & 0xFFFFFF))
@@ -668,13 +835,19 @@ final class MPVEngine: MediaEngine {
         core.set("sub-border-size", ["0", "1.5", "3", "4.5"][max(0, min(3, st.outline))])
         core.set("sub-border-color", "#000000")
         core.set("sub-pos", String(Int(max(0, min(100, st.position)).rounded())))
-        // force: drop the file's own {\an8}/ASS placement so 字幕位置 always applies; scale keeps ASS styling
+        // force: drop the file's own {\an8}/ASS placement so 字幕位置 always applies;
+        // 888 force 同时让上面颜色/字体/描边覆盖 ASS（footer 明说）；scale keeps ASS styling
         core.set("sub-ass-override", st.forcePosition ? "force" : "scale")
         if st.background {
+            // 888 background-box 时 sub-border-size 变成背景内边距、描边失效（旧版开背景描边假动）：
+            // 改用阴影承接描边档位，滑杆仍有可见效果，footer 明说「开背景描边改为阴影」
             core.set("sub-border-style", "background-box")
             core.set("sub-back-color", String(format: "#%02X000000", Int(st.backgroundOpacity * 255)))
+            core.set("sub-shadow-color", "#000000")
+            core.set("sub-shadow-offset", ["0", "1", "2", "3"][max(0, min(3, st.outline))])
         } else {
             core.set("sub-border-style", "outline-and-shadow")
+            core.set("sub-shadow-offset", "0")   // 888 关背景时清掉上面的阴影，不残留
         }
     }
 

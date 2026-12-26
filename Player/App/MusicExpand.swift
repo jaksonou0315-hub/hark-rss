@@ -437,7 +437,11 @@ private struct MusicExpandStage: View {
             let to: CGRect = {
                 if phoneBig719 { return CGRect(x: 0, y: 0, width: size.width, height: size.width) }   // 749 飞行落点屏顶 y=0 正方形，状态栏压封面上、顶部无模糊
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
-                let cs = book ? min(size.width, 640) : NowPlayingChrome.cover(size.width)
+                // 889 飞行落点兜底（coverTarget 未上报时）与播放页 singleCover889 同口径按可用高压缩，
+                // 横屏半屏不再落到旧 451 大卡再跳回 340；有声书分支不动，手机大海报已在上面分支返回。
+                let budget889 = max(160, size.height - insets.top - insets.bottom - 436)
+                let cs = book ? min(size.width, 640)
+                    : min(NowPlayingChrome.cover(size.width), budget889, max(160, size.width - 48))
                 if small {
                     return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 + LyricsMiniArt.top : NowPlayingChrome.top + LyricsMiniArt.musicTop),
                                   width: LyricsMiniArt.size, height: LyricsMiniArt.size)

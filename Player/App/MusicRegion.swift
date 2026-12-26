@@ -765,11 +765,11 @@ struct MusicRegionView: View {
     @State private var tab = 3
     /// 华语子分类：nil = 全部（默认国语/粤语都不选，再点已选胶囊取消回 nil）
     @State private var sub: MusicCSub?
-    /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
+    /// 889 地区页宽只认实际量宽并限 1000（旧 readable 只在 regular 限宽，
+    /// compact 宽窗口扇形封面/行卡拉满整屏）
     @Environment(\.musicWidth) private var mWidth
-    @Environment(\.horizontalSizeClass) private var hSize
     @State private var organizedCache = MusicDerivedCache<([MusicArtist], [MusicAlbum], [MusicTrack])>()
-    private var w: CGFloat { mWidth > 0 ? MusicLayout.readable(mWidth, hSize) : Device.windowSize.width }
+    private var w: CGFloat { min(mWidth > 0 ? mWidth : Device.windowSize.width, 1000) }
 
     private func match(_ t: MusicTrack) -> Bool {
         guard let g = regions.tag(t), g.region == region else { return false }
@@ -812,6 +812,8 @@ struct MusicRegionView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.top, 44)   // .main 上距 100 含顶栏，App 顶栏统一 chrome 占位后余约 44
+            .frame(maxWidth: 1000)   // 889 iPad 限宽居中（横滑排 -16 出血在限宽内照常；手机不变）
+            .frame(maxWidth: .infinity)
             .padding(.bottom, 140)   // .main 下距 140
         }
         .whitePage758()   // 781 地区页白底+light+字号锁定（原封面引擎深底撤）
@@ -885,8 +887,7 @@ struct MusicRegionView: View {
                     .musicZoomSource(a.id, row: "region", corner: 14)
                     .musicCoverRim(14, enabled: false)   // 645 .region-album img 去白边、.frame 去框
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 8)
-                Text(a.title.isEmpty ? "未知专辑" : a.title)
-                    .font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                AlbumTitle886(rawTitle: a.title, size: 14, weight: .semibold)   // 886
                     .padding(.top, 8)
                 Text(ArtistAlias.display(a.artist)).font(.system(size: 12))
                     .foregroundStyle(.black.opacity(0.55)).lineLimit(1).truncationMode(.tail)   // 781

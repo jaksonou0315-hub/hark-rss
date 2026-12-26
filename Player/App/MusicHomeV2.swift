@@ -429,8 +429,8 @@ struct MusicHomeV2: View {
     // 协调器管去重调用，图片全走统一引擎
     @State private var homeStore: MusicHomeStore?
     @Environment(\.musicWidth) private var mWidth
-    @Environment(\.horizontalSizeClass) private var hSize
-    private var wide: Bool { MusicLayout.wide(mWidth, hSize) }
+    /// 889 双栏只认内容宽 ≥700（旧版还要 regular，分屏同宽会因 sizeClass 不同整页跳变）
+    private var wide: Bool { MusicAdaptive889.wide(contentW) }
     @AppStorage(RecentAlbumSort.key) private var recentSort: RecentAlbumSort = .added
     /// 收藏六格：切到音乐页对应标签（与旧版同一组入口）
     var openTab: ((Int) -> Void)? = nil
@@ -456,7 +456,7 @@ struct MusicHomeV2: View {
             // 1.23.344 滚动收缩走 MusicHomeShrink 隔离订阅，数值与旧版一致
             if !flow.isEmpty {
                 MusicHomeShrink(hero: true) {
-                    MusicHomeFlowHero(albums: flow, current: $flowId, width: contentW + 32, wide: wide,
+                    MusicHomeFlowHero(albums: flow, current: $flowId, width: contentW + 32,
                                       onPreviewAlbum: { id in homeStore?.previewAlbum(id) },
                                       // 1.23.508 点击中央专辑真正播放（复用 MusicPlayer，
                                       // 与专辑页 player.play(album.tracks) 同一入口）；
@@ -493,6 +493,8 @@ struct MusicHomeV2: View {
             }
             MusicRegionRow()
         }
+        // 889 跨 700 断点时双栏/单栏、收藏单排/双排平滑过渡，不再整页瞬时跳变
+        .animation(.snappy(duration: 0.32), value: wide)
         .foregroundStyle(Color.primary)   // 781 白底深字（浅色环境 primary=黑）
         // 1.23.499 统一状态：滑动中 previewAlbum 只更新已缓存预览颜色不切图，
         // 停稳（flowId 变化防抖 350ms）selectAlbum 正式切封面；
@@ -577,14 +579,17 @@ struct MusicHomeV2: View {
                         onPlay: { player.play(all) },
                         onShuffle: { player.play(all, shuffled: true) })
         .frame(maxWidth: 520)
-        .padding(.horizontal, wide ? 20 : max(20, floor(contentW * 0.07)))
+        // 889 内距连续（旧版 wide 时 28→20 跳一格）；宽屏内距被 520 限宽吃掉、样子不变
+        .padding(.horizontal, max(20, floor(contentW * 0.07)))
         .frame(maxWidth: .infinity)
     }
 
     // MARK: 继续听（1.23.384 歌名 15/歌手 10/时长 8.5，卡面压暗保对比；347 自动缩字、播放钮 22；高 54，封面 36）
 
     @ViewBuilder private var continueSection: some View {
-        let cols: Int = wide ? 3 : 2
+        // 889 继续听列数按实际宽连续增（卡 ≥~170；手机 2 列不变，540 起 3 列、720 起 4 列，
+        // 旧版 699 是 2 列大卡、700 突变 3 列，且宽屏卡宽可达 350 稀疏）
+        let cols: Int = max(2, min(4, Int((contentW + 7) / 177)))
         let list = Array(user.resolve(user.recent).filter { store.kind(of: $0) == .music }.prefix(cols * 2))
         if !list.isEmpty {
             MusicHomeHeader(title: "继续听", route: MusicRoute.recent)
@@ -822,7 +827,8 @@ struct MusicHomeV2: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 8) {
                         ForEach(list) { a in
-                            NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: 72) }   // 1.23.305 最近添加封面约屏宽 20%（4 张+露下一张）
+                            // 889 横滑封面随宽连续长到 96（手机 72 不变），跨断点进网格时尺寸接近、不跳
+                            NavigationLink(value: MusicZoom.route(a.id, "recent")) { recentTile(a, outer: min(96, max(72, floor(contentW * 0.16)))) }   // 1.23.305 最近添加封面约屏宽 20%（4 张+露下一张）
                                 .buttonStyle(MusicHomeAlbumPressStyle(plainShadow: true))   // 644 去封面细边/白影
                                 .albumLongPress807(a)   // 807 长按底部弹窗
                         }
@@ -846,7 +852,7 @@ struct MusicHomeV2: View {
                                startPoint: .center, endPoint: .bottom)
                     .frame(width: side, height: side * 0.55)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                Text(a.title.isEmpty ? "未知专辑" : a.title)
+                Text(a.title.isEmpty ? "未知专辑" : ReleaseType886.clean(a.title))   // 886 封面压字只干净标题
                     .font(.system(size: 13, weight: .bold)).foregroundStyle(Color.white)
                     .lineLimit(1).truncationMode(.tail)
                     .shadow(color: Color.black.opacity(0.5), radius: 3, y: 1)
@@ -1031,7 +1037,6 @@ struct MusicHomeFlowHero: View {
     @Binding var current: String?
     /// 全宽（内容宽 + 两边 16）
     var width: CGFloat
-    var wide: Bool
     /// 滑动中最近中心专辑预览（拖动只更新预览颜色，吸附才正式切封面）。
     var onPreviewAlbum: ((String) -> Void)? = nil
     /// 点击中央专辑播放（父层复用 MusicPlayer 真实播放逻辑）。
@@ -1056,13 +1061,12 @@ struct MusicHomeFlowHero: View {
 
     /// 785 进分类回来 hero 重建时，首帧就落在父层保存的中心（current），
     /// 不先闪第 3 张再靠 onAppear sync 拽回；current 无效才第 3 张起步（原口径）。
-    init(albums: [MusicAlbum], current: Binding<String?>, width: CGFloat, wide: Bool,
+    init(albums: [MusicAlbum], current: Binding<String?>, width: CGFloat,
          onPreviewAlbum: ((String) -> Void)? = nil,
          onPlayAlbum: ((MusicAlbum) -> Void)? = nil) {
         self.albums = albums
         self._current = current
         self.width = width
-        self.wide = wide
         self.onPreviewAlbum = onPreviewAlbum
         self.onPlayAlbum = onPlayAlbum
         let idx = current.wrappedValue.flatMap { id in albums.firstIndex { $0.id == id } }
@@ -1074,7 +1078,9 @@ struct MusicHomeFlowHero: View {
         _previewBox = State(initialValue: box)
     }
 
-    private var cardWidth: CGFloat { wide ? 272 : width * 0.52 }   // 683 封面占屏宽 52%（586 的 62% 作废），iPad wide 封顶 272 不超屏
+    // 683 封面占屏宽 52%（586 的 62% 作废）；889 改连续封顶 272（旧版 wide 切换时
+    // 卡宽从 52%≈364 瞬缩到 272，分屏拖过断点整排跳变；手机 440→229 不变）
+    private var cardWidth: CGFloat { min(width * 0.52, 272) }
     private var step683: CGFloat { cardWidth * 0.60 }   // 683 相邻封面间距 0.60 卡宽
     private var containerHeight: CGFloat { cardWidth * 1.38 + 4 }   // 封面 + 间距 4 + 倒影 38%
     private var pos: Int {
@@ -1097,10 +1103,8 @@ struct MusicHomeFlowHero: View {
                     VStack(spacing: 1) {
                         // 511 固定字号/行高：长标题截断不缩字，高度不随长短变，
                         // 下面胶囊不被挤压抖动；无切换动画防新旧标题重叠残影。
-                        Text(a.title.isEmpty ? "未知专辑" : a.title)
+                        AlbumTitle886(rawTitle: a.title, size: 17, weight: .semibold, alignment: .center)   // 886
                             .contentTransition(.identity)   // 591 换标题瞬时替换，不与旧标题交叉重叠
-                            .font(.system(size: 17, weight: .semibold))
-                            .lineLimit(1).truncationMode(.tail)
                             .frame(height: 22)
                         Text(ArtistAlias.display(a.artist))
                             .contentTransition(.identity)

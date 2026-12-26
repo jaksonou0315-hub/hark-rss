@@ -1,5 +1,49 @@
 import SwiftUI
 
+// 889 音乐主页 / 分类页 iPad 适配（分区 B）：列数与宽屏判定只看实际量到的内容宽，
+// 不再被 horizontalSizeClass 门控——分屏 / 台前调度把窗口拖过 sizeClass 边界时，
+// 旧版会在同一宽度附近整页跳变（专辑 2↔4 列、歌手 4↔7 列、主页单↔双栏），
+// 且 gridColumns 在 1000 处最小列宽 132→150 还会让列数随变宽反而减少一列。
+// 新公式：列数 = max(手机列数, floor((宽+间距)/(最小格宽+间距)))，随宽连续增列，
+// 手机宽（内容 ≈408）逐项验算与旧版一致（专辑 2 / 格子 3 / 歌手 4 / MV 2 / 文件夹 2）。
+// 播放页 / 歌手 / 专辑详情仍走 MusicLayout 原口径，本批不动。
+enum MusicAdaptive889 {
+    /// 还没量到宽（首帧）用窗口宽兜底，避免 iPad 首帧先按手机列数闪一下
+    static func eff(_ width: CGFloat) -> CGFloat {
+        width > 0 ? width : max(0, Device.windowSize.width - 32)
+    }
+    /// 主页双栏断点：只认内容宽 ≥700（与旧 wide 同阈值，去掉 sizeClass 门控后
+    /// 分屏窗口宽够就双栏、窄就单栏，不再同宽两种样子）
+    static func wide(_ width: CGFloat) -> Bool { eff(width) >= 700 }
+    static func columns(_ width: CGFloat, minItem: CGFloat, spacing: CGFloat,
+                        phoneCount: Int) -> [GridItem] {
+        let w = eff(width)
+        let n = max(phoneCount, Int((w + spacing) / (minItem + spacing)))
+        return Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: n)
+    }
+    /// 专辑 / OST 两列网格（旧 albumCols：regular≥560 自适应 min150，compact 恒 2 列）
+    static func albumColumns(_ width: CGFloat, gap: CGFloat) -> [GridItem] {
+        columns(width, minItem: 150, spacing: gap, phoneCount: 2)
+    }
+    /// 三列格子（旧 gridColumns：regular≥560 自适应 min132、≥1000 min150 掉列）
+    static func gridColumns(_ width: CGFloat) -> [GridItem] {
+        // 列距保旧两端：手机 3 列 10、增列后 12（旧自适应列距）
+        let n = max(3, Int((eff(width) + 10) / 142))
+        return Array(repeating: GridItem(.flexible(), spacing: n > 3 ? 12 : 10, alignment: .top), count: n)
+    }
+    /// MV（旧 mvColumns：regular≥560 自适应 min228，compact 恒 2 列）
+    static func mvColumns(_ width: CGFloat) -> [GridItem] {
+        columns(width, minItem: 228, spacing: 12, phoneCount: 2)
+    }
+    /// 歌手圆头像（旧 artistGrid 同公式，去掉 regular≥560 门控；手机 4 列、头像 76 不变）
+    static func artistGrid(_ width: CGFloat, phoneInset: CGFloat) -> (count: Int, side: CGFloat) {
+        let w = width > 0 ? width : max(0, Device.windowSize.width - phoneInset)
+        let n = max(4, Int((w + 12) / 100))
+        let side = min(68, floor((w - 12 * CGFloat(n - 1)) / CGFloat(n)) - 8)
+        return (n, max(50, side))
+    }
+}
+
 // MARK: - 长列表玻璃面 + 派生结果缓存（修复批 B）
 // 1.23.465 长列表（整表大背景 / 行卡 / 行内圆钮 / 相框）也全部真液态玻璃 2.0：
 // iOS 26 在 background 层 Color.clear.glassEffect(Glass.clear) 透明清玻璃，内容在玻璃之上；
@@ -385,14 +429,12 @@ struct MusicHomeView: View {
     @State private var deleting = false
     @State private var deleteResult: String?
 
-    // 1.23.107：手机一行三张（专辑 / 有声书 / 电子书），iPad 自适应
-    /// 1.23.275 按宽度类别：regular 自适应列（分屏变 compact 回到一行三张）
-    @Environment(\.horizontalSizeClass) private var hSize
+    // 889 列数只按实际内容宽算（MusicAdaptive889），分屏拖宽连续增列、不再 sizeClass 门控跳变
     /// 音乐页内容区量到的宽度（下面 pageContent 里量）
     @State private var contentW: CGFloat = 0
     /// 1.23.282 通道页整宽（导航栏里通道胶囊按它算可用宽度）
     @State private var barW: CGFloat = 0
-    private var cols: [GridItem] { MusicLayout.gridColumns(contentW, hSize) }
+    private var cols: [GridItem] { MusicAdaptive889.gridColumns(contentW) }
     @AppStorage(MusicSeriesIndex.enabledKey) private var seriesOn = true
     /// 1.23.279 参考图 08 / 09 / 10：歌曲 / 专辑 / MV 页的排序胶囊（只改显示顺序；"" = 原来的顺序）
     @AppStorage("music.songSort") private var songSortRaw = MusicLGSongSort.name.rawValue
@@ -1179,7 +1221,10 @@ struct MusicHomeView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                     if abs(w - contentW) > 0.5 { contentW = w }
                 }
-                .musicReadable()
+                // 889 限宽居中只认实际宽（旧 musicReadable 只在 regular 生效，
+                // compact 宽窗口不限宽整页拉长）；手机宽 <1100 不受影响
+                .frame(maxWidth: 1100)
+                .frame(maxWidth: .infinity)
         }
     }
 
@@ -1449,12 +1494,10 @@ struct MusicHomeView: View {
         }
     }
 
-    /// 手机两列（参考图 09）；iPad regular 宽 ≥ 560 自适应（每张 ≥ 170）
+    /// 手机两列（参考图 09）；889 按实际宽连续增列（每张 ≥150），分屏 compact 宽够也增列
     private func albumCols(sub597: Bool) -> [GridItem] {
-        // 597 列距 14；OST 原 13。iPad 自适应列不变
-        let gap: CGFloat = sub597 ? 14 : 13
-        if hSize == .regular && contentW >= 560 { return [GridItem(.adaptive(minimum: 150), spacing: gap, alignment: .top)] }
-        return [GridItem(.flexible(), spacing: gap, alignment: .top), GridItem(.flexible(), spacing: gap, alignment: .top)]
+        // 597 列距 14；OST 原 13
+        MusicAdaptive889.albumColumns(contentW, gap: sub597 ? 14 : 13)
     }
 
     @ViewBuilder private func albumGrid(_ items: [MusicGridItem], sub597: Bool, flat638: Bool = false) -> some View {
@@ -1486,9 +1529,8 @@ struct MusicHomeView: View {
                     if selecting { MusicCheck(on: picked.contains(a.id)).padding(6).background(Circle().fill(.white.opacity(0.85)).padding(4)) }   // 781 白底黑勾配白圆底
                 }
                 .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
-            Text(a.title.isEmpty ? "未知专辑" : a.title)
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.primary)   // 781 白底深字
-                .lineLimit(1).truncationMode(.tail).padding(.top, 9)
+            AlbumTitle886(rawTitle: a.title, size: 15, weight: .semibold, tint: Color.primary)   // 886
+                .padding(.top, 9)
             Text([ArtistAlias.display(a.artist), a.year.map(String.init)]
                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.55))
@@ -1508,7 +1550,7 @@ struct MusicHomeView: View {
             .shadow(color: .black.opacity(0.35), radius: 9, y: 5)
             .padding(.horizontal, 4)
             .padding(.bottom, 6)
-            Text(a.title.isEmpty ? "未知专辑" : a.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            AlbumTitle886(rawTitle: a.title, size: 12, weight: .semibold, alignment: .center, minScale: 0.8)   // 886
             Text(ArtistAlias.display(a.artist)).font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.65)).lineLimit(1).minimumScaleFactor(0.8)
             if let y = a.year { Text(String(y)).font(.system(size: 13)).foregroundStyle(Color.primary.opacity(0.5)) }
         }
@@ -1569,14 +1611,14 @@ struct MusicHomeView: View {
     }
 
     private var artistList: some View {
-        let g = MusicLayout.artistGrid(contentW, hSize, phoneInset: 40 + 28)
+        let g = MusicAdaptive889.artistGrid(contentW, phoneInset: 40 + 28)   // 889 列数按实际宽
         let side: CGFloat = g.side
         let filters = artistFilters811
         let list = artistShown811
         // 811 用户代码：筛选条上 10（页顶已有 16，条内高 52 含上下留白）、网格列距 12/行距 20、上 12；
-        // 636 头像 76 圆形无环保留，iPad 列数走 artistGrid 现有适配；选择合并态与筛选共存（筛选只缩列表）
+        // 636 头像 76 圆形无环保留；选择合并态与筛选共存（筛选只缩列表）
         let cols811 = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
-                            count: g.cols.count)
+                            count: g.count)
         return VStack(alignment: .leading, spacing: 0) {
             ArtistFilterBar(filters: filters, selection: Binding(
                 get: { artistFilterEffective818 }, set: { artistFilter811 = $0 }))   // 818 隐藏时高亮全部、原选择保留待恢复
@@ -1817,9 +1859,8 @@ struct MusicHomeView: View {
             for t in MusicStore.allTracks { c[t.folderId, default: 0] += 1 }
             return c
         }
-        let cols: [GridItem] = hSize == .regular && contentW >= 560
-            ? [GridItem(.adaptive(minimum: 220), spacing: 14, alignment: .top)]
-            : [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)]
+        // 889 文件夹卡按实际宽增列（每张 ≥220；手机仍 2 列、列距 12 不变）
+        let cols: [GridItem] = MusicAdaptive889.columns(contentW, minItem: 220, spacing: 12, phoneCount: 2)
         return VStack(alignment: .leading, spacing: 16) {
             LazyVGrid(columns: cols, spacing: 12) {
                 ForEach(Array(folders.enumerated()), id: \.element.id) { i, f in
@@ -2249,7 +2290,7 @@ struct MusicPlaylistsSection: View {
                 }
                 .flatList641()
             }
-            Text("歌单跟着「多设备同步」存到主盘；Emby / Jellyfin 的歌只存在本机。")
+            Text("歌单跟着「多设备同步」同步；Emby / Jellyfin 的歌只存在本机。")
                 .font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.45))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)

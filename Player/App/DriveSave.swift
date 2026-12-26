@@ -40,8 +40,16 @@ enum DriveSave {
         Task { @MainActor in
             let p = SourceStore.shared.provider(for: s)
             do {
-                let names = Set(((try? await p.list(dir)) ?? []).map { $0.name.lowercased() })
-                if names.contains(name.lowercased()) { return }
+                // 888 列目录失败绝不能当空目录继续上传：同名已在会被覆盖（违背文件头
+                // 「同名文件已在就不覆盖」）。查不清就放弃这次回存，只记日志。
+                let existing: [RemoteFile]
+                do {
+                    existing = try await p.list(dir)
+                } catch {
+                    MPVLog.write("drive save skipped (list failed, not overwriting): \(s.kind.rawValue) \(name): \(error.localizedDescription)")
+                    return
+                }
+                if existing.contains(where: { $0.name.lowercased() == name.lowercased() }) { return }
                 switch s.kind {
                 case .webdav, .cd2:
                     guard let w = p as? WebDAVProvider else { return }

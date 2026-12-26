@@ -186,6 +186,11 @@ struct CloudSubPickerView: View {
             let provider = SourceStore.shared.provider(for: source)
             do {
                 let d = try await provider.fetchData(f)
+                // 888 下载先验真：空文件/网页/压缩包/解析不出都不关页、不假装已加载，留在本页明说
+                if let reason = SubtitleValidator888.validate(data: d, name: f.name) {
+                    note = "字幕未加载：「\(f.name)」\(reason)"
+                    return
+                }
                 let u = try SubtitleService.saveTemp(d, name: f.name)
                 pick(f.name, u)
             } catch {

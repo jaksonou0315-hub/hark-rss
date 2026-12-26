@@ -199,7 +199,7 @@ struct MusicSeriesTile: View {
                     .musicCoverRim(14, enabled: !flat638)
                     .overlay(alignment: .bottomTrailing) {
                         Text("\(series.albums.count)")
-                            .font(.caption.bold()).foregroundStyle(.white)
+                            .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.45)) }   // 809 白字集数牌底加深，亮封面不白压白
                             .padding(6)
@@ -227,7 +227,7 @@ struct MusicSeriesTile: View {
                     .musicCoverRim(10)
                     .overlay(alignment: .bottomTrailing) {
                         Text("\(series.albums.count)")
-                            .font(.caption.bold()).foregroundStyle(.white)
+                            .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.45)) }   // 809 白字集数牌底加深，亮封面不白压白
                             .padding(6)
@@ -269,10 +269,15 @@ struct MusicSeriesView: View {
     // 1.23.554 右上 ⋯ 改底部弹窗（552 漏网补齐）
     @State private var showMenu554 = false
     @EnvironmentObject private var artworkEngine554: CinematicArtworkBackgroundEngine
-    /// 1.23.275 iPad 适配：按实际内容宽 + 宽度类别排列数（手机仍一行三张；分屏变窄也回到三张）
+    /// 889 列数按实际宽连续增（手机仍一行三张；旧版 sizeClass 门控 + 1000 处掉列）
     @Environment(\.musicWidth) private var mWidth
-    @Environment(\.horizontalSizeClass) private var hSize
-    private var cols: [GridItem] { MusicLayout.gridColumns(mWidth, hSize) }
+    private var cols: [GridItem] {
+        MusicAdaptive889.gridColumns(min(MusicAdaptive889.eff(mWidth), 1000) - 28)   // 页内边距 14×2、限宽 1000
+    }
+    /// 889 系列封面按实际宽收（旧版按 idiom：iPad 分屏窄窗 300 封面溢出；手机 230 不变）
+    private var coverSide: CGFloat {
+        min(Device.isPad ? 300 : 230, max(200, min(MusicAdaptive889.eff(mWidth), 1000) - 28))
+    }
 
     static func summary(_ s: MusicSeries) -> String {
         let n = s.tracks.count
@@ -284,15 +289,16 @@ struct MusicSeriesView: View {
             if let s = MusicSeriesIndex.find(seriesId, in: store.albums) {
                 VStack(alignment: .leading, spacing: 14) {
                     VStack(spacing: 8) {
-                        MusicCover(cover: s.cover, size: Device.isPad ? 300 : 230, corner: 14)
-                        Text(s.title).font(.title2.bold()).multilineTextAlignment(.center)
-                        Text(Self.summary(s)).font(.subheadline).foregroundStyle(.secondary)
+                        MusicCover(cover: s.cover, size: coverSide, corner: 14)
+                        // 889 字号锁定（语义字体跟系统大小变 → 固定原值 22/15/20/12）
+                        Text(s.title).font(.system(size: 22, weight: .bold)).multilineTextAlignment(.center)
+                        Text(Self.summary(s)).font(.system(size: 15)).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     HStack(spacing: 16) {
                         Button { player.play(s.tracks, shuffled: true) } label: {
                             // 781 白底随机圆钮同 RoundIcon 尺寸（50/title3），浅灰底黑图标（原白图标玻璃白底不可见）
-                            Image(systemName: "shuffle").font(.title3.weight(.semibold))
+                            Image(systemName: "shuffle").font(.system(size: 20, weight: .semibold))
                                 .foregroundStyle(Color.primary)
                                 .frame(width: 50, height: 50)
                                 .background { Circle().fill(Color.black.opacity(0.06)) }
@@ -300,7 +306,7 @@ struct MusicSeriesView: View {
                                 .accessibilityLabel("随机播放")
                         }
                         Button { player.play(s.tracks) } label: {
-                            Label("播放整个系列", systemImage: "play.fill").font(.title3.bold()).foregroundStyle(Color.white)   // 781 黑胶囊白字（原白胶囊白底不可见）
+                            Label("播放整个系列", systemImage: "play.fill").font(.system(size: 20, weight: .bold)).foregroundStyle(Color.white)   // 781 黑胶囊白字（原白胶囊白底不可见）
                                 .frame(maxWidth: .infinity).frame(height: 50)
                                 .contentShape(Capsule())
                                 .background { Capsule().fill(Color.black) }
@@ -309,7 +315,7 @@ struct MusicSeriesView: View {
                     .buttonStyle(.plain)
                     ForEach(s.seasons, id: \.season) { sec in
                         if s.seasons.count > 1 {
-                            Text("第 \(sec.season) 季").font(.title3.bold())
+                            Text("第 \(sec.season) 季").font(.system(size: 20, weight: .bold))
                         }
                         LazyVGrid(columns: cols, spacing: 14) {
                             ForEach(sec.albums) { a in
@@ -317,8 +323,8 @@ struct MusicSeriesView: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         MusicCover(cover: a.cover, gen: (a.title, a.artist))
                                             .musicZoomSource(a.id, row: "series", corner: 8)
-                                        Text(a.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                                        Text(a.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        AlbumTitle886(rawTitle: a.title, size: 15, weight: .medium)   // 886 subheadline 锁定等值
+                                        Text(a.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                                     }
                                 }
                                 .buttonStyle(.plain)
@@ -328,6 +334,8 @@ struct MusicSeriesView: View {
                     }
                 }
                 .padding(14)
+                .frame(maxWidth: 1000)   // 889 iPad 限宽居中（compact 宽窗口旧版不限宽；手机不变）
+                .frame(maxWidth: .infinity)
             } else {
                 ContentUnavailableView("这个系列已经不存在", systemImage: "square.stack")
                     .padding(.top, 80)

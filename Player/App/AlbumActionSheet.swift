@@ -187,8 +187,7 @@ struct AlbumActionSheet: View {
         HStack(spacing: 13) {
             MusicCover(cover: album.cover, size: 50, corner: 12, gen: (album.title, album.artist))
             VStack(alignment: .leading, spacing: 2) {
-                Text(album.title.isEmpty ? "未知专辑" : album.title)
-                    .font(.system(size: 19, weight: .semibold)).lineLimit(1)
+                AlbumTitle886(rawTitle: album.title, size: 19, weight: .semibold, tint: Color.white, badgeTint: Color.white.opacity(0.6))   // 886 深色弹窗白标
                 Text(subtitle).font(.system(size: 14)).foregroundStyle(.white.opacity(0.55))
             }
             Spacer()

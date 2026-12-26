@@ -174,6 +174,9 @@ final class AVEngine: MediaEngine {
     func setSubDelay(ms: Int) {}
     /// AVPlayer has no sidecar subtitle API; external files are shown by our own overlay where supported
     func addSubtitle(_ url: URL, select: Bool) {}
+    /// 888 苹果内核样式实时真生效（textStyleRules 下发即变，无需重建）；
+    /// 塌缩在 SubtitleStyle.avTextStyleRules：粗细两档、描边三档（中=粗），样式页明说。
+    /// item 未建时不丢：load 建 item 时读当前样式。位置/延迟本内核不支持（上层已禁用/明说）。
     func applySubtitleStyle() { item?.textStyleRules = SubtitleStyle.shared.avTextStyleRules }
     var audioBadge: String? { badge }
     var reportsDolbyVision: Bool { dv }

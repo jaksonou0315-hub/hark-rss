@@ -307,10 +307,10 @@ struct MyFavoritesView: View {
         let all = resolvedTracks
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 14) {   // 889 顶部播放对+三分类卡成组，iPad 限宽居中；手机间距仍 14 原样
                 MusicWhitePlayPair781(disabled: all.isEmpty,   // 781 白底播放对（597 共用件白字白底不可见，本地版同尺寸）
                                     onPlay: { player.play(all) },
                                     onShuffle: { player.play(all, shuffled: true) })
-                    .padding(.bottom, 14)
                 HStack(spacing: 8) {
                     card(route: .favoriteTracks, icon: "music.note", title: "歌曲",
                          count: "\(MusicLG.count(fav.resolvedTrackCount)) 首",
@@ -322,6 +322,8 @@ struct MyFavoritesView: View {
                          count: "\(MusicLG.count(fav.resolvedArtistCount)) 位",
                          hasItems: fav.resolvedArtistCount > 0)
                 }
+                }
+                .musicReadable(720)   // 889 iPad 三分类卡/播放钮不再拉满 968；手机 compact 原样
                 let recent = Array(all.prefix(10))
                 if !recent.isEmpty {
                     HStack(alignment: .firstTextBaseline) {
@@ -412,6 +414,19 @@ struct FavoriteAlbumsView: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var store = MusicStore.shared
     @State private var albumCache = MusicDerivedCache<[MusicAlbum]>()
+    @Environment(\.musicWidth) private var mWidth889
+    @Environment(\.horizontalSizeClass) private var hSize889
+
+    /// 889 收藏专辑列数：手机恒两列原样（387）；iPad regular 按限宽后宽度自适应多列
+    /// （每张 ≥160，968 内容宽 5 列约 184、834 竖屏 4 列约 191），不再恒两列巨图
+    private var cols889: [GridItem] {
+        let w = MusicLayout.readable(mWidth889, hSize889)
+        if hSize889 == .regular && (mWidth889 == 0 || w >= 560) {
+            return [GridItem(.adaptive(minimum: 160), spacing: 12, alignment: .top)]
+        }
+        return [GridItem(.flexible(), spacing: 10, alignment: .top),
+                GridItem(.flexible(), spacing: 10, alignment: .top)]
+    }
 
     /// 原来每张都 store.album 线性扫全专辑；建一次字典并按收藏顺序+专辑指纹缓存
     private var albums: [MusicAlbum] {
@@ -433,10 +448,8 @@ struct FavoriteAlbumsView: View {
                 if albums.isEmpty {
                     empty("还没有收藏专辑", "在专辑页点爱心，整张专辑会收进这里。")
                 } else {
-                    // 1.23.387 一行两个：两列 flexible 按屏宽均分（边距 16×2 + 列距 12，
-                    // 393 屏宽列宽约 174.5），玻璃叠层只占列宽不超出屏幕
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10, alignment: .top),
-                                        GridItem(.flexible(), spacing: 10, alignment: .top)],
+                    // 1.23.387 手机一行两个（393 屏宽列宽约 174.5）；889 iPad 自适应多列（cols889）
+                    LazyVGrid(columns: cols889,
                               alignment: .leading, spacing: 12) {
                         ForEach(albums) { a in tile(a) }
                     }
@@ -458,9 +471,7 @@ struct FavoriteAlbumsView: View {
                     MusicCover(cover: a.cover, corner: 14, gen: (a.title, a.artist))
                         .frame(maxWidth: .infinity)
                         .shadow(color: .black.opacity(0.18), radius: 10, y: 8)   // 781 白底影收浅
-                    Text(a.title.isEmpty ? "未知专辑" : a.title)
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.primary)   // 781 白底深字
-                        .lineLimit(1).truncationMode(.tail)
+                    AlbumTitle886(rawTitle: a.title, size: 14, weight: .semibold, tint: Color.primary)   // 886
                         .padding(.top, 9)
                     Text("\(ArtistAlias.display(a.artist)) · \(a.tracks.count) 首")
                         .font(.system(size: 12)).foregroundStyle(Color.black.opacity(0.55))
@@ -499,6 +510,12 @@ struct FavoriteAlbumsView: View {
 struct FavoriteArtistsView: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var store = MusicStore.shared
+    @Environment(\.musicWidth) private var mWidth889
+    @Environment(\.horizontalSizeClass) private var hSize889
+    /// 889 iPad 宽屏收藏歌手两列（每行自带卡底）；手机/窄窗单列整块卡原样
+    private var twoCol889: Bool {
+        hSize889 == .regular && MusicLayout.readable(mWidth889, hSize889) >= 700
+    }
     // 595 取消国家/地区分类，平铺列表（收藏顺序）
     @State private var artistCache = MusicDerivedCache<[MusicArtist]>()
 
@@ -525,12 +542,21 @@ struct FavoriteArtistsView: View {
                 } else {
                     // 595 平铺：不再按国家/地区分组分节
                     // 633 .fav-artist-list 整块平淡底白8%圆角20，无玻璃亮边/描边/影
-                    LazyVStack(spacing: 0) {
-                        ForEach(artists) { a in row(a) }
+                    if twoCol889 {
+                        // 889 iPad 两列：行不再拉满 968，每行一张同款浅灰卡
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top),
+                                            GridItem(.flexible(), spacing: 12, alignment: .top)],
+                                  alignment: .leading, spacing: 12) {
+                            ForEach(artists) { a in row(a, card889: true) }
+                        }
+                    } else {
+                        LazyVStack(spacing: 0) {
+                            ForEach(artists) { a in row(a) }
+                        }
+                        .background(SourceInk759.card,   // 781 白底浅灰卡（原白8%）
+                                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
-                    .background(SourceInk759.card,   // 781 白底浅灰卡（原白8%）
-                                in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
@@ -540,7 +566,7 @@ struct FavoriteArtistsView: View {
         .navigationTitle("")
     }
 
-    private func row(_ a: MusicArtist) -> some View {
+    private func row(_ a: MusicArtist, card889: Bool = false) -> some View {
         let tracks = a.albums.flatMap(\.tracks)
         let covers = a.albums.compactMap(\.cover)
         return HStack(spacing: 12) {
@@ -566,6 +592,9 @@ struct FavoriteArtistsView: View {
         // 633 .artist-row min-height64、padding 8/14、gap12（HStack spacing 已是12）
         .padding(.horizontal, 14).padding(.vertical, 8)
         .frame(minHeight: 64)
+        // 889 两列时每行自带卡底（单列时整块卡底在容器上，这里不加）
+        .background(card889 ? SourceInk759.card : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 

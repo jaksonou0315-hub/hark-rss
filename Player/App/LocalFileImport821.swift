@@ -165,6 +165,15 @@ enum LocalFileImport821 {
             return !k.isEmpty && stems.contains { MusicStore.lyricKey($0) == k }
         }
 
+        // 888 字幕配对：剥语言后缀后配（Movie.mkv + Movie.chs.srt 判已配），
+        // 与播放器 sidecar 边界匹配同口径（SubtitleService.stemCandidates888）
+        let videoStemsN888 = Set(videoStems.map { SubtitleService.normalizedStem888($0) })
+        let musicStemsN888 = Set(musicStems.map { SubtitleService.normalizedStem888($0) })
+        let bookStemsN888 = Set(bookStems.map { SubtitleService.normalizedStem888($0) })
+        func subMatch881(_ stem: String, _ normalized: Set<String>) -> Bool {
+            SubtitleService.stemCandidates888(stem).contains { normalized.contains($0) }
+        }
+
         return raws.map { r in
             var p = Plan881(url: r.url, name: r.name, destName: r.name, kind: .unsupported)
             if r.name.hasPrefix(".") {
@@ -206,8 +215,8 @@ enum LocalFileImport821 {
                 p.kind = .font
             case "lrc", "ttml":
                 p.kind = .sidecar
-                if lyricMatch881(stem, musicStems) { p.destSub881 = "音乐"; p.matched881 = true }
-                else if lyricMatch881(stem, bookStems) { p.destSub881 = "有声书"; p.matched881 = true }
+                if lyricMatch881(stem, musicStems) || subMatch881(stem, musicStemsN888) { p.destSub881 = "音乐"; p.matched881 = true }
+                else if lyricMatch881(stem, bookStems) || subMatch881(stem, bookStemsN888) { p.destSub881 = "有声书"; p.matched881 = true }
                 else { p.destSub881 = "字幕歌词封面" }
             case "cue":
                 p.kind = .sidecar
@@ -219,20 +228,21 @@ enum LocalFileImport821 {
                 } else { p.destSub881 = "字幕歌词封面" }
             case "srt", "ass", "ssa", "vtt", "smi":
                 p.kind = .sidecar
-                if videoStems.contains(stemKey) { p.destSub881 = "影视"; p.matched881 = true }
-                else if musicStems.contains(stemKey) { p.destSub881 = "音乐"; p.matched881 = true }
-                else if bookStems.contains(stemKey) { p.destSub881 = "有声书"; p.matched881 = true }
+                // 888：Movie.chs.srt 剥语言后缀配 Movie.mkv，不再判未配
+                if subMatch881(stem, videoStemsN888) { p.destSub881 = "影视"; p.matched881 = true }
+                else if subMatch881(stem, musicStemsN888) { p.destSub881 = "音乐"; p.matched881 = true }
+                else if subMatch881(stem, bookStemsN888) { p.destSub881 = "有声书"; p.matched881 = true }
                 else { p.destSub881 = "字幕歌词封面" }
             case "txt", "text", "epub", "pdf":
                 // txt 同批/已有同名主文件时按字幕分流，否则电子书
                 if ext == "txt" || ext == "text" {
-                    if videoStems.contains(stemKey) {
+                    if subMatch881(stem, videoStemsN888) {
                         p.kind = .sidecar; p.destSub881 = "影视"; p.matched881 = true; p.txtSubtitle881 = true
                         return p
                     }
-                    if musicStems.contains(stemKey) || bookStems.contains(stemKey) {
+                    if subMatch881(stem, musicStemsN888) || subMatch881(stem, bookStemsN888) {
                         p.kind = .sidecar; p.matched881 = true; p.txtSubtitle881 = true
-                        p.destSub881 = musicStems.contains(stemKey) ? "音乐" : "有声书"
+                        p.destSub881 = subMatch881(stem, musicStemsN888) ? "音乐" : "有声书"
                         return p
                     }
                 }
@@ -649,7 +659,7 @@ enum LocalFileImport821 {
             lines.append("字幕/歌词/封面 \(sidecarMatched) 个已配上主文件，放进同目录")
         }
         if sidecarUnmatched > 0 {
-            lines.append("字幕/歌词/封面 \(sidecarUnmatched) 个没配上主文件，已放「本机导入/字幕歌词封面」；与主文件同目录同名才配得上，主文件入库后再导入一次会自动放进同目录")
+            lines.append("字幕/歌词/封面 \(sidecarUnmatched) 个没找到对应主文件，已放「本机导入/字幕歌词封面」；主文件还没导入的话，把主文件和字幕同批一起选即可配上（Movie.mkv + Movie.chs.srt 这种带语言后缀的名字也能配，不用改名），主文件已在库里时单独再导入字幕也会自动放进同目录")
         }
         if txtSubCount > 0 {
             lines.append("其中 txt 字幕 \(txtSubCount) 个已按字幕放进主文件目录，但播放器不会自动挂载 txt，建议转 SRT / ASS")
@@ -673,6 +683,7 @@ enum LocalFileImport821 {
 final class LocalFilePicker883: NSObject, UIDocumentPickerDelegate {
     @MainActor private static var current883: LocalFilePicker883?
     private let onPick883: ([URL]) -> Void
+    private var finished885 = false   // 885 只认第一个回调（同 FolderPicker882）
     private init(_ f: @escaping ([URL]) -> Void) { onPick883 = f }
 
     @MainActor static func present883(_ f: @escaping ([URL]) -> Void, onFail883: @escaping () -> Void) {
@@ -708,11 +719,15 @@ final class LocalFilePicker883: NSObject, UIDocumentPickerDelegate {
         top.present(vc, animated: true)
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard !finished885 else { return }
+        finished885 = true
         let f = onPick883
-        Task { @MainActor in f(urls); Self.current883 = nil }
+        DispatchQueue.main.async { Self.current883 = nil; f(urls) }
     }
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        Task { @MainActor in Self.current883 = nil }
+        guard !finished885 else { return }
+        finished885 = true
+        DispatchQueue.main.async { Self.current883 = nil }
     }
 }
 
