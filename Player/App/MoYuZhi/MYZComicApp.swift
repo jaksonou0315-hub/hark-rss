@@ -1513,10 +1513,14 @@ struct ShelfView: View {
     /// 882 图片文件夹走 UIKit 原地打开选文件夹（同 iCloud 同步 882），
     /// Importer.make 内 startAccessing 读图拷贝；呈现失败明说
     private func pickComicFolder882() {
-        let ok = FolderPicker882.present882 { url in
+        // 884 同步选择器同修：空回调/呈现失败明说，用户取消静默，在途防重弹
+        _ = FolderPicker882.present882({ url in
             library.importItems([url], source: "文件")
-        }
-        if !ok { importPickError881 = "导入失败：文件夹选择器打不开，请重试" }
+        }, onCancel: { empty in
+            if empty { importPickError881 = "导入失败：没选上文件夹，请重试" }
+        }, onFail: {
+            importPickError881 = "导入失败：文件夹选择器打不开，请重试"
+        })
     }
 
     private var emptyState: some View {

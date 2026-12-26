@@ -676,14 +676,19 @@ final class LocalFilePicker883: NSObject, UIDocumentPickerDelegate {
     private init(_ f: @escaping ([URL]) -> Void) { onPick883 = f }
 
     @MainActor static func present883(_ f: @escaping ([URL]) -> Void, onFail883: @escaping () -> Void) {
-        present883(attempt: 0, f, onFail883: onFail883)
+        // 884 在途 guard：重复触发（双入口/状态重放）忽略，不叠弹第二个选择器
+        guard current883 == nil else { return }
+        let picker = LocalFilePicker883(f)
+        current883 = picker   // 884 重试等待期先占位，重复 present 被 guard 拦
+        present883(attempt: 0, picker: picker, onFail883: onFail883)
     }
-    @MainActor private static func present883(attempt: Int, _ f: @escaping ([URL]) -> Void,
+    @MainActor private static func present883(attempt: Int, picker: LocalFilePicker883,
                                    onFail883: @escaping () -> Void) {
+        guard current883 === picker else { return }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let root = (scenes.flatMap(\.windows).first { $0.isKeyWindow }
                           ?? scenes.first?.windows.first)?.rootViewController else {
-            onFail883(); return
+            current883 = nil; onFail883(); return
         }
         var top = root
         while let presented = top.presentedViewController, !presented.isBeingDismissed {
@@ -691,14 +696,12 @@ final class LocalFilePicker883: NSObject, UIDocumentPickerDelegate {
         }
         // 添加来源 sheet 还在收起动画里：等它收净再呈现，免得 present 被系统吞掉
         if top.isBeingDismissed || top.transitionCoordinator != nil {
-            guard attempt < 10 else { onFail883(); return }
+            guard attempt < 10 else { current883 = nil; onFail883(); return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                present883(attempt: attempt + 1, f, onFail883: onFail883)
+                present883(attempt: attempt + 1, picker: picker, onFail883: onFail883)
             }
             return
         }
-        let picker = LocalFilePicker883(f)
-        current883 = picker
         let vc = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
         vc.delegate = picker
         vc.allowsMultipleSelection = true
@@ -731,7 +734,11 @@ struct LocalFileImportModifier821: ViewModifier {
                 guard on else { return }
                 picking = false
                 LocalFilePicker883.present883 { urls in
-                    guard !urls.isEmpty else { return }
+                    // 884 空回调明说，不再静默（取消走 WasCancelled 静默，不到这里）
+                    guard !urls.isEmpty else {
+                        center875.postMessage881("没选上文件，请重试")
+                        return
+                    }
                     // 881 导入进行中再选一批：排队接着跑并在遮罩上明说，不再静默吞
                     if center875.importing {
                         center875.enqueueBatch881(urls)

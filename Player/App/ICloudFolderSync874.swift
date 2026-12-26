@@ -336,7 +336,16 @@ final class ICloudFolderSync874: ObservableObject {
 
     /// 用户在文件选择器选好文件夹后调用。所选文件夹下建 HarkPlayer 子文件夹
     /// （选的本身已是 HarkPlayer 或含 repository.json 则直接用）。
+    private var connecting884 = false   // 884 连接在途 guard：重复回调/重弹选择器不再并发 connect
+    /// 884 选好文件夹后立刻有可见状态，不再静默等协调写（真机视频回页开关关、
+    /// 无错误行，用户以为没选上；其实 connect 还在 iCloud 协调写里）
+    func noteConnecting884() { status874 = "正在连接同步文件夹…"; error874 = nil }
+
     func connect874(picked: URL) async {
+        guard !connecting884 else { return }
+        connecting884 = true
+        defer { connecting884 = false }
+        noteConnecting884()
         // C4 换文件夹：先撤回旧文件夹里本机已发布的登录文件，凭据不留在旧处
         if let oldRoot = root874 {
             for domain in [ICSyncDomain874.login, .loginRotate] {
@@ -350,13 +359,15 @@ final class ICloudFolderSync874: ObservableObject {
             || fm.fileExists(atPath: picked.appendingPathComponent("repository.json").path)
         let root = already ? picked : picked.appendingPathComponent("HarkPlayer", isDirectory: true)
         do {
-            try await Self.coordinatedWrite874(root) {
+            // 884 协调写加超时：iCloud 协调写挂住时明说超时，不再无限静默
+            // （真机点打开多次不收起/回页无状态，协调写慢或挂是嫌疑之一）
+            try await Self.coordinatedWrite874(root, timeout884: 15) {
                 try FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true)
             }
             let manifest = root.appendingPathComponent("repository.json")
             if !fm.fileExists(atPath: manifest.path) {
                 let body = Data("{\"application\":\"HarkPlayer\",\"schemaVersion\":1}".utf8)
-                try await Self.coordinatedWrite874(manifest) { try body.write(to: $0, options: .atomic) }
+                try await Self.coordinatedWrite874(manifest, timeout884: 15) { try body.write(to: $0, options: .atomic) }
             }
             // C5：建完立刻验 repository.json 真在且可读，写不进去就报错不假装连上
             guard fm.fileExists(atPath: manifest.path),
@@ -372,7 +383,14 @@ final class ICloudFolderSync874: ObservableObject {
             // 880 书签存用户亲选的文件夹本身（授权只给它），子目录名另存；
             // 旧版存 HarkPlayer 子目录的 minimalBookmark，重启后 startAccessing
             // 可能拿不到授权、文件夹明明在却报不见了/写不进去
-            let bookmark = try picked.bookmarkData(options: .minimalBookmark)
+            // 884 minimalBookmark 失败再试普通 bookmark，两样都失败才报错
+            // （报错文案分阶段，不再一律「写不进去」误导排查）
+            let bookmark: Data
+            do { bookmark = try picked.bookmarkData(options: .minimalBookmark) }
+            catch {
+                do { bookmark = try picked.bookmarkData(options: []) }
+                catch { throw AppError.message("文件夹授权保存失败：\(error.localizedDescription)") }
+            }
             d.set(bookmark, forKey: "icsync874.bookmark")
             d.set(already ? "" : "HarkPlayer", forKey: "icsync874.subpath880")
             folderLabel874 = Self.folderLabel874(root)
@@ -392,7 +410,12 @@ final class ICloudFolderSync874: ObservableObject {
             await syncNow874()
         } catch {
             scoped?.stopAccessingSecurityScopedResource()
-            error874 = "这个文件夹写不进去：\(error.localizedDescription)"
+            // 884 失败必明说且开关保持关、选择器不重弹（页面 desiredOn884 同步复位）
+            if let appError = error as? AppError, let m = appError.errorDescription {
+                error874 = m
+            } else {
+                error874 = "这个文件夹写不进去：\(error.localizedDescription)"
+            }
             status874 = "未连接"
         }
     }
@@ -531,8 +554,9 @@ final class ICloudFolderSync874: ObservableObject {
 
     // MARK: 文件协调读写（后台执行，不占主线程）
 
-    nonisolated static func coordinatedWrite874(_ url: URL, _ body: @escaping @Sendable (URL) throws -> Void) async throws {
-        try await Task.detached(priority: .utility) {
+    nonisolated static func coordinatedWrite874(_ url: URL, timeout884: TimeInterval? = nil,
+                                                _ body: @escaping @Sendable (URL) throws -> Void) async throws {
+        let work = Task.detached(priority: .utility) {
             var coordError: NSError?
             var inner: Error?
             NSFileCoordinator().coordinate(writingItemAt: url, options: [], error: &coordError) { u in
@@ -540,7 +564,19 @@ final class ICloudFolderSync874: ObservableObject {
             }
             if let inner { throw inner }
             if let coordError { throw coordError }
-        }.value
+        }
+        guard let timeout884 else { try await work.value; return }
+        // 884 超时只放弃等待：底层协调写可能稍后完成（建目录/写 manifest 无害），
+        // 状态按失败明说，用户重试 connect 幂等
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { try await work.value }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(timeout884 * 1_000_000_000))
+                throw AppError.message("连接同步文件夹超时，请检查网络后重新选择")
+            }
+            defer { group.cancelAll() }
+            try await group.next()!
+        }
     }
 
     nonisolated static func coordinatedRead874(_ url: URL) async -> Data? {
@@ -1380,35 +1416,75 @@ final class ICloudFolderSync874: ObservableObject {
 /// 没反应、选择器不收起（用户真机视频）；目录授权的正规路是
 /// UIDocumentPickerViewController(forOpeningContentTypes:[.folder], asCopy:false)，
 /// 回 security-scoped URL 再存 bookmark（同 Player.swift SubFilePicker 呈现法）。
-@MainActor
 final class FolderPicker882: NSObject, UIDocumentPickerDelegate {
-    private static var current882: FolderPicker882?
+    // 884 delegate 改非隔离派发回主线程（同 883 LocalFilePicker883 口径；
+    // 882 整类 @MainActor conform delegate 是嫌疑之一），present 在途 guard
+    // 防重复触发重弹（真机回页后选择器自行再弹）
+    @MainActor private static var current884: FolderPicker882?
     private let onPick882: (URL) -> Void
-    private init(_ f: @escaping (URL) -> Void) { onPick882 = f }
+    private let onCancel884: (Bool) -> Void   // true=回调 urls 为空（没选上），false=用户取消
+    private let onFail884: () -> Void
+    private init(_ f: @escaping (URL) -> Void, onCancel: @escaping (Bool) -> Void,
+                 onFail: @escaping () -> Void) {
+        onPick882 = f; onCancel884 = onCancel; onFail884 = onFail
+    }
 
-    /// 呈现失败（找不到顶层 VC）返回 false，调用方明说不静默
-    static func present882(_ f: @escaping (URL) -> Void) -> Bool {
+    /// 已有选择器在呈现/重试中时忽略重复触发（返回 true 不报错），防重弹循环；
+    /// 找不到顶层 VC 或重试耗尽走 onFail 明说，不静默
+    @MainActor static func present882(_ f: @escaping (URL) -> Void,
+                                      onCancel: @escaping (Bool) -> Void = { _ in },
+                                      onFail: @escaping () -> Void = {}) -> Bool {
+        guard current884 == nil else { return true }
+        let picker = FolderPicker882(f, onCancel: onCancel, onFail: onFail)
+        current884 = picker
+        present884(attempt: 0, picker: picker)
+        return true
+    }
+
+    @MainActor private static func present884(attempt: Int, picker: FolderPicker882) {
+        guard current884 === picker else { return }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let root = (scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first)?.rootViewController else { return false }
+        guard let root = (scenes.flatMap(\.windows).first { $0.isKeyWindow }
+                          ?? scenes.first?.windows.first)?.rootViewController else {
+            current884 = nil; picker.onFail884(); return
+        }
         var top = root
         while let p = top.presentedViewController, !p.isBeingDismissed { top = p }
-        let picker = FolderPicker882(f)
-        current882 = picker
+        // 上一层还在收起动画里：等它收净再呈现，免得 present 被系统吞掉
+        if top.isBeingDismissed || top.transitionCoordinator != nil {
+            guard attempt < 10 else { current884 = nil; picker.onFail884(); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                present884(attempt: attempt + 1, picker: picker)
+            }
+            return
+        }
         let vc = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
         vc.delegate = picker
         vc.allowsMultipleSelection = false
         top.present(vc, animated: true)
-        return true
     }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        if let u = urls.first { onPick882(u) }
-        Self.current882 = nil
+        let f = onPick882, c = onCancel884
+        Task { @MainActor in
+            Self.current884 = nil
+            if let u = urls.first { f(u) } else { c(true) }
+        }
     }
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { Self.current882 = nil }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        let c = onCancel884
+        Task { @MainActor in Self.current884 = nil; c(false) }
+    }
 }
 
 struct ICloudSyncSection874: View {
     @ObservedObject private var sync = ICloudFolderSync874.shared
+    // 884 开关状态机：旧绑定 get=enabled874、set(true) 只弹选择器不改状态，
+    // 选择器收起后 SwiftUI 把开关内部 on 态重放 set(true)，hasFolder 仍假
+    // 就再弹选择器（真机回页后自行重弹）。desiredOn884 承接用户意图：
+    // 选/连期间开关保持开，取消/失败复位，成功由 enabled874 接管
+    @State private var desiredOn884 = false
+    @State private var connecting884 = false
 
     // 878 编译修复：body 拆命名分区，防 type-check 超时
     var body: some View {
@@ -1419,16 +1495,34 @@ struct ICloudSyncSection874: View {
                 statusSection874
             }
         }
+        // 884 enabled 被别处关掉（换账号断开等）时意图态跟随复位，不残留假开
+        .onChange(of: sync.enabled874) { _, on in
+            if !on && !connecting884 { desiredOn884 = false }
+        }
     }
 
     private func pickFolder882() {
-        let ok = FolderPicker882.present882 { url in
-            Task { await sync.connect874(picked: url) }
-        }
-        if !ok {
+        _ = FolderPicker882.present882({ url in
+            connecting884 = true
+            sync.noteConnecting884()
+            Task { @MainActor in
+                await sync.connect874(picked: url)
+                connecting884 = false
+                if !sync.enabled874 { desiredOn884 = false }
+            }
+        }, onCancel: { empty in
+            connecting884 = false
+            desiredOn884 = false
+            if empty {
+                sync.notePickError880(NSError(domain: "HarkPlayer", code: 884,
+                                              userInfo: [NSLocalizedDescriptionKey: "没选上文件夹，请重新选择"]))
+            }
+        }, onFail: {
+            connecting884 = false
+            desiredOn884 = false
             sync.notePickError880(NSError(domain: "HarkPlayer", code: 882,
                                           userInfo: [NSLocalizedDescriptionKey: "文件夹选择器打不开，请重试"]))
-        }
+        })
     }
 
     private var mainSection874: some View {
@@ -1437,17 +1531,28 @@ struct ICloudSyncSection874: View {
                 PlainToggleRow687(title: "iCloud 同步",
                                   subtitle: "在设备间同步收藏、进度、直播源和设置",
                                   isOn: Binding(
-                                    get: { sync.enabled874 },
+                                    get: { sync.enabled874 || desiredOn884 },
                                     set: { on in
-                                        if on && !sync.hasFolder874 { pickFolder882() }
-                                        else { sync.setEnabled874(on) }
+                                        if on {
+                                            if sync.hasFolder874 { sync.setEnabled874(true) }
+                                            else if !connecting884 {
+                                                desiredOn884 = true
+                                                pickFolder882()
+                                            }
+                                        } else {
+                                            desiredOn884 = false
+                                            sync.setEnabled874(false)
+                                        }
                                     }))
-                if sync.hasFolder874 || sync.error874 != nil {
+                if sync.hasFolder874 || sync.error874 != nil || connecting884 {
                     PlainRow687(title: sync.folderLabel874.isEmpty ? "同步文件夹" : sync.folderLabel874,
-                                subtitle: sync.error874) {
-                        Button(sync.error874 == nil ? "更换" : "重新选择") { pickFolder882() }
-                            .font(.system(size: SettingsMetrics.valueSize))
-                            .foregroundStyle(.blue)
+                                subtitle: connecting884 ? "正在连接同步文件夹…" : sync.error874) {
+                        Button(connecting884 ? "连接中" : (sync.error874 == nil ? "更换" : "重新选择")) {
+                            if !connecting884 { desiredOn884 = true; pickFolder882() }
+                        }
+                        .font(.system(size: SettingsMetrics.valueSize))
+                        .foregroundStyle(.blue)
+                        .disabled(connecting884)
                     }
                 }
             }

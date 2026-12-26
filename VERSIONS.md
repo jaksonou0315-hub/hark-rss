@@ -1,3 +1,7 @@
+## 1.23.884 (1068)
+
+- 884 修 iCloud 同步选文件夹点「打开」不收起/回页开关关/选择器自行重弹（本地攒批不出包，叠883；用户883真机视频逐帧核：进 Harkplay 空文件夹多次点打开不收起，收起回同步页开关关且无错误行，约1.5秒后选择器无人触碰自行再弹）。证据链：回页无错误行+开关关=connect 未完成或未触发（成功必 enabled 开+域区，失败必 error 行）；重弹唯一入口是开关 Binding set(true)（更换钮没人点）——旧绑定 get=enabled874、set(true) 只弹选择器不改状态，选择器收起后 SwiftUI 重放开关 on 态、hasFolder 仍假就再弹，循环。connect 协调写无超时无连接中状态，iCloud 慢/挂时全程静默。修：页面 desiredOn884 状态机承接意图（选/连期间开关保持开，取消/失败复位，成功 enabled 接管）；FolderPicker882 delegate 改非隔离派发（同883口径，882整类@MainActor conform 是嫌疑）、present 在途 guard 防叠弹+收起动画重试、空回调/呈现失败明说用户取消静默；connect 在途 guard+noteConnecting884 立刻显示正在连接+协调写15秒超时明说+bookmark minimal 失败试普通+失败分阶段文案。漫画导入图片文件夹同选择器同修。883本地文件选择器同查：present 在途 guard（重试等待期先占位）、空回调明说没选上文件，取消静默不变。未编译未真机验；真机验：开开关选 Harkplay 空文件夹点打开一次收起、开关保持开、正在连接→上次同步出现、文件App有 Devices；取消不重弹；本地文件选 m4a 不叠弹。
+
 ## 1.23.883 (1067)
 
 - 883 修音乐/影视/有声书添加本地文件点「打开」没反应（本地攒批不出包，叠882；用户真机 881 已装仍不行）。断点：入口只有文件源两处（右上＋添加来源弹窗、添加文件源页本地行，音乐页无独立入口），881 分流登记扫库链本身通（本机导入/音乐登记 MusicStore 增量扫、m4a 在音频集），卡在选择器一段——SwiftUI fileImporter 与同页 881 新增 fullScreenCover/alert 叠挂在 TabView+sheet 层级呈现冲突，选好文件点打开回调不触发（与 882 文件夹选择器同病，Player.swift 字幕导入早有 fileImporter 丢回调先例改 UIKit）。改 LocalFileImport821：删 fileImporter，新增 LocalFilePicker883 走 UIDocumentPickerViewController(forOpeningContentTypes:[.item], asCopy:true) 顶层 VC 呈现、delegate 直达导入/排队，sheet 收起动画中重试呈现、打不开明说、取消静默；presenter 注册改最近出现优先，免遮罩/结果弹窗门控在不在场旧入口上导入了却不显示。影视/有声书同入口同修。未编译未真机验；真机验：文件源＋→添加本地文件选 m4a 点打开应收起出导入遮罩、结果报音乐库几首、音乐页能看到；再选 mp4/m4b 各验影视/有声书。
