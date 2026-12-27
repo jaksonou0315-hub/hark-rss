@@ -18,7 +18,7 @@ final class FSyncFolderPicker890: NSObject, UIDocumentPickerDelegate {
             // 注意漫画导入处 MYZComicApp 用 ?? "已取消选择文件夹" 兜底，
             // 会把取消误报成错误，需调用处改为只在非 cancelled 时提示。
             case .cancelled: return nil
-            case .nothingSelected: return "没有选中文件夹。请回到上一层，点「…」→「选择」，勾选同步文件夹后再点「打开」"
+            case .nothingSelected: return "没有选中文件夹，请进到同步文件夹里再点「打开」"
             case .multiple: return "只能选一个同步文件夹"
             case .busy: return "文件夹选择器已打开，请先完成当前选择"
             case .presentFailed: return "文件夹选择器没能打开，请稍后再试"
@@ -39,8 +39,9 @@ final class FSyncFolderPicker890: NSObject, UIDocumentPickerDelegate {
         }
         self.completion = completion
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder])
-        // 自签包单选有时点了没反应，所以开多选；空选在回调里提示
-        picker.allowsMultipleSelection = true
+        // 选文件夹必须单选：进文件夹点「打开」即选当前文件夹。
+        // 多选时「打开」只认勾选项，没勾选会一直转圈（2026-12-27 录屏复现）
+        picker.allowsMultipleSelection = false
         picker.delegate = self
         top.present(picker, animated: true) { [weak self, weak picker] in
             // 呈现失败（被其他弹窗挡住/正在收起等）必须回调，不能悬空
@@ -107,12 +108,21 @@ struct FSyncSettingsSection890: View {
     }
 
     private var mainSection890: some View {
-        SettingsSection(footer: "在 iCloud Drive 里新建或选一个文件夹，所有设备选同一个。删掉这个文件夹需要重新选择。直播源、播客与电台地址可能内嵌账号密码，会明文存在该文件夹中。在本机删光一类数据会同步清空别台。", dividerInset: 16) {
+        SettingsSection(footer: "在 iCloud Drive 里新建或选一个文件夹，所有设备选同一个。进文件夹后点右上「打开」就是选这个文件夹，App 会在里面自动建同步文件。删掉这个文件夹需要重新选择。直播源、播客与电台地址可能内嵌账号密码，会明文存在该文件夹中。在本机删光一类数据会同步清空别台。", dividerInset: 16) {
             PlainToggleRow687(title: "iCloud 同步",
                               subtitle: "在设备间同步收藏、进度、直播源和设置",
                               isOn: Binding(
                                 get: { sync.isConnected },
-                                set: { on in on ? pickFolder() : sync.disconnect() }))
+                                set: { on in
+                                    // 919：没连上时收到 false 是开关把乐观状态弹回，
+                                    // 不是用户要关，不许拿它杀掉在途连接；
+                                    // 真连上后关才 disconnect
+                                    if on { pickFolder() }
+                                    else if sync.isConnected { sync.disconnect() }
+                                }))
+            if let diag = sync.diag919 {
+                PlainRow687(title: "连接诊断", subtitle: diag) { EmptyView() }
+            }
             if sync.isConnected {
                 PlainRow687(title: "文件夹", subtitle: sync.folderName) {
                     Button("更换") { pickFolder() }
@@ -201,11 +211,19 @@ struct FSyncSettingsSection890: View {
 
     private func pickFolder() {
         #if canImport(UIKit)
+        sync.setDiag919("① 已打开选择器：进同步文件夹后，点右上「打开」")
         FSyncFolderPicker890.shared.pick { result in
             switch result {
             case .success(let url):
+                sync.setDiag919("② 已选「\(url.lastPathComponent)」，正在连接…")
                 Task { await sync.connect(to: url) }
             case .failure(let error):
+                // 919 取消也不静默：诊断行明说停在哪一步
+                if case .cancelled = error {
+                    sync.setDiag919("② 已取消选择，同步未开启")
+                } else {
+                    sync.setDiag919("✗ 选择失败：\(error.errorDescription ?? "未知原因")")
+                }
                 sync.errorMessage = error.errorDescription
             }
         }

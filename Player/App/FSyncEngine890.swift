@@ -22,6 +22,20 @@ final class FSyncEngine890: ObservableObject {
     @Published private(set) var legacyWarning890: String?
     /// 待撤回文件数（关域/断开后删除失败、等下次对账重试）
     @Published private(set) var pendingWithdrawCount890 = 0
+    /// 919 阶段诊断字：选文件夹→连接每一步走到哪、失败在哪，设置页常显；
+    /// 持久化到 UserDefaults，杀进程重进也能看到上次停在哪一步。
+    @Published private(set) var diag919: String?
+    /// 919 连接进行中标记：开关误发关闭信号时不许静默杀掉在途连接
+    @Published private(set) var connecting919 = false
+
+    func setDiag919(_ text: String?) {
+        diag919 = text
+        if let text {
+            UserDefaults.standard.set(text, forKey: "fsync919.diag")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "fsync919.diag")
+        }
+    }
 
     let store: FSyncLocalStore890
     // 895 桥接钩子（替代旧 onDidImport890/onWillExport890）：
@@ -63,6 +77,7 @@ final class FSyncEngine890: ObservableObject {
         self.store = store
         self.io = FSyncIO890(deviceID: store.deviceID)
         pendingWithdrawCount890 = Self.loadPending890().count
+        diag919 = UserDefaults.standard.string(forKey: "fsync919.diag")
         observers.append(NotificationCenter.default.addObserver(
             forName: .fsyncStoreDidChange890, object: store, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.scheduleExport() }
@@ -118,6 +133,7 @@ final class FSyncEngine890: ObservableObject {
     /// 清掉书签并明说，不假装已连接。
     func restore() async {
         guard let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) else {
+            if diag919 == nil { setDiag919("还没选过同步文件夹：打开开关，进文件夹后点右上「打开」") }
             // 没连接也要对账 pending 撤回（上次关域后被杀进程等）
             enqueueDetached890 { [weak self] in await self?.processPendingWithdraw890() }
             return
@@ -139,6 +155,7 @@ final class FSyncEngine890: ObservableObject {
                     // 书签指向的文件夹已不存在/无授权：清书签，避免每次启动重复失败
                     UserDefaults.standard.removeObject(forKey: Self.bookmarkKey)
                     self.errorMessage = FSyncError890.folderUnavailable.localizedDescription
+                    self.setDiag919("✗ 启动恢复失败：保存的文件夹授权失效（\(error.localizedDescription)），请重新打开开关选文件夹")
                     await self.processPendingWithdraw890()
                 }
             }
@@ -149,6 +166,8 @@ final class FSyncEngine890: ObservableObject {
     /// 新文件夹接不上则保留旧连接（不丢现有同步），只报错。
     func connect(to url: URL) async {
         userDisconnected890 = false
+        connecting919 = true
+        setDiag919("③ 已选「\(url.lastPathComponent)」，正在校验文件夹授权…")
         await enqueue890 { [weak self] in
             guard let self else { return }
             await self.withSyncing890 {
@@ -156,6 +175,7 @@ final class FSyncEngine890: ObservableObject {
                 let oldBookmark = self.rootBookmark890
                 do {
                     try self.validateFolder890(url)
+                    self.setDiag919("④ 授权校验通过，正在创建同步目录…")
                     try await self.attach890(url, saveBookmark: true)
                     // 换到新文件夹：旧文件夹里本机已发布的登录文件撤回（pending 兜底）
                     if let oldRoot, oldRoot.standardizedFileURL != url.standardizedFileURL {
@@ -166,14 +186,20 @@ final class FSyncEngine890: ObservableObject {
                     }
                 } catch {
                     self.errorMessage = error.localizedDescription
+                    self.setDiag919("✗ 连接失败：\(error.localizedDescription)（文件夹「\(url.lastPathComponent)」）")
                 }
             }
+            self.connecting919 = false
         }
     }
 
     /// 关闭同步：只停本机，不删云端非登录文件；登录文件撤回（pending 持久化，
     /// 删除失败下次启动/连接对账重试）；清书签与错误状态。
     func disconnect() {
+        // 919：连接途中收到关闭信号要留痕，不许静默复位装没事
+        if connecting919 {
+            setDiag919("✗ 连接途中收到关闭信号，连接已中断，请重新打开开关选文件夹")
+        }
         userDisconnected890 = true
         generation890 += 1
         // 先把登录域撤回登记进 pending（用当前书签定位），再清书签
@@ -228,9 +254,11 @@ final class FSyncEngine890: ObservableObject {
             throw error
         }
         guard gen == generation890, !userDisconnected890 else {
-            // 接入途中用户断开了：放弃本次连接，io 退回无 root
+            // 接入途中用户断开了：放弃本次连接，io 退回无 root；919 明说不静默
             if granted { url.stopAccessingSecurityScopedResource() }
             await io.reset()
+            errorMessage = "连接被中断，请重新打开开关选文件夹"
+            setDiag919("✗ 接入途中连接被中断（开关关闭信号），同步未开启，请重新打开开关")
             return
         }
         // 书签：能生成就存（pending 撤回靠它定位）；生成失败不拖垮连接，
@@ -261,6 +289,21 @@ final class FSyncEngine890: ObservableObject {
         isConnected = true
         folderName = url.lastPathComponent
         if saveBookmark, bookmarkData != nil { errorMessage = nil }
+        // 919 诊断：书签存没存下、能否解析回文件夹，当场验给用户看
+        if saveBookmark {
+            if let bookmarkData {
+                var stale919 = false
+                let resolved919 = try? URL(resolvingBookmarkData: bookmarkData,
+                                           options: .withoutUI, bookmarkDataIsStale: &stale919)
+                setDiag919(resolved919 != nil
+                    ? "⑤ 已连接「\(url.lastPathComponent)」，授权已保存，下次启动自动恢复"
+                    : "⑤ 已连接「\(url.lastPathComponent)」，但授权解析回验失败，下次启动可能要重选")
+            } else {
+                setDiag919("⑤ 已连接「\(url.lastPathComponent)」，但保存授权失败，下次启动需重新选择")
+            }
+        } else {
+            setDiag919("⑤ 已连接「\(url.lastPathComponent)」")
+        }
 
         let p = FSyncFolderPresenter890(url: url.appendingPathComponent("Devices", isDirectory: true)) { [weak self] in
             Task { @MainActor in self?.requestImport890() }
