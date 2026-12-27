@@ -285,6 +285,20 @@ struct CPPanelView: View {
         )
     }
 
+    // 907 编译修复：906 清理误删 sourcePanel 定义，恢复播放信息面板（真实源信息）
+    private var sourcePanel: some View {
+        CPPanelPage(title: "播放信息", subtitle: "来源与轨道信息", onClose: { vm.closePanel() }) {
+            cpInfoGrid {
+                cpInfoRow("来源", vm.sourceName)
+                cpInfoRow("类型", vm.sourceType)
+                cpInfoRow("分辨率", vm.sourceResolution)
+                cpInfoRow("编码", vm.sourceCodec)
+                cpInfoRow("字幕", vm.subtitleStatus)
+                cpInfoRow("音频", vm.audioStatus)
+            }
+        }
+    }
+
     private var displayPanel: some View {
         CPPanelPage(title: "画面设置", subtitle: "画面比例与填充方式", onClose: { vm.closePanel() }) {
             cpSectionLabel("画面比例")

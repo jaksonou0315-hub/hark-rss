@@ -1,3 +1,7 @@
+## 1.23.907 (1091)
+
+- 907 编译修复（906 CI459 Build失败）：906清理误删 CPPanelView.sourcePanel 定义、调用残留，恢复播放信息面板（来源/类型/分辨率/编码/字幕/音频真实信息，布局颜色不变）。
+
 ## 1.23.906 (1090)
 
 - 906 删 AI 助手（本地攒批不出包，叠905；用户：AI助手可以删掉了，没必要）。删更多面板「AI 助手」格与 onAI900 回调、CPPlayerPanel.ai 面板 case、侧面板/抽屉两处接线、aiDraft820 草稿状态与绑定参数、CPAIWatchAssistant/CPAIChatMessage 专属页（CPWorkspaces 约209行，含剧情问答/剧透开关/发送重试）及过时注释。905 AI 字幕（四模式/LiveCaptioner/AI引擎）保留不动，AITranslateConfig 设置与 AI 翻译保留。未编译未真机验。
