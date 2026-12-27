@@ -81,17 +81,22 @@ final class CPControllerBackend: CPPlaybackBackend {
         var map: [String: PlayRequest] = [:]
         var list: [CPEpisode] = []
         let all = c.episodes
-        for (i, e) in all.enumerated() {
+        var perSeasonCount904: [Int: Int] = [:]
+        for e in all {
             map[e.id] = e.request
             let provider = SourceStore.shared.provider(for: e.request.source)
             let key = provider.resumeKey(e.request.file)
             let ms = Resume.get(key), total = Resume.total(key)
             let progress = total > 0 ? min(1, max(0, Double(ms) / Double(total))) : 0
-            let num = Int(e.title.filter(\.isNumber)) ?? (i + 1)
-            list.append(CPEpisode(id: e.id, season: Self.seasonText(e.subtitle), number: num, title: e.subtitle,
+            // 904 集号用真实 episode，不再从标题抠数字/全局序号（第2季第1集曾显示 13.）
+            perSeasonCount904[e.season899, default: 0] += 1
+            let num = e.episode904 ?? perSeasonCount904[e.season899] ?? 1
+            list.append(CPEpisode(id: e.id, season: Self.seasonText(e.subtitle), number: num, title: e.title,
                                   thumbnailURL: e.still, backdropURL: e.backdrop, posterURL: e.poster,
                                   watchedProgress: progress, isWatched: ItemMarks.shared.watched.contains(key) && ms == 0,
-                                  isCurrent: e.current))
+                                  isCurrent: e.current, seasonNumber899: e.season899,
+                                  duration899: total > 0 ? Double(total) / 1000 : nil,
+                                  synopsis899: e.synopsis899, resumeKey904: key))
         }
         episodes = list
         entries = map

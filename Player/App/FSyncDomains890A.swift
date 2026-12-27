@@ -1039,6 +1039,8 @@ private let prefWhitelist890A: [(key: String, kind: String)] = [
     ("ctl.dtCenter", "string"), ("ctl.dtSides", "string"), ("ctl.longRestore", "string"),
     ("dm.on", "bool"), ("dm.size", "double"), ("dm.opacity", "double"),
     ("dm.area", "double"), ("dm.speed", "double"), ("dm.max", "double"),
+    ("dm.mode851", "string"), ("dm.offset901", "double"),   // 904 851 风格/901 时间偏移进同步白名单
+    ("dm.outline", "bool"), ("dm.protect", "bool"), ("dm.spacing", "double"),
     ("cruiseSeconds", "int"),
     ("dailyGoal", "int"), ("yearlyGoal", "int"),
     ("book.defaultIntro", "double"), ("book.defaultOutro", "double"),

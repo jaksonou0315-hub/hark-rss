@@ -125,7 +125,7 @@ struct VideoMorePanel: View {
                     if showScreenshot840 {
                         tile("camera", "截图") { onScreenshot(); close() }
                     }
-                    tile("info.circle", "播放信息") { onInfo(); close() }
+                    tile("info.circle", "播放信息") { onInfo() }   // 904 切面板即隐藏更多，不再 close() 清掉目标面板
                     tile("lock", "锁定屏幕") { onLock(); close() }
                     sleepTile
                 }
@@ -139,9 +139,8 @@ struct VideoMorePanel: View {
                         tile("forward.end", "下一集") { onNext840(); close() }
                             .disabled(!hasNext840).opacity(hasNext840 ? 1 : 0.4)
                     }
-                    tile("rectangle.portrait", "画面设置") { onDisplay840(); close() }
+                    tile("rectangle.portrait", "画面设置") { onDisplay840() }
                     tile("pip", "画中画") { onPiP840(); close() }
-                        .opacity(pipUnavailable851 ? 0.4 : 1)
                 }
                 .padding(.top, 8)
 
@@ -172,7 +171,7 @@ struct VideoMorePanel: View {
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.08)))
 
                 // 弹幕
-                Button(action: { onDanmakuSettings(); close() }) {
+                Button(action: { onDanmakuSettings() }) {
                     HStack {
                         Text("弹幕设置").font(.system(size: 14))
                         Spacer()

@@ -150,10 +150,15 @@ final class CPPlayerViewModel: ObservableObject {
         get { UserDefaults.standard.object(forKey: "dm.speed") as? Double ?? 1 }
         set { objectWillChange.send(); UserDefaults.standard.set(newValue, forKey: "dm.speed") }
     }
+    /// 901 时间偏移（秒，±30）：正=弹幕提前出现，渲染层 DanmakuLook.offset901 真读
+    var danmakuOffset901: Double {
+        get { UserDefaults.standard.object(forKey: "dm.offset901") as? Double ?? 0 }
+        set { objectWillChange.send(); UserDefaults.standard.set(newValue, forKey: "dm.offset901") }
+    }
     /// 弹幕渲染层只在评论变化时读一次外观设置；外观一变就重建它
     var danmakuLookKey: String {
         // 851 带模式与屏蔽词：切风格/改屏蔽词重建渲染层立即生效
-        String(format: "%.2f-%.0f-%.1f", danmakuOpacity, danmakuFontSize, danmakuSpeed)
+        String(format: "%.2f-%.0f-%.1f-%.1f", danmakuOpacity, danmakuFontSize, danmakuSpeed, danmakuOffset901)
             + "-" + danmakuMode + "-" + DanmakuPrefs.blockedWords851.joined(separator: ",")
     }
     /// 顺序播放 = Hark「自动播放下一集」
@@ -453,13 +458,20 @@ final class CPPlayerViewModel: ObservableObject {
         scheduleAutoHide()
     }
 
+    /// 904 进度条拖动中：取消自动隐藏，控制层不被收走、松手 seek 不丢
+    private(set) var scrubbing904 = false
+    func setScrubbing904(_ v: Bool) {
+        scrubbing904 = v
+        if v { hideTask?.cancel(); controlsVisible = true } else { scheduleAutoHide() }
+    }
+
     func scheduleAutoHide() {
         hideTask?.cancel()
-        guard isPlaying || locked, activePanel == nil else { return }
+        guard isPlaying || locked, activePanel == nil, !scrubbing904 else { return }
         let after = UserDefaults.standard.object(forKey: "ctl.hide") as? Double ?? 4
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(1, after)))
-            guard let self, !Task.isCancelled, self.isPlaying || self.locked, self.activePanel == nil else { return }
+            guard let self, !Task.isCancelled, self.isPlaying || self.locked, self.activePanel == nil, !self.scrubbing904 else { return }
             withAnimation(.easeOut(duration: 0.25)) {
                 self.controlsVisible = false
             }

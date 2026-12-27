@@ -1,3 +1,43 @@
+## 1.23.906 (1090)
+
+- 906 删 AI 助手（本地攒批不出包，叠905；用户：AI助手可以删掉了，没必要）。删更多面板「AI 助手」格与 onAI900 回调、CPPlayerPanel.ai 面板 case、侧面板/抽屉两处接线、aiDraft820 草稿状态与绑定参数、CPAIWatchAssistant/CPAIChatMessage 专属页（CPWorkspaces 约209行，含剧情问答/剧透开关/发送重试）及过时注释。905 AI 字幕（四模式/LiveCaptioner/AI引擎）保留不动，AITranslateConfig 设置与 AI 翻译保留。未编译未真机验。
+
+## 1.23.905 (1089)
+
+- 905 三栏音频字幕面板（本地攒批不出包，叠904；用户代码包手机+iPad）。影视播放页字幕与音频改全屏三栏浮层按包原值：metrics phone15/pad17、行高40/48、列距40/56、padding28/40，字号锁定；宽≥700 三栏、竖屏窄宽同字阶上下堆叠滚动，每栏自滚。背景沿 904 已批半透（ultraThin+黑0.55，包为实色 #141414）——调同步延迟能看见身后字幕不盲调。桥接真实音轨/字幕轨（关闭/选轨真切换，选轨关 AI、开 AI 关轨，包逻辑）、搜索字幕接搜索中心、导入接本机/网盘 picker、同步 ±0.5s 走控制器（888 ±10 clamp+持久化，不支持禁用明说）、字幕样式值显真实字号（默认/百分比）点开样式编辑器、AI 引擎显真实 provider 点开 AI 翻译设置。AI 四模式真映射现有 LiveCaptioner：关闭=停、实时识别=跑+只原文、翻译成中文=跑+系统翻译目标真设简体中文+不显原文、中英双语=跑+翻译+同显原文；选中态由真实 running/开关推导，开启失败回落关闭+状态明说，不假打勾；原生内核无控制器时 AI/延迟/导入诚实禁用、音轨字幕轨仍真。旧功能不丢：副字幕/网盘导入挂字幕栏，AI 翻译文件/系统翻译/AI 语言挂 AI 栏；btnSub/btnAudio 关掉的栏不显。删旧侧面板 SubtitleAudioPanel/CPSubtitleAudioSidePanel、CPSubtitleSettingsPanel、audioPanel/unavailablePanel、panelTab818/subtitleSearch818 状态。未编译未真机验。
+
+## 1.23.904 (1088)
+
+- 904 898–903 自查全修（本地攒批不出包，叠903；用户点「全修，攒批不出包」）。Critical：①更多面板播放信息/画面设置/AI助手/弹幕设置点下去只关面板——回调切面板后 close() 又清 activePanel，四入口去掉 close（切面板即隐藏更多），AI 格误绑 PiP 不可用变暗一并删；②899 按季分文件夹（Season 1/Season 2）全季只剩当前季——versionKey 是文件夹、旧同版本过滤跨季误杀，改每季独立选版本（多版本取选定版、无版本取全季、当前集保住）。High：集号用真实 episode（第2季第1集曾显示 13.，不再抠标题数字/全局序号）；长按倍速后非档位速率不再假选中 1.0x（无选中+显示当前倍速，点 1.0x 真生效）；弹幕关着搜索选源不丢（关时也记当前文件 prepare904、手动选源占位防自动 load 覆盖、失败回落自动匹配）；选源事务化（成功才打勾/记住，失败保留原源不假打勾）；901 竖屏内容上移避关闭钮不压弹幕开关；进度条拖动中停自动隐藏+视图被收走也提交 seek，慢拖不丢。Medium：MV 暗场负缓存 24h 不反复重抽；兜底封面归一匹配（去括号标注/feat/标点、歌名唯一、同歌手专辑）；选集进度/时长现读（当前集播放时间、其余 Resume）；901/903 面板改半透（ultraThin+黑0.55）调参能看见身后弹幕/画面不盲调；903 竖屏收边距+1x 短标签不重叠；同步白名单补 dm.mode851/dm.offset901（及 dm.outline/protect/spacing）。删死代码 4 组：danmakuSearch818 状态与绑定、episodeSeason818/episodePage818、PlayerType901 环境注入（无人读）、CPLayout 旧选集卡尺寸常量+抽屉选集进度条死分支（及弹幕菜单锚点）。未编译未真机验。
+
+## 1.23.903 (1087)
+
+- 903 倍速面板（本地攒批不出包，叠902；用户代码包手机+iPad，PlayerType901 字阶）。影视播放页倍速 Menu 改全屏浮层按包原值：底色 white0.08、档位点线可拖可点、选中大圆、震动反馈、字号包值锁定；横竖屏同一浮层。档位保留现有 7 档 0.5/0.75/1.0/1.25/1.5/1.75/2.0（含包里没有的 1.75x），桥接 vm.setRate（夹 0.5–2.0）三引擎真生效（MPV/VLC 经 PlayerController.setRate、AV defaultRate+rate）。删控制层倍速 Menu 与 818 保活、侧面板 speedMenu 与 speedOptions/speedMenuWidth。未编译未真机验。
+
+## 1.23.902 (1086)
+
+- 902 删弹幕搜索中心（本地攒批不出包，叠901；用户：上面已有搜索弹幕，搜索中心没必要）。删901右列底部入口、CPDanmakuSearchCenter/CPDanmakuHit 专属页（内容搜索/屏蔽词管理UI）、CPPlayerPanel.danmaku 面板case及侧面板/抽屉接线、danmakuCenterQuery820 状态。搜索弹幕（DanmakuSearchView）保留；屏蔽词已存数据仍滤渲染层，仅管理入口随页删除。未编译未真机验。
+
+## 1.23.901 (1085)
+
+- 901 弹幕设置面板（本地攒批不出包，叠900；用户代码包手机+iPad PlayerType phone15/pad17）。影视播放页弹幕改全屏双列浮层按包原值：左列弹幕显示开关/影院·经典风格/不透明度/字号12–36pt/速度0.5–2x/时间偏移±0.5s，右列弹幕源搜索+源列表，底色 white0.08，字号包值锁定；竖屏同字阶上下排。桥接真实设置键 dm.on/dm.mode851（影院全量、经典上半屏字号×0.85同屏≤30，851真生效）/dm.opacity/dm.size（22pt基准）/dm.speed，新增 dm.offset901 时间偏移±30s渲染层真读（正=提前）。源列表真实 candidates，条数仅已加载当前源显示真数、未选源显示服务器名不编造；搜索弹幕接现有搜索 cover，弹幕搜索中心入口保留右列底部。旧侧面板 CPDanmakuSettingsPanel 删净。未编译未真机验。
+
+## 1.23.900 (1084)
+
+- 900 视频播放控制层（本地攒批不出包，叠899；用户代码包手机+iPad metrics）。影视播放页控制层按包原值：上下渐变（120/160）替整体压暗，顶栏关闭+标题/集数/徽标+PiP+更多，中央±步长/播放（spacing phone72/pad110），进度条时间两侧+拖动变粗（3→8、钮10→18），底行弹幕（三线图标）/倍速/选集/字幕/下一集占宽72%/60%，字号包值锁定。桥接真实功能：选集接899浮层、字幕接现有面板、倍速接现有档位Menu、下一集无则禁用变暗、AirPlay留顶栏原位、AI助手移入更多面板、操控设置开关（倍速/字幕/下一集/快进快退）保留。未编译未真机验。
+
+## 1.23.899 (1083)
+
+- 899 选集浮层（本地攒批不出包，叠898；用户代码包手机+iPad metrics）。影视播放页选集改全屏浮层：ultraThin+黑0.55，季胶囊（多季点开季列表渐隐蒙版）+全N集，横滑集卡 phone200/pad300、16:9图+集名+时长+简介+进度条、当前集播放标白描边，字号按包值锁定。桥接真实数据：全季入列（原只当前季，选季真切换）、集名 episodeTitle、简介 episodeOverview、时长 Resume 总长、缩略图 still/backdrop、进度 watchedProgress，无数据诚实隐藏不编造；点集 loadEpisode 真切换，顺序播放+进度条保留底部。横竖屏同一浮层入口，旧侧面板数字格与抽屉缩略卡删净。未编译未真机验。
+
+## 1.23.898 (1082)
+
+- 898 MV 封面纯黑修复（本地攒批不出包，叠897；用户截图 MV 网格多张真 MV 有时长无图纯黑/灰占位）。根因：avFrame/VLCSnap 三个位置（20/35/50%）全黑时仍把最后一张黑帧当成功返回并写磁盘缓存，之后永远读黑图不重抽；片头黑场/淡入正落在 20% 附近。修：中间帧优先 50→35→65→20→80%，全黑返回 nil 不缓存；旧黑缓存读到即删重抽；AV 全黑/开不了（HEVC 容器等）落 VLC 抽帧；整链重试一次且每次重新取 playable（网盘直链过期）；抽不到帧用同歌手同歌名音频封面、其次同歌手专辑封面兜底，不纯黑。未编译未真机验。
+
+## 1.23.897 (1081)
+
+- 897 动态封面视频不当 MV（本地攒批不出包，叠896；用户截图歌手页 MV 区出现「square animated artwork」）。根因：isMotionCoverFile 只认 animated_artwork/tall_animated_artwork 下划线名，空格版 square animated artwork 漏网被扫库当 MV。判定扩：命名先归一（小写、_/-/. 换空格并空格），cover/folder/front/albumart/album art/artwork/封面/动态封面 精确名 + 含 animated/motion/dynamic artwork/cover/poster 或动态封面/动态海报 短语（含 tall/square 前缀、编号后缀）一律排除，任意视频扩展名；封面目录（cover/covers/artwork/album art/animated artwork/封面/动态封面/动态海报）里的视频同样不当 MV。动态封面取用（motionCoverFile596 排名、歌手 tall 海报判定）同步归一，square 版可作专辑动态封面。已入库的下次扫库清掉：scan 在增量保留旧 MV 后再过新判定，未重列目录的旧条目也清。真 MV 歌名不含这类命名不受影响。静态自查：新符号 motionName897/isAnimatedArtworkName897/isCoverDir897/isMVExcluded897 全仓无重名，Music.swift 括号平衡，判定逻辑镜像用例全过。未编译未真机验。
+
 ## 1.23.896 (1080)
 
 - 896 编译修复（895 run 51955665978 十条）：store 补 deletePayload890 墓碑、YUEReadingStats.key nonisolated、String?? 解包、NSFileCoordinator 闭包参数显式 URL、MusicAdaptive889 @MainActor、loadOnline 参数顺序。布局颜色功能不变。896 run 51959482589 排队15分钟被runner取消（基础设施），重新触发构建。

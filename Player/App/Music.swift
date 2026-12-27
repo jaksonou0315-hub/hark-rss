@@ -853,6 +853,8 @@ final class MusicStore: ObservableObject {
                 found += tracks.filter { $0.folderId == folder.id && kept($0.dir) && !have.contains($0.id) }
                 foundMV += mvs.filter { $0.folderId == folder.id && kept($0.dir) && !haveMV.contains($0.id) }
             }
+            // 897 已入库的动态封面类「MV」下次扫库清掉：增量扫描未重列目录保留的旧条目也过一遍新判定
+            foundMV.removeAll { Self.isMVExcluded897($0.file, dirNames: ($0.dir ?? "").split(separator: "/").map(String.init)) }
             // 596 歌手文件夹动态海报：按曲目所在目录的祖先目录就近匹配
             // （含增量扫描保留的未重列专辑，歌手文件夹新放的动态文件也能补上）
             if !artistMotionByDir596.isEmpty {
@@ -1034,14 +1036,15 @@ final class MusicStore: ObservableObject {
             if folder.k == .music, !slow, let mf = Self.motionCoverFile596(files, artist: true),
                let saved = await saveMotion(p, mf) {
                 artistMotionByDir596[Self.dirKey(names)] = saved
-                let b = mf.baseName.lowercased()
-                if b == "tall_animated_artwork" || b.hasPrefix("tall_animated_artwork_") || b.hasPrefix("tall_animated_artwork-") {
+                let b = Self.motionName897(mf.baseName)
+                if b == "tall animated artwork" || b.hasPrefix("tall animated artwork ") {
                     artistTallDirs596.insert(Self.dirKey(names))
                 }
             }
             // MV：只在「音乐」类型的文件夹里收视频（单独的 MV 文件夹、和歌混放的都算）
+            // 897 动态封面类视频不当 MV：animated artwork 各种命名变体 + 封面目录里的视频
             if folder.k == .music {
-                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) && !Self.isMotionCoverFile($0) }
+                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) && !Self.isMVExcluded897($0, dirNames: names) }
                 if !vids.isEmpty {
                     let imgs: [String: RemoteFile] = slow ? [:] : Dictionary(files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
                         .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
@@ -1178,25 +1181,59 @@ final class MusicStore: ObservableObject {
         return imgs.count == 1 ? imgs[0] : nil
     }
 
+    /// 897 动态封面命名归一：小写、_/-/. 换空格、并空格
+    /// （tall_animated_artwork / square-animated-artwork / square animated artwork 同一口径）
+    static func motionName897(_ s: String) -> String {
+        s.lowercased()
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: ".", with: " ")
+            .split(separator: " ").joined(separator: " ")
+    }
+
+    /// 897 动态封面类文件名：cover/folder/front/albumart 等封面名，
+    /// 或含 animated/motion/dynamic + artwork/cover/poster 的动态封面命名
+    /// （含 tall/square 前缀与编号后缀，如 square animated artwork、animated artwork 1）。
+    /// 真 MV 歌名不会是这类命名，不误伤。
+    static func isAnimatedArtworkName897(_ base: String) -> Bool {
+        let n = motionName897(base)
+        if ["cover", "folder", "front", "albumart", "album art", "artwork", "封面", "动态封面"].contains(n) { return true }
+        let phrases = ["animated artwork", "animated cover", "animated poster",
+                       "motion artwork", "motion cover", "motion poster",
+                       "dynamic artwork", "dynamic cover", "动态封面", "动态海报"]
+        return phrases.contains { n.contains($0) }
+    }
+
+    /// 897 封面目录：目录名本身是 cover/artwork/封面/动态封面类，里面的视频都是封面素材不当 MV
+    static func isCoverDir897(_ dirNames: [String]) -> Bool {
+        dirNames.contains { name in
+            let n = motionName897(name)
+            return ["cover", "covers", "artwork", "album art", "animated artwork",
+                    "封面", "动态封面", "动态海报"].contains(n) || isAnimatedArtworkName897(name)
+        }
+    }
+
+    /// 897 MV 排除判定（任意视频扩展名）：动态封面命名，或在封面目录里
+    static func isMVExcluded897(_ f: RemoteFile, dirNames: [String]) -> Bool {
+        !f.isDir && (isAnimatedArtworkName897(f.baseName) || isCoverDir897(dirNames))
+    }
+
     /// cover.mp4 / folder.mov 之类：专辑动态封面，不当 MV。
-    /// 594 加 Apple 动态封面导出名 tall_animated_artwork / animated_artwork
-    /// （含 .mp4/.mov/.m4v 扩展名变体、大小写、_/- 后缀变体如 tall_animated_artwork_1.mp4）
+    /// 594 加 Apple 动态封面导出名 tall_animated_artwork / animated_artwork；
+    /// 897 归一后 square animated artwork 等空格/连字符变体同样认（仍只 mp4/mov/m4v 可当动态封面用）
     static func isMotionCoverFile(_ f: RemoteFile) -> Bool {
         guard !f.isDir, ["mp4", "mov", "m4v"].contains(f.ext) else { return false }
-        let b = f.baseName.lowercased()
-        if ["cover", "folder", "front", "albumart", "封面", "动态封面"].contains(b) { return true }
-        return ["tall_animated_artwork", "animated_artwork"].contains {
-            b == $0 || b.hasPrefix($0 + "_") || b.hasPrefix($0 + "-")
-        }
+        return isAnimatedArtworkName897(f.baseName)
     }
 
     /// 594/596 同一文件夹有多个动态文件时挑一个：专辑封面方版优先
     /// （cover > animated_artwork > tall_animated_artwork），歌手海报竖版优先（反过来）
     static func motionCoverFile596(_ files: [RemoteFile], artist: Bool) -> RemoteFile? {
         func rank(_ f: RemoteFile) -> Int {
-            let b = f.baseName.lowercased()
-            let tall = b == "tall_animated_artwork" || b.hasPrefix("tall_animated_artwork_") || b.hasPrefix("tall_animated_artwork-")
-            let square = b == "animated_artwork" || b.hasPrefix("animated_artwork_") || b.hasPrefix("animated_artwork-")
+            let b = motionName897(f.baseName)
+            let tall = b == "tall animated artwork" || b.hasPrefix("tall animated artwork ")
+            let square = !tall && (b == "animated artwork" || b.hasPrefix("animated artwork ")
+                || b == "square animated artwork" || b.hasPrefix("square animated artwork "))
             if artist { return tall ? 0 : square ? 1 : 2 }
             return tall ? 2 : square ? 1 : 0
         }

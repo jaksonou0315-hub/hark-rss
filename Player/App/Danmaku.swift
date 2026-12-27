@@ -163,6 +163,20 @@ final class DanmakuStore: ObservableObject {
     @Published var searching = false
     private var loadedFor: String?
     private var request: PlayRequest?
+    private var manualPick904: String?   // 904 手动选源在途：自动 load 不抢/不覆盖
+    private var chooseGen904 = 0         // 904 选源世代，旧请求回来不覆盖新选择
+
+    /// 904 弹幕关着也先记下当前文件：搜索选源时 request 不为空、结果不丢
+    func prepare904(_ r: PlayRequest) {
+        if request.map({ Self.fileKey($0) }) != Self.fileKey(r) {
+            request = r
+            if loadedFor != Self.fileKey(r) { comments = []; candidates = []; current = nil }
+        }
+    }
+    /// 904 点选源/搜索结果瞬间先占位，再开弹幕开关触发的自动 load 不会覆盖手动选择
+    func markManualPick904() {
+        if let r = request { manualPick904 = Self.fileKey(r) }
+    }
 
     private static var cacheDir: URL {
         let u = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("danmaku", isDirectory: true)
@@ -175,7 +189,8 @@ final class DanmakuStore: ObservableObject {
 
     func load(_ r: PlayRequest) async {
         let key = Self.fileKey(r)
-        guard DanmakuPrefs.enabled, loadedFor != key else { return }
+        prepare904(r)
+        guard DanmakuPrefs.enabled, loadedFor != key, manualPick904 != key else { return }
         loadedFor = key; request = r; comments = []; candidates = []; current = nil; status = ""
         let bases = DanmakuPrefs.activeBases
         guard !bases.isEmpty else { status = "未设置弹幕来源"; return }
@@ -214,18 +229,31 @@ final class DanmakuStore: ObservableObject {
     /// Use this candidate (from the list or 搜索) for the playing file.
     func choose(_ c: DanmakuCandidate, remember: Bool = true) async {
         guard let r = request else { return }
-        current = c
-        if !candidates.contains(where: { $0.id == c.id }) { candidates.insert(c, at: 0) }
-        if remember {
-            UserDefaults.standard.set(c.id, forKey: Self.pickKey(r))
-            UserDefaults.standard.set(c.title, forKey: Self.pickKey(r) + ".t")
-        }
+        // 904 事务化：拉取成功才打勾/记住/换弹幕；失败保留原源，不假打勾
+        let key = Self.fileKey(r)
+        manualPick904 = key
+        chooseGen904 += 1
+        let gen = chooseGen904
         do {
             let cs = try await cached(c.base, c.episodeId)
-            guard current?.id == c.id else { return }
+            guard gen == chooseGen904 else { return }
+            manualPick904 = nil
+            loadedFor = key
+            current = c
+            if !candidates.contains(where: { $0.id == c.id }) { candidates.insert(c, at: 0) }
+            if remember {
+                UserDefaults.standard.set(c.id, forKey: Self.pickKey(r))
+                UserDefaults.standard.set(c.title, forKey: Self.pickKey(r) + ".t")
+            }
             comments = cs
             status = cs.isEmpty ? "这一集暂无弹幕" : "已加载 \(cs.count) 条弹幕"
-        } catch { status = error.localizedDescription }
+        } catch {
+            guard gen == chooseGen904 else { return }
+            manualPick904 = nil
+            status = "弹幕源加载失败：\(error.localizedDescription)"
+            // 手动选源失败且还没自动匹配过：回落自动匹配，不把结果丢光
+            if loadedFor != key, DanmakuPrefs.enabled { await load(r) }
+        }
     }
 
     struct SearchGroup: Identifiable { let id = UUID(); let base: String; let hits: [DanmakuAPI.AnimeHit] }
@@ -310,13 +338,15 @@ struct DanmakuLook {
     var maxOnScreen: Int    // 698 同屏数量上限（条）
     /// 851 显示风格：影院模式=按设置全量；经典模式=上半屏区域、字号×0.85、同屏上限≤30
     var classic851 = false
+    var offset901: Double = 0   // 901 时间偏移秒，正=提前
     static var current: DanmakuLook {
         let d = UserDefaults.standard
         func v(_ k: String, _ def: Double) -> Double { d.object(forKey: k) as? Double ?? def }
         var look = DanmakuLook(opacity: v("dm.opacity", 1), size: v("dm.size", 1), area: v("dm.area", 1), spacing: v("dm.spacing", 0),
                            speed: v("dm.speed", 1), outline: d.object(forKey: "dm.outline") as? Bool ?? true,
                            protectSubs: d.object(forKey: "dm.protect") as? Bool ?? true,
-                           maxOnScreen: max(10, Int((d.object(forKey: "dm.max") as? Double ?? 60).rounded())))
+                           maxOnScreen: max(10, Int((d.object(forKey: "dm.max") as? Double ?? 60).rounded())),
+                           offset901: v("dm.offset901", 0))
         if d.string(forKey: "dm.mode851") == "经典模式" {
             look.classic851 = true
             look.area = min(look.area, 0.5)
@@ -567,6 +597,7 @@ struct DanmakuSearchView: View {
                             ForEach(a.episodes, id: \.id) { e in
                                 let cand = DanmakuCandidate(base: g.base, episodeId: e.id, title: a.title + " " + e.title)
                                 Button {
+                                    store.markManualPick904()   // 904 先占位防自动 load 覆盖
                                     onPick()
                                     Task { await store.choose(cand) }
                                     dismiss()
@@ -663,8 +694,9 @@ final class DanmakuCanvasView: UIView, CAAnimationDelegate {
 
     func update(comments cs: [DanmakuComment], timeMs: Int32, playing p: Bool, rate r: Float) {
         // 851 sig 带屏蔽词与显示风格：改屏蔽词/切模式立即重建渲染层并过滤
-        let newSig = "\(cs.count)-\(cs.first?.t ?? 0)-\(cs.last?.t ?? 0)-\(DanmakuPrefs.blockedWords851.joined(separator: ","))-\(UserDefaults.standard.string(forKey: "dm.mode851") ?? "")"
-        let t = Double(timeMs) / 1000
+        let newSig = "\(cs.count)-\(cs.first?.t ?? 0)-\(cs.last?.t ?? 0)-\(DanmakuPrefs.blockedWords851.joined(separator: ","))-\(UserDefaults.standard.string(forKey: "dm.mode851") ?? "")-\(UserDefaults.standard.object(forKey: "dm.offset901") as? Double ?? 0)"
+        // 901 时间偏移：有效时钟 = 播放时间 + 偏移（正=弹幕提前）
+        let t = Double(timeMs) / 1000 + (UserDefaults.standard.object(forKey: "dm.offset901") as? Double ?? 0)
         if newSig != sig {
             sig = newSig
             comments = cs.filter { !DanmakuPrefs.isBlocked851($0.text) }   // 851 屏蔽词滤渲染层

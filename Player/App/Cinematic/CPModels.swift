@@ -14,6 +14,10 @@ struct CPEpisode: Identifiable, Hashable {
     var watchedProgress: Double
     var isWatched: Bool
     var isCurrent: Bool = false
+    var seasonNumber899: Int = 1
+    var duration899: TimeInterval? = nil
+    var synopsis899: String = ""
+    var resumeKey904: String? = nil   // 904 选集进度现读 Resume，不用进页快照
 
     var displayNumber: String { "第 \(number) 集" }
 
@@ -28,7 +32,7 @@ struct CPMediaTrackOption: Identifiable, Hashable {
 }
 
 enum CPPlayerPanel: String, Identifiable {
-    case episodes, source, subtitles, audio, danmaku, display, ai, more
+    case episodes, source, subtitles, audio, display, more
     /// Hark 自有功能放进的 Phase3 风格窄面板（字幕轨道 / 翻译 / 样式；弹幕显示设置）
     case subtitleSettings, danmakuSettings
     /// 1.23.261 倍速竖列表（锚定在底栏倍速按钮上）

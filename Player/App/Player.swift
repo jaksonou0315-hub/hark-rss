@@ -690,35 +690,45 @@ final class PlayerController: NSObject, ObservableObject {
         return PlayRequest(source: r.source, file: vids[i + 1], siblings: r.siblings)
     }
 
-    struct EpisodeEntry: Identifiable { let id: String; let title: String; let subtitle: String; let still: URL?; var backdrop: URL? = nil; var poster: URL? = nil; let current: Bool; let request: PlayRequest }
+    struct EpisodeEntry: Identifiable { let id: String; let title: String; let subtitle: String; let still: URL?; var backdrop: URL? = nil; var poster: URL? = nil; let current: Bool; let request: PlayRequest; var season899: Int = 1; var synopsis899: String = ""; var episode904: Int? = nil }
 
     /// Every episode of this show (library) or every video in the folder, for the playlist strip.
     lazy var episodes: [EpisodeEntry] = {
         let r = request
         if let iid = r.itemId, let item = LibraryStore.shared.item(iid), item.isTV {
-            let curSeason = item.files.first(where: { $0.id == r.fileId })?.season ?? 1
-            var seen = Set<Int>()
-            let curKey = item.files.first(where: { $0.id == r.fileId })?.versionKey
-            let pool = item.files.filter { $0.episode != nil && ($0.season ?? 1) == curSeason }
-            let same = pool.filter { $0.versionKey == curKey }
-            let mine = item.versions(season: curSeason).isEmpty || same.isEmpty ? pool : same
-            // one tile per episode number (other versions of the same episode are dropped; the playing one wins)
+            var seen = Set<String>()
+            // 904 全季入列按季选版本：versionKey 是文件夹，按季分文件夹（Season 1/Season 2）
+            // 时旧「同版本过滤」只剩当前季。每季独立：该季有多版本（集号重叠）取选定版，
+            // 无版本之分取该季全部；播放中的文件不在选定版时靠去重优先保住当前集。
+            let pool = item.files.filter { $0.episode != nil }
+            var mine: [LibraryFile] = []
+            for s in Set(pool.map(\.season)) {
+                if item.versions(season: s).isEmpty {
+                    mine += pool.filter { $0.season == s }
+                } else if let picked = item.pickedVersion(season: s) {
+                    mine += picked
+                }
+            }
+            if let cur = pool.first(where: { $0.id == r.fileId }), !mine.contains(where: { $0.id == cur.id }) {
+                mine.append(cur)
+            }
             let eps = (mine.filter { $0.id == r.fileId } + mine.filter { $0.id != r.fileId })
-                .filter { seen.insert($0.episode ?? 0).inserted }
+                .filter { seen.insert("\($0.season ?? 1)-\($0.episode ?? 0)").inserted }
                 .sorted { ($0.season ?? 0, $0.episode ?? 0, $0.file.name) < ($1.season ?? 0, $1.episode ?? 0, $1.file.name) }
             return eps.compactMap { f in
                 guard let src = SourceStore.shared.source(f.sourceId) else { return nil }
                 let req = PlayRequest(source: src, file: f.file, siblings: [], title: "\(item.title) 第\(f.episode ?? 0)集",
                                       extraSubtitles: f.subtitles, itemId: iid, fileId: f.id)
-                return EpisodeEntry(id: f.id, title: "第 \(f.episode ?? 0) 集", subtitle: "第\(f.season ?? 1)季,第\(f.episode ?? 0)集",
-                                    still: f.still, backdrop: item.backdrop, poster: item.poster, current: f.id == r.fileId, request: req)
+                return EpisodeEntry(id: f.id, title: f.episodeTitle ?? "第 \(f.episode ?? 0) 集", subtitle: "第\(f.season ?? 1)季,第\(f.episode ?? 0)集",
+                                    still: f.still, backdrop: item.backdrop, poster: item.poster, current: f.id == r.fileId, request: req,
+                                    season899: f.season ?? 1, synopsis899: f.episodeOverview ?? "", episode904: f.episode)
             }
         }
         let vids = r.siblings.filter { $0.isVideo }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let list = vids.isEmpty ? [r.file] : vids
         return list.enumerated().map { i, f in
             EpisodeEntry(id: f.id, title: "第 \(i + 1) 集", subtitle: f.name, still: nil, current: f.id == r.file.id,
-                         request: PlayRequest(source: r.source, file: f, siblings: r.siblings))
+                         request: PlayRequest(source: r.source, file: f, siblings: r.siblings), episode904: i + 1)
         }
     }()
     var prevRequest: PlayRequest? {
@@ -1571,7 +1581,7 @@ struct PlayerView: View {
         .statusBarHidden(!showControls)
         .persistentSystemOverlays(.hidden)
         .task { c.onNext = { r in PlayerView.switching = true; onNext(r) }; await c.start(); c.setupPiP(); scheduleHide() }
-        .task(id: dmOn) { if dmOn { await dm.load(c.request) } }
+        .task(id: dmOn) { dm.prepare904(c.request); if dmOn { await dm.load(c.request) } }
         .onAppear {
             if PlayerView.slideIn {
                 PlayerView.slideIn = false
@@ -1915,6 +1925,7 @@ struct PlayerView: View {
                 dmChoice(!dmOn, "关闭") { dmOn = false }
                 ForEach(dm.candidates) { cand in
                     dmChoice(dmOn && dm.current?.id == cand.id, cand.title + " — " + cand.server) {
+                        dm.markManualPick904()
                         dmOn = true
                         Task { await dm.choose(cand) }
                     }

@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import VLCKitSPM
 
-/// 1.23.113 MV 缩略图：从视频约 20% 处取一帧（太暗换 35%、50%），存到 Caches/mvthumbs/<hash>.jpg。
+/// 1.23.113 MV 缩略图：898 改中间帧优先（50%→35%→65%→20%→80%），全黑不缓存，存到 Caches/mvthumbs/<hash>.jpg。
 /// AVFoundation 能开的用 AVAssetImageGenerator，其余（mkv/avi/flv…）用 VLC 截图。同时最多 2 个在跑。
 @MainActor
 final class MVThumbs {
@@ -35,29 +35,54 @@ final class MVThumbs {
     }
 
     func cached(_ id: String) -> UIImage? {
-        if let i = mem.object(forKey: id as NSString) { return i }
-        if let d = try? Data(contentsOf: Self.file(id)), let i = UIImage(data: d) { mem.setObject(i, forKey: id as NSString); return i }
+        // 898 旧版把全黑帧当成功缓存，读到黑图删掉重抽，不再永久纯黑
+        if let i = mem.object(forKey: id as NSString) {
+            if let cg = i.cgImage, Self.isDark(cg) { mem.removeObject(forKey: id as NSString) } else { return i }
+        }
+        if let d = try? Data(contentsOf: Self.file(id)), let i = UIImage(data: d) {
+            if let cg = i.cgImage, Self.isDark(cg) { try? FileManager.default.removeItem(at: Self.file(id)); return nil }
+            mem.setObject(i, forKey: id as NSString); return i
+        }
         return nil
+    }
+
+    /// 904 负缓存：暗场/抽不到帧 24 小时内不反复重抽（原每次进页全位置重抽两轮）
+    private static func failFile904(_ id: String) -> URL { file(id).appendingPathExtension("fail904") }
+    private static func recentlyFailed904(_ id: String) -> Bool {
+        guard let d = try? failFile904(id).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        else { return false }
+        return Date().timeIntervalSince(d) < 24 * 3600
     }
 
     func thumb(_ t: MusicTrack) async -> UIImage? {
         if let i = cached(t.id) { return i }
+        if Self.recentlyFailed904(t.id) { return nil }
         if let r = running[t.id] { return await r.value }
         let task = Task<UIImage?, Never> { @MainActor [self] in
             await acquire()
             defer { release() }
             guard let src = SourceStore.shared.source(t.sourceId) else { return nil }
             let p = SourceStore.shared.provider(for: src)
-            guard let m = try? await p.playable(t.file) else { return nil }
-            let img: UIImage?
-            if Self.avExts.contains(t.file.ext.lowercased()) {
-                if let a = await Self.avFrame(m) { img = a } else { img = await VLCSnap.grab(m) }
-            } else {
-                img = await VLCSnap.grab(m)
+            // 898 网盘直链会过期/抽帧偶发失败：整链重试一次，每次重新取 playable；
+            // AV 全黑/开不了（HEVC 容器等）落 VLC，黑帧不写缓存
+            var img: UIImage?
+            for attempt898 in 0..<2 {
+                if attempt898 > 0 { try? await Task.sleep(nanoseconds: 800_000_000) }
+                guard let m = try? await p.playable(t.file) else { continue }
+                if Self.avExts.contains(t.file.ext.lowercased()) {
+                    if let a = await Self.avFrame(m) { img = a } else { img = await VLCSnap.grab(m) }
+                } else {
+                    img = await VLCSnap.grab(m)
+                }
+                if let img, let cg = img.cgImage, !Self.isDark(cg) { break }
+                img = nil
             }
             if let img, let d = img.jpegData(compressionQuality: 0.8) {
                 try? d.write(to: Self.file(t.id))
+                try? FileManager.default.removeItem(at: Self.failFile904(t.id))
                 mem.setObject(img, forKey: t.id as NSString)
+            } else {
+                try? Data().write(to: Self.failFile904(t.id))   // 904 记负缓存，24h 后再试
             }
             return img
         }
@@ -85,14 +110,12 @@ final class MVThumbs {
         gen.maximumSize = CGSize(width: 640, height: 640)
         gen.requestedTimeToleranceBefore = CMTime(seconds: 2, preferredTimescale: 600)
         gen.requestedTimeToleranceAfter = CMTime(seconds: 2, preferredTimescale: 600)
-        var last: UIImage?
-        for f in [0.2, 0.35, 0.5] {
+        // 898 中间帧优先，片头黑场/淡入不抢；全黑返回 nil 交 VLC，不缓存黑图
+        for f in [0.5, 0.35, 0.65, 0.2, 0.8] {
             guard let cg = try? await gen.image(at: CMTime(seconds: dur.seconds * f, preferredTimescale: 600)).image else { continue }
-            let img = UIImage(cgImage: cg)
-            last = img
-            if !isDark(cg) { return img }
+            if !isDark(cg) { return UIImage(cgImage: cg) }
         }
-        return last
+        return nil
     }
 
     /// 平均亮度很低就算太暗
@@ -127,8 +150,8 @@ final class VLCSnap: NSObject, VLCMediaThumbnailerDelegate {
             let md = VLCMedia(url: m.url)
             for o in m.vlcOptions { md.addOption(o) }
             media = md
-            fetch(0.2)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 40) { [weak self] in self?.finish(nil) }
+            fetch(0.5)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.finish(nil) }
         }
     }
 
@@ -150,9 +173,16 @@ final class VLCSnap: NSObject, VLCMediaThumbnailerDelegate {
         let dark = MVThumbs.isDark(thumbnail)
         let img = UIImage(cgImage: thumbnail)
         Task { @MainActor in
-            if dark, self.tries < 2 {
-                self.tries += 1
-                self.fetch(self.tries == 1 ? 0.35 : 0.5)
+            if dark {
+                // 898 中间帧优先逐个换位，全黑 finish(nil) 不缓存
+                let positions898: [Float] = [0.35, 0.65, 0.2, 0.8]
+                if self.tries < positions898.count {
+                    let pos = positions898[self.tries]
+                    self.tries += 1
+                    self.fetch(pos)
+                } else {
+                    self.finish(nil)
+                }
             } else {
                 self.finish(img)
             }
@@ -174,6 +204,7 @@ struct MVThumbView: View {
     /// 640 MV 页没封面占位 .mv-thumb.empty：平的白8%深底 + 小播放图标白35%，不用渐变/玻璃；其他入口原样
     var flat640 = false
     @State private var img: UIImage?
+    @State private var fallbackCover898: String?
 
     var body: some View {
         ZStack {
@@ -181,6 +212,9 @@ struct MVThumbView: View {
                 MusicCoverFill(cover: mv.cover)
             } else if let img {
                 Image(uiImage: img).resizable().scaledToFill()
+            } else if let fallbackCover898 {
+                // 898 抽不到帧用同歌/同歌手专辑封面兜底，不纯黑/灰占位
+                MusicCoverFill(cover: fallbackCover898)
             } else if flat640 {
                 Color.white.opacity(0.08)
                 Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white.opacity(0.35))
@@ -191,10 +225,47 @@ struct MVThumbView: View {
         }
         .task(id: mv.id) {
             guard mv.cover == nil else { return }
+            if fallbackCover898 == nil { fallbackCover898 = Self.albumCover898(mv) }
             if let c = MVThumbs.shared.cached(mv.id) { img = c; return }
             try? await Task.sleep(nanoseconds: 250_000_000)   // 快速滑过的格子不截
             if Task.isCancelled { return }
             img = await MVThumbs.shared.thumb(mv)
         }
+    }
+
+    /// 898 兜底封面 + 904 匹配放宽：归一后同歌手同歌名 → 歌名唯一 → 同歌手专辑。
+    /// 归一去括号标注（Official MV/4K 等）、feat.、标点空格；歌手取主唱段比对。
+    @MainActor private static func albumCover898(_ mv: MusicTrack) -> String? {
+        let store = MusicStore.shared
+        let title = norm904(mv.title), artist = norm904(mv.artist)
+        guard !title.isEmpty else { return nil }
+        let withCover = store.musicTracks.filter { $0.cover != nil && norm904($0.title) == title }
+        if let t = withCover.first(where: { artistMatch904(norm904($0.artist), artist) }) { return t.cover }
+        if withCover.count == 1 { return withCover[0].cover }   // 歌名唯一不怕错歌手
+        return store.albums.first {
+            $0.cover != nil && artistMatch904(norm904($0.artist), artist)
+        }?.cover
+    }
+
+    private static func norm904(_ s: String) -> String {
+        var v = s.lowercased()
+        // 去括号标注段
+        for (o, c) in [("(", ")"), ("[", "]"), ("（", "）"), ("【", "】")] {
+            while let a = v.range(of: o), let b = v.range(of: c, range: a.upperBound..<v.endIndex) {
+                v.removeSubrange(a.lowerBound..<b.upperBound)
+            }
+        }
+        for tail in [" feat.", " feat ", " featuring ", " ft.", " - mv", " mv", " official", " lyrics", " 4k", " hd"] {
+            if let r = v.range(of: tail) { v = String(v[..<r.lowerBound]) }
+        }
+        return String(v.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+    }
+
+    private static func artistMatch904(_ a: String, _ b: String) -> Bool {
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        // 主唱段：归一已去标点，合作歌手拼接时一方为另一方前缀且足够长
+        let (short, long) = a.count < b.count ? (a, b) : (b, a)
+        return short.count >= 2 && long.hasPrefix(short)
     }
 }
