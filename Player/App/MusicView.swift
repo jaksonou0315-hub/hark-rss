@@ -281,8 +281,9 @@ enum MusicLibKey {
         return h.finalize()
     }
     /// 按 id 顺序 resolve + 重复 id 去重（同步导入 / remap 可能让同一首出现两次，ForEach id 不能重复）
+    /// 914 含 MV：收藏/歌单/最近播放列表以前读不出 MV，歌单还误报「没添加的文件源」
     @MainActor static func resolve(_ ids: [String]) -> [MusicTrack] {
-        let lib = Dictionary(MusicStore.allTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let lib = Dictionary(MusicStore.allTracksWithMVs914.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var seen = Set<String>()
         return ids.compactMap { id in
             guard seen.insert(id).inserted else { return nil }
@@ -2454,6 +2455,8 @@ struct MusicListView: View {
         }
         let key = MusicLibKey.mix([MusicLibKey.ids(ids), MusicLibKey.tracks(store.tracks),
                                    MusicLibKey.tracks(bookStore.tracks),
+                                   // 914 MV 指纹：MV 后加载/新扫到时收藏/歌单/最近列表要刷新
+                                   MusicLibKey.tracks(store.mvs), MusicLibKey.tracks(bookStore.mvs),
                                    route == .offline ? MusicLibKey.ids(Array(offline.cachedIds).sorted()) : 0,
                                    favSortRecent ? 1 : 0])
         return listCache.get(key) {

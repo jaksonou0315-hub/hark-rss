@@ -543,7 +543,8 @@ final class CPPlayerViewModel: ObservableObject {
 
     /// 917 片尾下一集卡触发：片尾段开始（真实 segments），无片尾信息时剩 20 秒
     var showNextCard917: Bool {
-        guard backend.hasNext, nextEpisode917 != nil, duration > 0, isPlaying,
+        // 顺序播放（自动下一集）关着不弹片尾卡、不倒计时自动切集
+        guard isSequentialPlayback, backend.hasNext, nextEpisode917 != nil, duration > 0, isPlaying,
               activePanel == nil, atvMenu917 == nil, !showEpisodes917, !locked,
               moreState840.sleepTimer != .endOfEpisode else { return false }
         if let credits = controller?.segments.credits {

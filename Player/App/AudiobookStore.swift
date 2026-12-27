@@ -51,6 +51,10 @@ extension MusicStore {
     static var stores: [MusicStore] { [shared, books] }
     static var allFolders: [MusicFolder] { shared.folders + books.folders }
     static var allTracks: [MusicTrack] { shared.tracks + books.tracks }
+    /// 914 MV 单独存 mvs、不进 tracks（不污染歌曲/专辑统计）；但收藏/歌单/最近播放
+    /// 存的是 id，读取 resolve 必须含 MV，不然 MV 存得进、读不出（计数与列表对不上、
+    /// 歌单还误报「没添加的文件源」）。按 id 读取一律用这个，统计/分组仍用 allTracks。
+    static var allTracksWithMVs914: [MusicTrack] { allTracks + shared.mvs + books.mvs }
     /// 有声书文件夹进有声书库，其他类型（音乐、环境音、旧的网盘播客）进音乐库
     static func store(forKind k: MusicKind) -> MusicStore { k == .audiobook ? books : shared }
     static func store(folderId: UUID) -> MusicStore? {
@@ -74,7 +78,9 @@ extension MusicStore {
         return nil
     }
     static func track(_ id: String) -> MusicTrack? {
-        store(ofTrack: id)?.tracks.first { $0.id == id }
+        if let t = store(ofTrack: id)?.tracks.first(where: { $0.id == id }) { return t }
+        // 914 MV 不在 tracks 里，按 id 读（收藏/歌单/队列刷新）要能读到 MV
+        return shared.mvs.first { $0.id == id } ?? books.mvs.first { $0.id == id }
     }
     /// 封面文件名 → 本机路径（先找有声书库的封面目录，再找音乐库的）
     nonisolated static func coverURL(_ name: String) -> URL {

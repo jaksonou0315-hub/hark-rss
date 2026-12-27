@@ -32,6 +32,7 @@ final class FavoriteManager: ObservableObject {
 
     private var cancellable: AnyCancellable?
     private var storeCancellable: AnyCancellable?
+    private var mvCancellable914: AnyCancellable?
     private var saveTask: Task<Void, Never>?
     private var reconcileTask: Task<Void, Never>?
     private var reconcileRetries = 0
@@ -61,6 +62,10 @@ final class FavoriteManager: ObservableObject {
         // 曲库变化（扫描/改标签/合并歌手）后防抖 reconcile 孤儿；启动时也跑一次
         storeCancellable = MusicStore.shared.$tracks
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.scheduleReconcile() } }
+        // 914 MV 单独发布：MV 后加载/新扫到也要刷新收藏计数（以前只听 tracks，
+        // 收藏的 MV 计数一直不算、列表也读不出）
+        mvCancellable914 = MusicStore.shared.$mvs.merge(with: MusicStore.books.$mvs)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.scheduleReconcile() } }
         scheduleReconcile()
     }
 
@@ -84,13 +89,14 @@ final class FavoriteManager: ObservableObject {
     /// 只在曲库加载完、非空、没在扫描时 prune，避免把暂时没挂上的盘的收藏误删。
     private func reconcile() {
         let store = MusicStore.shared
-        guard store.loaded, !store.musicTracks.isEmpty, store.scanning == nil else {
+        // 914 只有 MV 没有歌的库也算就绪，不然收藏 MV 的计数永远停在原始数口径
+        guard store.loaded, !(store.musicTracks.isEmpty && store.mvs.isEmpty), store.scanning == nil else {
             // 还没加载完 / 扫描中：稍后再试（有上限，空库不无限轮询；曲库再变化会重新触发）
             if reconcileRetries < 15 { reconcileRetries += 1; scheduleReconcile() }
             return
         }
         reconcileRetries = 0
-        knownTrackIDs = Set(MusicStore.allTracks.map(\.id))
+        knownTrackIDs = Set(MusicStore.allTracksWithMVs914.map(\.id))   // 914 收藏计数含 MV
         libraryReady = true
         refreshTrackCount()
 
@@ -294,7 +300,9 @@ struct MyFavoritesView: View {
     /// 收藏歌曲 resolve 一次并缓存（原来 body 里 resolve 两遍、每次全曲库建字典）
     private var resolvedTracks: [MusicTrack] {
         let key = MusicLibKey.mix([MusicLibKey.ids(user.favorites),
-                                   MusicLibKey.tracks(store.tracks), MusicLibKey.tracks(bookStore.tracks)])
+                                   MusicLibKey.tracks(store.tracks), MusicLibKey.tracks(bookStore.tracks),
+                                   // 914 MV 指纹：MV 后加载/新扫到时收藏列表要刷新
+                                   MusicLibKey.tracks(store.mvs), MusicLibKey.tracks(bookStore.mvs)])
         return resolveCache.get(key) { MusicLibKey.resolve(user.favorites) }
     }
 

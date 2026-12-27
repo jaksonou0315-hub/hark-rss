@@ -144,8 +144,9 @@ final class MusicUserData: ObservableObject {
     }
 
     /// Tracks this device knows, in the list's order (a track on a drive not added here is skipped).
+    /// 914 含 MV：收藏/歌单/最近播放里的 MV 以前存得进读不出（MV 不在 tracks 里）
     func resolve(_ ids: [String]) -> [MusicTrack] {
-        let lib = Dictionary(MusicStore.allTracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let lib = Dictionary(MusicStore.allTracksWithMVs914.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return ids.compactMap { lib[$0] }
     }
 

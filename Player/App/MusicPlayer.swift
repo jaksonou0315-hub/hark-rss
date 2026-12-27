@@ -132,17 +132,23 @@ final class MusicPlayer: ObservableObject {
         }
         guard currentIsMV914 else {
             mvAVLayer914?.player = nil
+            mvAVLayer914?.removeFromSuperlayer()
+            mvMPVView914?.removeFromSuperview()   // 非 MV 不留上一支的黑底表面
             mvPiP914 = nil
             return
         }
         if let av {
+            // 切 AV 先摘 MPV 黑底子视图：它在容器子视图层，留在里面会盖住
+            // 下面的 AVPlayerLayer（上一支走 MPV、这一支走 AV 时整面黑）
+            mvMPVView914?.removeFromSuperview()
             if mvAVLayer914 == nil {
                 let l = AVPlayerLayer()
                 l.videoGravity = .resizeAspect
                 l.backgroundColor = UIColor.black.cgColor
                 mvAVLayer914 = l
             }
-            if mvAVLayer914?.superlayer !== mvContainer914.layer {
+            // 不只「不在容器里才加」：已在容器里但被别的表面压在下面时也要抬到最上
+            if mvContainer914.layer.sublayers?.last !== mvAVLayer914 {
                 mvAVLayer914?.removeFromSuperlayer()
                 mvContainer914.layer.addSublayer(mvAVLayer914!)
             }
@@ -742,6 +748,10 @@ final class MusicPlayer: ObservableObject {
         mpvActive = false; mpvStarted = false; mpvNext = nil
         mvMPVActive914 = false
         mvAVLayer914?.player = nil
+        // 停引擎就把 MV 表面全摘干净，下个引擎起播时只挂自己的：
+        // MPV 黑底子视图 / AV 黑底图层残留都会盖住下一个引擎的画面
+        mvAVLayer914?.removeFromSuperlayer()
+        mvMPVView914?.removeFromSuperview()
         mvPiP914 = nil
     }
 
@@ -1362,11 +1372,17 @@ final class MusicPlayer: ObservableObject {
                     v.onResize = { [weak c] in c?.refitVideo() }
                 }
             }
+            // 切 MPV 先摘 AV 黑底图层（player 已空、黑底还在会盖 MPV 画面）
+            mvAVLayer914?.player = nil
+            mvAVLayer914?.removeFromSuperlayer()
+            mvPiP914 = nil
             if let v = mvMPVView914 {
                 if v.superview !== mvContainer914 {
                     v.removeFromSuperview()
                     v.frame = mvContainer914.bounds
                     mvContainer914.addSubview(v)
+                } else {
+                    mvContainer914.bringSubviewToFront(v)   // 已在容器里也要压到最上
                 }
             }
             mvMPVActive914 = mvMPV914 != nil
@@ -1536,7 +1552,15 @@ final class MusicPlayer: ObservableObject {
         let v = VLCMediaPlayer()
         let media = VLCMedia(url: m.url)
         for o in m.vlcOptions { media.addOption(o) }
-        if currentIsMV914 { v.drawable = mvContainer914 } else { media.addOption(":no-video") }   // 914 MV 出画到海报位
+        if currentIsMV914 {
+            // MPV 失败转 VLC 时不经 stopEngines：先摘 MPV 黑底 / AV 黑底，
+            // 不然残留表面盖住 VLC 画面（同切 AV 的黑屏问题）
+            mvMPVView914?.removeFromSuperview()
+            mvAVLayer914?.player = nil
+            mvAVLayer914?.removeFromSuperlayer()
+            mvPiP914 = nil
+            v.drawable = mvContainer914
+        } else { media.addOption(":no-video") }   // 914 MV 出画到海报位
         if cueOffset > 0 { media.addOption(":start-time=\(cueOffset)") }
         if let e = cueEndAt { media.addOption(":stop-time=\(e)") }
         media.addOption(":audio-replay-gain-mode=\(MusicAudioPrefs.rgMode.vlc)")

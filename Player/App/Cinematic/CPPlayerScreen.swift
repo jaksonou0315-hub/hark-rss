@@ -10,6 +10,8 @@ struct CPPlayerScreen: View {
     @StateObject private var vm: CPPlayerViewModel
     @ObservedObject private var subStyle888 = SubtitleStyle.shared   // 888 副字幕字号跟随样式设置，改样式即刷新
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hsc917
+    @Environment(\.verticalSizeClass) private var vsc917
     let onNext: (PlayRequest) -> Void
 
     /// 切集 / 换内核时新页面接手，旧页面消失时不要把屏幕转回竖屏
@@ -182,9 +184,10 @@ struct CPPlayerScreen: View {
                         onWatchCredits: {
                             withAnimation { nextCardDismissed917 = vm.currentEpisode?.id }
                         })
-                        .environment(\.pm917, PM917(pad: Device.isPad))
+                        // 片尾卡与控制层同 pad 判定（手机横屏不吃 iPad 指标，iPad 分屏一致）
+                        .environment(\.pm917, PM917(pad: PM917.isPad917(h: hsc917, v: vsc917)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .padding(Device.isPad ? 40 : 28)
+                        .padding(PM917(pad: PM917.isPad917(h: hsc917, v: vsc917)).margin)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
@@ -241,7 +244,7 @@ struct CPPlayerScreen: View {
                     onScreenshot: { vm.saveScreenshot840() },
                     onInfo: { vm.togglePanel(.source) },
                     onLock: { vm.locked = true; vm.controlsVisible = true },
-                    onDanmakuSettings: { vm.activePanel = nil; vm.controlsVisible = true; vm.atvMenu917 = .danmaku },
+                    onDanmakuSettings: { vm.activePanel = nil; vm.showEpisodes917 = false; vm.controlsVisible = true; vm.atvMenu917 = .danmaku },
                     hasPrev840: vm.backend.hasPrev,
                     hasNext840: vm.backend.hasNext,
                     showEpisodeTiles851: nextButton851,

@@ -16,6 +16,11 @@ import AVKit
 
 struct PM917 {
     let pad: Bool
+    /// pad 判定：真 iPad（分屏窄窗也一致走 iPad 指标）或横竖双 regular；
+    /// 手机横屏 horizontal=regular / vertical=compact，不再误吃 iPad 指标
+    static func isPad917(h: UserInterfaceSizeClass?, v: UserInterfaceSizeClass?) -> Bool {
+        UIDevice.current.userInterfaceIdiom == .pad || (h == .regular && v == .regular)
+    }
     var head: CGFloat   { pad ? 15 : 13 }
     var row: CGFloat    { pad ? 17 : 15 }
     var title: CGFloat  { pad ? 30 : 24 }
@@ -83,13 +88,14 @@ struct ATVControls917: View {
     let onMore: () -> Void
 
     @Environment(\.horizontalSizeClass) private var hsc
+    @Environment(\.verticalSizeClass) private var vsc
     @State private var scrubbing = false
     @AppStorage("ctl.btnSub") private var btnSub917 = true
     @AppStorage("ctl.btnAudio") private var btnAudio917 = true
     @AppStorage("ctl.btnSpeed") private var btnSpeed917 = true
     @AppStorage("ctl.seekButtons") private var seekButtons917 = true
 
-    private var m: PM917 { PM917(pad: hsc == .regular) }
+    private var m: PM917 { PM917(pad: PM917.isPad917(h: hsc, v: vsc)) }
 
     private var episodeLine: String {
         if vm.isSeries, let e = vm.currentEpisode {
@@ -223,12 +229,13 @@ struct ATVControls917: View {
                         vm.showEpisodes917 = true
                         vm.controlsVisible = true
                     }
-                    if vm.backend.hasNext {
-                        GlassPill917(title: "下一集") {
-                            vm.backend.playNext()
-                            vm.scheduleAutoHide()
-                        }
+                    // 909 下一集常显：无下一集变暗禁用，不消失（布局不跳）
+                    GlassPill917(title: "下一集") {
+                        vm.backend.playNext()
+                        vm.scheduleAutoHide()
                     }
+                    .disabled(!vm.backend.hasNext)
+                    .opacity(vm.backend.hasNext ? 1 : 0.4)
                 }
             }
         }
@@ -275,12 +282,15 @@ struct ATVControls917: View {
         .anchorPreference(key: ATVAnchorKey917.self, value: .bounds) { [kind: $0] }
     }
 
-    // 菜单定位：右边缘对齐按钮（不超出边距），底边距按钮 10pt；放不下就在菜单内滚动
+    // 菜单定位：右边缘对齐按钮，左右钳制在边距/安全区内（竖屏钮行靠左，
+    // 只钳右边缘菜单会裁出左屏），底边距按钮 10pt；放不下就在菜单内滚动
     @ViewBuilder
     private func popover(anchors: [ATVMenu917: Anchor<CGRect>], geo: GeometryProxy) -> some View {
         if let kind = vm.atvMenu917, let a = anchors[kind] {
             let r = geo[a]
-            let right = min(r.maxX, geo.size.width - m.margin)
+            let maxRight = geo.size.width - max(m.margin, geo.safeAreaInsets.trailing)
+            let minRight = min(max(m.margin, geo.safeAreaInsets.leading) + m.menuW, maxRight)
+            let right = min(max(r.maxX, minRight), maxRight)
             let bottom = r.minY - 10
             let maxH = max(bottom - 12, 120)
             ZStack(alignment: .bottomTrailing) {
@@ -408,10 +418,12 @@ struct ATVScrubber917: View {
 struct ATVMenuPage917: Identifiable {
     let id = UUID()
     let title: String
-    let content: AnyView
-    init<Content: View>(title: String, @ViewBuilder content: () -> Content) {
+    // 存闭包不存 AnyView 快照：每次渲染现算，二级页选中勾跟随真实状态
+    // （弹幕源/副字幕/识别语言/翻译成/AI 引擎点选后勾立即移过去）
+    let content: () -> AnyView
+    init<Content: View>(title: String, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
-        self.content = AnyView(content())
+        self.content = { AnyView(content()) }
     }
 }
 
@@ -444,7 +456,7 @@ struct ATVGlassMenu917<Content: View>: View {
                     .foregroundStyle(.white.opacity(0.55))
                     .padding(.leading, m.checkX).frame(height: m.headH)
                 }.buttonStyle(.plain)
-                page.content
+                page.content()
             } else {
                 content { p in withAnimation(.snappy) { stack.append(p) } }
             }
@@ -721,6 +733,7 @@ struct ATVSubtitleMenu917: View {
             ATVCheckRow917(title: "关闭",
                            checked: vm.selectedSubtitleTrackID == nil && vm.aiMode917 == "关闭") {
                 vm.selectSubtitleTrack(nil)
+                vm.stopAICaptions917()   // 关闭字幕同时关 AI 字幕，不留 AI 继续出字
             }
             ForEach(vm.subtitleTrackOptions) { t in
                 ATVCheckRow917(title: t.title, checked: vm.selectedSubtitleTrackID == t.id) {
