@@ -87,10 +87,25 @@ final class FolderKindStore {
     static let shared = FolderKindStore()
     private(set) var settings: [String: FolderSetting] = [:]
     private let defaultsKey = "folderKindSettings.v1"
+    // 924 影视扫描在后台线程也要查手动类型：线程安全镜像，随 init/write 同步
+    private static let lock924 = NSLock()
+    nonisolated(unsafe) private static var snapshot924: [String: FolderSetting] = [:]
     init() {
         if let data = UserDefaults.standard.data(forKey: defaultsKey),
            let saved = try? JSONDecoder().decode([String: FolderSetting].self, from: data) {
             settings = saved
+        }
+        Self.lock924.lock(); Self.snapshot924 = settings; Self.lock924.unlock()
+    }
+    /// 924 生效类型（自己或最近上级的手动设置），任意线程可查；没设过为 .auto
+    nonisolated static func effectiveKind924(sourceID: String, path: String) -> FolderKind {
+        lock924.lock(); let snap = snapshot924; lock924.unlock()
+        var p = FolderRef.normalize(path)
+        while true {
+            if let s = snap[FolderRef(sourceID: sourceID, path: p).key], s.kind != .auto { return s.kind }
+            if p == "/" { return .auto }
+            p = (p as NSString).deletingLastPathComponent
+            if p.isEmpty { p = "/" }
         }
     }
     func explicit(_ f: FolderRef) -> FolderSetting { settings[f.key] ?? FolderSetting() }
@@ -113,6 +128,7 @@ final class FolderKindStore {
     }
     private func write(_ s: FolderSetting, _ f: FolderRef) {
         settings[f.key] = (s == FolderSetting()) ? nil : s
+        Self.lock924.lock(); Self.snapshot924 = settings; Self.lock924.unlock()   // 924
         if let data = try? JSONEncoder().encode(settings) {
             UserDefaults.standard.set(data, forKey: defaultsKey)
         }
@@ -127,10 +143,17 @@ extension Notification.Name {
 enum FolderScope: String, CaseIterable, Hashable {
     case video, music, reading
     var sections: [(title: String, kinds: [FolderKind])] {
+        // 923 胶囊跨库可选：以前影视行只能选影视类型，漫画/小说误落影视后手动也改不去阅读。
+        // 当前分区排第一，其余库跟在后面（自动识别只出现一次）；pick825 本就支持三库互迁。
         switch self {
-        case .video: [("影视", [.auto, .movie, .tvShow, .animatedMovie, .anime, .shortDrama]), ("节目", [.variety, .documentary, .concert])]
-        case .music: [("音频", [.auto, .music, .audiobook, .podcast, .ambient])]
-        case .reading: [("阅读", [.auto, .comic, .ebook])]
+        case .video: [("影视", [.auto, .movie, .tvShow, .animatedMovie, .anime, .shortDrama]), ("节目", [.variety, .documentary, .concert]),
+                      ("音频", [.music, .audiobook, .podcast, .ambient]), ("阅读", [.comic, .ebook])]
+        case .music: [("音频", [.auto, .music, .audiobook, .podcast, .ambient]),
+                      ("阅读", [.comic, .ebook]),
+                      ("影视", [.movie, .tvShow, .animatedMovie, .anime, .shortDrama]), ("节目", [.variety, .documentary, .concert])]
+        case .reading: [("阅读", [.auto, .comic, .ebook]),
+                        ("音频", [.music, .audiobook, .podcast, .ambient]),
+                        ("影视", [.movie, .tvShow, .animatedMovie, .anime, .shortDrama]), ("节目", [.variety, .documentary, .concert])]
         }
     }
     var allKinds: [FolderKind] { sections.flatMap(\.kinds) }
@@ -214,7 +237,13 @@ struct FolderKindPill: View {
     }
 
     @MainActor private func pick825(_ k: FolderKind) {
+        // 926 「自动识别」原强制迁影视再被 migrate 迁回循环删数据；改按名重新归类
+        if k == .auto, let dir {
+            if let mk = FolderFavorites.musicKind(dir.name) { pick825(FolderKind(rawValue: mk.rawValue) ?? .music); return }
+            if let rk = FolderFavorites.readKind923(dir.name) { pick825(FolderKind(rawValue: rk.rawValue) ?? .comic); return }
+        }
         store.setKind(k, for: folder)
+        if let source, let dir { FolderFavorites.setManualVideo926(source.id, dir.id, k.library == .video || k == .auto) }   // 926 显式影视标记
         guard let source else { onPicked?("设为\(k.title)", 0); return }
         switch k.library {
         case .video, .undecided:

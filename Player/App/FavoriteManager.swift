@@ -379,6 +379,7 @@ struct MyFavoritesView: View {
             .padding(.bottom, 120)
         }
         .whitePage758()   // 781 我的收藏白底+light+字号锁定（原统一深底）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
         .toolbar {
@@ -466,6 +467,7 @@ struct FavoriteAlbumsView: View {
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
         .whitePage758()   // 781 收藏专辑白底+light+字号锁定（原封面深底撤）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }
@@ -570,6 +572,7 @@ struct FavoriteArtistsView: View {
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 120)
         }
         .whitePage758()   // 781 收藏歌手白底+light+字号锁定（原封面深底撤）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle("")
     }

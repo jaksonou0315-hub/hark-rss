@@ -9,10 +9,12 @@ enum PickKind: Hashable {
     /// 影视：类型 + 归属（1.23.48，和星标旁的胶囊同一套）
     case video(FolderRule)
     case music(MusicKind)
+    case reading(ReadKind)   // 923 选择目录也能选阅读，以前只有影视/音频，漫画/小说只能落影视
     static let auto = PickKind.video(FolderRule())
-    var title: String { if case .music(let k) = self { return k.title }; if case .video(let r) = self { return r.isEmpty ? "影视" : r.label }; return "" }
-    var icon: String { if case .music(let k) = self { return k.icon }; if case .video(let r) = self { return r.isEmpty ? "film" : r.icon }; return "film" }
+    var title: String { if case .music(let k) = self { return k.title }; if case .reading(let k) = self { return k.title }; if case .video(let r) = self { return r.isEmpty ? "影视" : r.label }; return "" }
+    var icon: String { if case .music(let k) = self { return k.icon }; if case .reading(let k) = self { return k.icon }; if case .video(let r) = self { return r.isEmpty ? "film" : r.icon }; return "film" }
     var isVideo: Bool { if case .video = self { return true }; return false }
+    var channel923: Int { switch self { case .video: 0; case .music: 1; case .reading: 2 } }
     var rule: FolderRule { if case .video(let r) = self { return r }; return FolderRule() }
 }
 
@@ -42,6 +44,9 @@ final class DrivePickModel: ObservableObject {
         for f in MusicStore.allFolders where f.sourceId == source.id {
             if let d = f.dir, !list.contains(where: { $0.id == d.id }) { list.append(PickedDir(dir: d, kind: .music(f.k))) }
         }
+        for f in ReadingStore.shared.folders where f.sourceId == source.id {
+            if let d = f.dir, !list.contains(where: { $0.id == d.id }) { list.append(PickedDir(dir: d, kind: .reading(f.kind))) }
+        }
         picked = list
         original = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -50,7 +55,14 @@ final class DrivePickModel: ObservableObject {
     func kind(_ d: RemoteFile) -> PickKind? { picked.first { $0.id == d.id }?.kind }
     func toggle(_ d: RemoteFile) {
         if let i = picked.firstIndex(where: { $0.id == d.id }) { picked.remove(at: i); return }
-        let k: PickKind = FolderFavorites.musicKind(d.name).map { .music($0) } ?? (defaultMusic ? .music(.music) : .auto)
+        // 923 按名自动归类：音乐优先（有声小说），其次阅读（漫画/小说），都没有才影视/默认音乐
+        // 926 手动设过影视类型的不按名改道回阅读/音乐
+        if FolderFavorites.shared.manualVideo926(source, d) {
+            picked.append(PickedDir(dir: d, kind: .video(FolderRule()))); return
+        }
+        let k: PickKind = FolderFavorites.musicKind(d.name).map { .music($0) }
+            ?? FolderFavorites.readKind923(d.name).map { .reading($0) }
+            ?? (defaultMusic ? .music(.music) : .auto)
         picked.append(PickedDir(dir: d, kind: k))
     }
     func setKind(_ d: RemoteFile, _ k: PickKind) {
@@ -70,21 +82,25 @@ final class DrivePickModel: ObservableObject {
                 FolderFavorites.shared.setVideo(source, p.dir, on: false)
             case .music:
                 if let f = MusicStore.folder(source.id, p.dir) { MusicStore.shared.removeFolder(f) }
+            case .reading:
+                _ = ReadingStore.shared.setFolderKind(source: source, dir: p.dir, kind: nil)
             }
         }
         func set(_ p: PickedDir) {
             switch p.kind {
             case .video(let r):
+                FolderFavorites.setManualVideo926(source.id, p.dir.id, true)   // 926 勾影视写显式标记
                 FolderFavorites.shared.setVideo(source, p.dir, on: true)
                 if let path = FolderFavorites.shared.coverPath(source, p.dir) { FolderRules.set(source.id, path, r.isEmpty ? nil : r) }
-            case .music(let k): _ = MusicStore.shared.addFolder(source: source, dir: p.dir, kind: k)
+            case .music(let k): FolderFavorites.setManualVideo926(source.id, p.dir.id, false); _ = MusicStore.shared.addFolder(source: source, dir: p.dir, kind: k)
+            case .reading(let k): FolderFavorites.setManualVideo926(source.id, p.dir.id, false); _ = ReadingStore.shared.add(source: source, dir: p.dir, kind: k)
             }
         }
         for (id, old) in original {
             guard let new = now[id] else { unset(old); removed += 1; continue }
             if new.kind == old.kind { continue }
             // 影视 ⇄ 音乐 要先从原来那边拿掉；音乐类型之间 addFolder 会直接改类型
-            if old.kind.isVideo != new.kind.isVideo { unset(old) }
+            if old.kind.channel923 != new.kind.channel923 { unset(old) }   // 923 三库互迁先从原来那边拿掉
             set(new); added += 1
         }
         for p in picked where original[p.id] == nil { set(p); added += 1 }
@@ -226,6 +242,13 @@ private struct PickerDirList: View {
                                 ForEach(MusicKind.allCases) { mk in
                                     Button { model.setKind(d, .music(mk)) } label: {
                                         Label(mk.title, systemImage: k == .music(mk) ? "checkmark" : mk.icon)
+                                    }
+                                }
+                            }
+                            Section("阅读（放进阅读库）") {
+                                ForEach(ReadKind.allCases) { rk in
+                                    Button { model.setKind(d, .reading(rk)) } label: {
+                                        Label(rk.title, systemImage: k == .reading(rk) ? "checkmark" : rk.icon)
                                     }
                                 }
                             }

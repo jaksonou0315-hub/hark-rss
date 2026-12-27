@@ -115,6 +115,12 @@ enum HarkRootMenu490 {
 // + searchTabSelection 独立搜索圆 + noBars669 去色块，与 RootView 同口径。
 struct HarkRootTabShell846<Content: View>: View {
     var hidden: Bool = false
+    /// 928 iPad 底栏回底部（用户：第一排顶部菜单移到下面，和手机一样）：
+    /// iPadOS 26 系统 TabView 默认浮到顶部，tabBarOnly 跳过顶部浮动呈现、
+    /// 恢复底部 tab bar。929 起全部频道默认开（电子书/漫画/Jing 同口径），
+    /// 手机 compact 不生效口径不变。
+    var bottomBarOnPad928: Bool = true
+    @Environment(\.horizontalSizeClass) private var hSize928
     var tint: Color
     var onSearch: () -> Void
     var onSelectRoot: (Int) -> Void
@@ -140,11 +146,26 @@ struct HarkRootTabShell846<Content: View>: View {
             Tab("设置", systemImage: "gearshape", value: 3) { Color.clear }
             Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear }
         }
+        .modifier(BottomBarPad928(enabled: bottomBarOnPad928 && hSize928 == .regular))
         .minimizingTabBar870()   // 与影视 RootView 同：下滑收回 + 搜索独立圆
         .noBars669()           // 与影视 RootView 同：去顶底色块/滚动边缘模糊
         .toolbar(hidden ? .hidden : .visible, for: .tabBar)
         .tint(tint)
         .dynamicTypeSize(.large)   // 字号锁定
+    }
+}
+
+/// 928 iPad 底栏回底部：真系统 TabView 壳只换呈现样式，不自绘仿制栏
+/// （自绘胶囊点按被玻璃吞的 846 教训不回退），四项+搜索圆点按链路不变。
+struct BottomBarPad928: ViewModifier {   // 929 根 TabView 共用同一修饰
+    let enabled: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.tabViewStyle(.tabBarOnly)
+        } else {
+            content
+        }
     }
 }
 

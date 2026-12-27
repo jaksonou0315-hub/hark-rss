@@ -514,7 +514,7 @@ struct MusicScrapeResults: View {
             ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { close() } }
             ToolbarItem(placement: .confirmationAction) { Button("返回") { back() } }
         }
-        .searchable(text: $q, prompt: "歌名、歌手")
+        .searchable(text: $q, placement: Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "歌名、歌手")
         .tint(.textSelection833)   // 833 搜索框选区深蓝可见
         .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         // 808 不再 tint(.primary)（工具栏解析成白）；取消钮随 musicSheetPage785 宿主 tint：白页黑、深页白

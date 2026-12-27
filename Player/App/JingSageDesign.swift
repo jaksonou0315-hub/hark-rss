@@ -73,6 +73,7 @@ struct SageDesign: View {
         // 胶囊（整条 interactive 玻璃吞点按）。内部三页改顶部胶囊保留，
         // 点四项切根 tab 退出全屏（含媒体库重 tap 回音乐页），搜索回根搜索。
         HarkRootTabShell846(
+            bottomBarOnPad928: true,   // 929 iPad 媒体库菜单回底部（同手机/阅读）
             tint: .white,
             onSearch: { HarkRootMenu490.switchTab(4); dismiss() },
             onSelectRoot: { t in HarkRootMenu490.switchTab(t); dismiss() }

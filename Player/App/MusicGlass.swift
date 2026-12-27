@@ -20,6 +20,25 @@ extension View {
             .dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变
     }
 
+    /// 922 白底二级页顶部衬底：全局导航栏透明（669）+ 滚动边缘模糊关，
+    /// 滚动卡片会透到状态栏/标题/返回钮下压字。白渐隐盖住状态栏+导航栏区，
+    /// 导航栏下 20pt 渐隐到透明；衬在工具栏之下（标题/返回钮清晰），不吃点击。
+    func whiteTopBar922() -> some View {
+        overlay(alignment: .top) {
+            let top = MusicLG.safeTop
+            // 926 渐隐尾巴原伸到导航栏下 20pt 常开，静止时洗掉内容顶部（标题/首行封面）；
+            // 收进导航栏内：只盖状态栏+导航栏区，栏下内容不洗
+            let total = top + 44
+            LinearGradient(stops: [
+                .init(color: .white, location: 0),
+                .init(color: .white.opacity(0.97), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+            .frame(height: total)
+            .allowsHitTesting(false)
+            .ignoresSafeArea(edges: .top)
+        }
+    }
+
     /// 785 编辑标签/刮削/歌手合并等 Form/List 弹窗按入口上下文翻色：
     /// 白页进（isWhitePage758 标记，宿主捕获注入）走白底深字，
     /// 深页进（歌手/专辑/播放/有声书）保持原海军蓝深底。

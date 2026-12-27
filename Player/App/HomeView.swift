@@ -898,6 +898,12 @@ struct HomeView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 26) {
                             HeroCarousel(items: shelves.hero, sync: heroSync, topInset: scrollTopInset, paused796: splashActive796)
+                            // 925 空库扫描中 hero 无高度：内容原顶到状态栏下与三卡/胶囊/圆钮叠压。
+                            // 无 hero 时先留安全区+顶栏高，扫描面板占位，统计卡正常排在下方。
+                            if shelves.hero.isEmpty {
+                                Color.clear.frame(height: safeTop925 + 32)   // +栈距26 = 顶栏下留14
+                                if library.scanning { scanningEmpty925 }   // 926 扫到第一批 items 非空但 hero 未建时面板原消失整页空白，hero 到才撤
+                            }
                             banners
                             continueRow
                             wideRow("最近更新", shelves.recent)
@@ -1026,7 +1032,7 @@ struct HomeView: View {
             if library.scanning || library.dirScan != nil || library.enrichLeft > 0 {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill").foregroundStyle(.green)
-                    Text(library.scanning ? "数据同步中" : library.dirScan ?? "补全分类 剩余 \(library.enrichLeft)").font(.subheadline.weight(.medium)).monospacedDigit()
+                    Text(library.scanning ? "影视同步中" : library.dirScan ?? "补全分类 剩余 \(library.enrichLeft)").font(.subheadline.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)   // 924 只报影视自己的同步；925 长文案截断不挤圆钮
                     ProgressView().controlSize(.small).tint(.green)
                 }
                 .padding(.horizontal, 16).frame(height: 44)
@@ -1067,6 +1073,25 @@ struct HomeView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .animation(.easeInOut, value: library.scanning)
+    }
+
+    /// 925 影视主页顶部安全区（与 HeroCarousel.safeTop 同口径）
+    private var safeTop925: CGFloat {
+        (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 0
+    }
+
+    /// 925 空库扫描中占位面板：进度固定位置显示，不悬在空底上
+    private var scanningEmpty925: some View {
+        VStack(spacing: 12) {
+            ProgressView().controlSize(.large).tint(.white)
+            Text("正在扫描影视库").font(.title3.bold()).foregroundStyle(.white)
+            ScanCountLine(live: library.live)
+            Text("扫到的影片会显示在这里").font(.subheadline).foregroundStyle(.white.opacity(0.6))
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36).padding(.horizontal, 24)
+        .background(HomeStyle.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 16)
     }
 
     @ViewBuilder private var banners: some View {
@@ -1234,7 +1259,8 @@ struct HomeView: View {
                 Text("上次更新时间：\(d.formatted(.dateTime.year().month().day().hour().minute()))")
                     .font(.footnote).foregroundStyle(.white.opacity(0.6))
             }
-            ScanCountLine(live: library.live)
+            // 925 空库扫描中进度已在顶部面板显示，这里不重复
+            if !(library.scanning && shelves.hero.isEmpty) { ScanCountLine(live: library.live) }   // 926 与面板同条件不重复
             Button { Task { await library.scan(manual: true) } } label: {
                 HStack(spacing: 8) {
                     if library.scanning { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
@@ -2200,6 +2226,7 @@ struct LibrarySearchView: View {
     /// title and 90k file names inside body, on each keystroke and each library publish during a scan, blocked the
     /// main thread until iOS killed the app (watchdog 0x8BADF00D, 2026-11-30).
     @State private var results: [LibraryItem] = []
+    @State private var searching926 = false   // 926 防抖/过滤中不闪无结果
     @State private var searchTask: Task<Void, Never>?
     /// 1.23.189 阅读库（漫画 / 电子书）也一起搜，单独分区；点开直接进阅读器
     @State private var readResults: [ReadBook] = []
@@ -2207,7 +2234,8 @@ struct LibrarySearchView: View {
     private func runSearch() {
         searchTask?.cancel()
         let t = q.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { results = []; readResults = []; return }
+        guard !t.isEmpty else { results = []; readResults = []; searching926 = false; return }
+        searching926 = true
         let pool = library.items
         let books = ReadingStore.shared.books
         let bgmNames = ReadingSearch.extraNames(books)
@@ -2227,6 +2255,7 @@ struct LibrarySearchView: View {
             guard !Task.isCancelled else { return }
             results = r
             readResults = await Task.detached(priority: .userInitiated) { ReadingSearch.match(books, t, extra: bgmNames) }.value
+            searching926 = false
         }
     }
 
@@ -2237,7 +2266,7 @@ struct LibrarySearchView: View {
             ZStack {
                 Color.white.ignoresSafeArea()   // 758 全局搜索白底（影视主页海报底不动；电子书搜索奶油另入口不动）
                 ScrollView {
-                    if q.isEmpty {
+                    if q.trimmingCharacters(in: .whitespaces).isEmpty {   // 926 全空格回历史/推荐，不停无结果页
                         VStack(alignment: .leading, spacing: 14) {
                             if !history.isEmpty {
                                 HStack {
@@ -2270,16 +2299,28 @@ struct LibrarySearchView: View {
                                     }
                                     .buttonStyle(.plain).foregroundStyle(.secondary).hit44(12)   // 663 换一批约20高扩命中44
                                 }
-                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 18) {
+                                LazyVGrid(columns: Device.isPad ? [GridItem(.adaptive(minimum: 130, maximum: 160), spacing: 12)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 18) {   // 921 iPad 推荐多列，手机3列不动
                                     ForEach(items) { it in
                                         NavigationLink(value: DetailRoute(it, "picks")) { PosterTile(item: it, width: tileWidth, zoomID: DetailRoute(it, "picks").src) }.buttonStyle(.plain).categoryMenu(it)
                                     }
                                 }
                             }
+                            if history.isEmpty && items.isEmpty {
+                                // 921 历史与推荐都空时干净空状态，不造假数据（原整页白）
+                                VStack(spacing: 10) {
+                                    Image(systemName: "magnifyingglass").font(.system(size: 40)).foregroundStyle(.secondary)
+                                    Text("搜索影片、剧集").font(.headline)
+                                    Text("输入片名、类型或文件名开始搜索").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity).padding(.top, 80)
+                            }
                         }
                         .padding(16)
+                        .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 921 iPad 内容封顶居中不拉满
+                        .frame(maxWidth: .infinity)
                     } else if results.isEmpty && readResults.isEmpty {
-                        ContentUnavailableView.search(text: q).padding(.top, 60)
+                        if searching926 { ProgressView().padding(.top, 80).frame(maxWidth: .infinity) }   // 926 搜索中不闪无结果
+                        else { ContentUnavailableView.search(text: q).padding(.top, 60) }
                     } else {
                         if !results.isEmpty {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
@@ -2289,6 +2330,8 @@ struct LibrarySearchView: View {
                                 }
                             }
                             .padding(16)
+                            .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 926 结果区同封顶居中
+                            .frame(maxWidth: .infinity)
                         }
                         ForEach(ReadKind.allCases) { k in
                             let bs = readResults.filter { $0.kind == k }
@@ -2302,7 +2345,8 @@ struct LibrarySearchView: View {
             }
             .navigationTitle("搜索")
             .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
-            .searchable(text: $q, prompt: "影片、剧集、类型、文件名")
+            // 921 iPad 与手机同款独立搜索页：强制导航栏下方搜索抽屉（默认 automatic 在 iPad regular 把搜索框塞导航栏右上角截断）；手机 automatic 不动
+            .searchable(text: $q, placement: Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "影片、剧集、类型、文件名")
             // 785 白底搜索页只设了浅色环境、没钉 tint，系统取消钮继承根部
             // .tint(.white) 白压白看不见；钉深 tint（浅色环境 primary=黑）。
             // 挂在 navigationDestination 之前，推入的详情页不继承此 tint。
@@ -2315,8 +2359,8 @@ struct LibrarySearchView: View {
             .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/底栏深字
             .onChange(of: q) { _, _ in runSearch() }
             .onSubmit(of: .search) { remember(q) }
-            .onAppear { if picks.isEmpty { shuffle() } }
-            .onChange(of: library.items.count) { _, _ in if picks.isEmpty { shuffle() } }
+            .onAppear { if picks.compactMap({ library.item($0) }).isEmpty { shuffle() } }   // 926 picks 条目被删光时重抽，不假空状态
+            .onChange(of: library.items.count) { _, _ in if picks.compactMap({ library.item($0) }).isEmpty { shuffle() } }
             .fullScreenCover(item: $readOpen) { o in ReadingReaderHost(open: o) }
             // 818 推入页显式恢复原深色环境（详情自钉 preferred dark；
             // 品牌/网格/音乐原被栈级 light 串色，音乐页内自覆环境不受影响）

@@ -24,17 +24,120 @@ final class FolderFavorites: ObservableObject {
     private func fid(_ s: MediaSource, _ d: RemoteFile?) -> String { s.id.uuidString + ":" + (d?.id ?? "__root__") }
 
     /// 1.23.40：名字是「音乐」「有声书」的文件夹，收藏时放进音乐库（文件源 › 音乐），不进影视媒体库
+    /// 926 影视词守卫：名字带电影/电视剧等影视词的文件夹是影视，不按名迁走
+    /// （小说改编电视剧/漫画改编电影/音乐电影以前会被 923 迁去阅读/音乐）
+    nonisolated static func filmGuard926(_ name: String?) -> Bool {
+        guard let raw = name?.lowercased() else { return false }
+        return ["电影", "电视剧", "剧集", "影视", "影片", "综艺", "纪录片", "movie", "film", "演唱会"].contains { raw.contains($0) }
+    }
     nonisolated static func musicKind(_ name: String?) -> MusicKind? {
         guard let raw = name?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        if filmGuard926(raw) { return nil }   // 926
         let n = raw.lowercased()
         if n.contains("有声书") || n.contains("有声小说") || n.contains("广播剧") || n.contains("audio drama") || n.contains("audiobook") || n.contains("audio book") { return .audiobook }
         if n.contains("音乐剧") || n.contains("musical") { return nil }
-        if n.contains("音乐") || n.contains("music") { return .music }
+        // 923 播客/环境音/歌单文件夹以前没按名归类，会误落影视
+        if n.contains("播客") || n.contains("podcast") { return .podcast }
+        if n.contains("环境音") || n.contains("白噪音") || n.contains("ambient") { return .ambient }
+        if n.contains("音乐") || n.contains("music") || n.contains("歌单") { return .music }
         return nil
     }
+    /// 923 名字是「漫画」「小说」等的文件夹，收藏时进阅读库（文件源 › 阅读），不进影视。
+    /// 以前只有音乐有按名归类（musicKind），阅读没有，漫画/小说星标后落影视、胶囊里还选不到阅读。
+    /// 有声小说/有声书先被 musicKind 判走（toggle 里音乐优先），这里不抢。
+    nonisolated static func readKind923(_ name: String?) -> ReadKind? {
+        guard let raw = name?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        if filmGuard926(raw) { return nil }   // 926 小说改编电视剧/漫画改编电影不迁阅读
+        let n = raw.lowercased()
+        if n.contains("有声") || n.contains("audiobook") { return nil }
+        if n.contains("漫画") || n.contains("manga") || n.contains("manhua") || n.contains("manhwa") || n.contains("comic") { return .comic }
+        if n.contains("小说") || n.contains("电子书") || n.contains("ebook") || n.contains("e-book") || n.contains("图书") { return .ebook }
+        return nil
+    }
+    /// 923 内容判定（异步探一层+子目录一层）：快照只存目录/视频/字幕，看不到 cbz/epub，
+    /// 所以直接 list 文件夹数扩展名。以阅读格式为主且没有音视频才判阅读，不猜。
+    private var probed923 = Set<String>()
+    func probeContent923(_ s: MediaSource, _ d: RemoteFile) {
+        let k = fid(s, d)
+        guard !probed923.contains(k) else { return }
+        // 只探已扫过且快照里没有视频的文件夹（误落影视的阅读文件夹正是扫不到片的那种），
+        // 不对每个影视收藏都发网络请求，防网盘风控；没快照的等扫过再说
+        guard !Self.filmGuard926(d.name), let snap = ScanCenter.shared.db(s.id)[SnapshotDB.key(d)],   // 926 影视词文件夹不探不迁
+              !snap.children.contains(where: { $0.isVideo }) else { return }
+        probed923.insert(k)
+        Task { @MainActor in
+            guard let list = try? await SourceStore.shared.provider(for: s).list(d) else { return }
+            var files = list.filter { !$0.isDir }
+            // 顶层只有子文件夹（如 漫画/作品名/…）：再探前几个子目录
+            if files.isEmpty {
+                for sub in list.filter(\.isDir).prefix(6) {
+                    if let l = try? await SourceStore.shared.provider(for: s).list(sub) {
+                        files += l.filter { !$0.isDir }
+                    }
+                }
+            }
+            var comic = 0, ebook = 0, av = 0, strong926 = 0
+            for c in files {
+                if c.isVideo || c.isAudio { av += 1; continue }
+                switch c.ext {
+                case "cbz", "cbr": comic += 1; strong926 += 1
+                case "zip", "rar": comic += 1
+                case "epub", "kepub": ebook += 1; strong926 += 1
+                case "txt", "pdf": ebook += 1
+                default: break
+                }
+            }
+            let readable = comic + ebook
+            // 926 单个 zip/txt 不构成阅读证据（备份/说明文件误迁删影视条目）：
+            // 须有 cbz/epub 强格式，或阅读文件至少 3 个且占多数
+            guard av == 0, strong926 > 0 || readable >= 3, readable * 2 >= files.count,
+                  !manualKind923(s, d), Self.musicKind(d.name) == nil,
+                  ReadingStore.shared.folderKind(s, d) == nil else { return }
+            _ = ReadingStore.shared.add(source: s, dir: d, kind: comic >= ebook ? .comic : .ebook)
+            if let f = items.first(where: { $0.id == k }) { remove(f) }
+        }
+    }
+    /// 923 用户手动选过的类型（胶囊显式设置或影视规则）优先于自动归类，迁移时不抢
+    @MainActor func manualKind923(_ s: MediaSource, _ d: RemoteFile) -> Bool {
+        if Self.manualVideoMark926(s.id, d.id) { return true }
+        // 926 手动类型存的是名字路径（coverPath 或 /名字），扫描/迁移拿 dir.path 查：
+        // 123 等网盘 path 是数字 id 对不上名字，手动设影视守不住被迁回。
+        // 多键全查（名字路径/coverPath/dir.path）+ effective 继承 + FolderRules effective。
+        var paths = ["/" + d.name, d.path]
+        if let cp = coverPath(s, d) { paths.append(cp) }
+        for path in paths where !path.isEmpty {
+            if FolderKindStore.shared.effective(FolderRef(sourceID: s.id.uuidString, path: path)).kind != .auto { return true }
+            if FolderRules.effective(s.id, path)?.type != nil { return true }
+        }
+        return false
+    }
+    // 926 显式影视标记（source+dir.id 键）：选择目录勾影视/胶囊选影视/长按加媒体库/
+    // 星标进影视都写它。原这些路不写标记，下次打开文件源 migrate 按名迁回阅读删数据。
+    nonisolated static func manualVideoMark926(_ sid: UUID, _ dirId: String) -> Bool {
+        ((UserDefaults.standard.dictionary(forKey: "manualVideo926") as? [String: Bool]) ?? [:])[sid.uuidString + "|" + dirId] == true
+    }
+    nonisolated static func setManualVideo926(_ sid: UUID, _ dirId: String, _ on: Bool) {
+        var d = (UserDefaults.standard.dictionary(forKey: "manualVideo926") as? [String: Bool]) ?? [:]
+        d[sid.uuidString + "|" + dirId] = on ? true : nil
+        UserDefaults.standard.set(d, forKey: "manualVideo926")
+    }
+    /// 926 手动设成影视类型（任一键）——扫描/过滤时照扫、不误杀
+    @MainActor func manualVideo926(_ s: MediaSource, _ d: RemoteFile) -> Bool {
+        if Self.manualVideoMark926(s.id, d.id) { return true }
+        var paths = ["/" + d.name, d.path]
+        if let cp = coverPath(s, d) { paths.append(cp) }
+        for path in paths where !path.isEmpty {
+            if FolderKindStore.shared.effective(FolderRef(sourceID: s.id.uuidString, path: path)).kind.library == .video { return true }
+            if FolderRules.effective(s.id, path)?.type != nil { return true }
+        }
+        return false
+    }
     func contains(_ s: MediaSource, _ d: RemoteFile?, music: Bool = false) -> Bool {
+        // 926 手动设过类型的不按名改道（手动改回影视后星标状态按影视收藏算）
+        if let d, manualKind923(s, d) { return items.contains { $0.id == fid(s, d) } || MusicStore.shared.contains(s, d) || ReadingStore.shared.folderKind(s, d) != nil }
         if music || MusicStore.shared.contains(s, d) && d != nil { return MusicStore.shared.contains(s, d) }
         if let d, Self.musicKind(d.name) != nil { return MusicStore.shared.contains(s, d) }
+        if let d, Self.readKind923(d.name) != nil { return ReadingStore.shared.folderKind(s, d) != nil }
         return items.contains { $0.id == fid(s, d) }
     }
     /// 返回提示文字
@@ -46,16 +149,25 @@ final class FolderFavorites: ObservableObject {
             if let f = MusicStore.folder(s.id, d) { ms.removeFolder(f); return "已从音乐库移除" }
             return ms.addFolder(source: s, dir: d, kind: d.flatMap { Self.musicKind($0.name) } ?? .music) + "，在 文件源 › 音乐"
         }
-        if let d, let k = Self.musicKind(d.name) {
+        if let d, !manualKind923(s, d), let k = Self.musicKind(d.name) {   // 926 手动类型优先不按名改道
             if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save() }
             let ms = MusicStore.shared
             if let f = MusicStore.folder(s.id, d) { ms.removeFolder(f); return "已从音乐库移除" }
             return ms.addFolder(source: s, dir: d, kind: k) + "，在 文件源 › 音乐"
         }
+        // 923 漫画/小说等阅读文件夹：星标进阅读库，不进影视媒体库
+        if let d, !manualKind923(s, d), let rk = Self.readKind923(d.name) {   // 926 手动类型优先
+            if ReadingStore.shared.folderKind(s, d) != nil {
+                return ReadingStore.shared.setFolderKind(source: s, dir: d, kind: nil) ?? "已从阅读库移除"
+            }
+            if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save() }
+            return ReadingStore.shared.add(source: s, dir: d, kind: rk) + "，在 文件源 › 阅读"
+        }
         if items.contains(where: { $0.id == fid(s, d) }) { items.removeAll { $0.id == fid(s, d) }; unlink(s.id, d); save(); return "已取消收藏，并从媒体库移除" }
         else {
             ReadChannel.leaveReading(s, d)     // 1.23.190 收藏到影视 = 移出阅读库
             restoreSub(fid(s, d))
+            if let d { Self.setManualVideo926(s.id, d.id, true) }   // 926 星标进影视写显式标记不被迁回
             items.append(FavoriteFolder(sourceId: s.id, dir: d, title: d?.name ?? s.name))
             // A new favourite also goes into the media library and gets scanned right away (only the new folder).
             // 1.23.46：收藏整个网盘（根目录）不再自动把全盘加进影视媒体库并扫描（之前误触会扫全盘）
@@ -68,24 +180,49 @@ final class FolderFavorites: ObservableObject {
     /// 以前收藏到影视里的「音乐」「有声书」文件夹，挪到音乐库，并从影视媒体库移除
     func migrateMusic(_ store: SourceStore) {
         for f in items {
-            guard let d = f.dir, let k = Self.musicKind(d.name), let s = store.source(f.sourceId) else { continue }
+            guard let d = f.dir, let k = Self.musicKind(d.name), let s = store.source(f.sourceId),
+                  !manualKind923(s, d) else { continue }   // 923 手动选过类型的不抢
             if !MusicStore.shared.contains(s, d) { MusicStore.shared.addFolder(source: s, dir: d, kind: k) }
             remove(f)
         }
     }
     /// 1.23.190 以前（1.23.189）设成漫画 / 电子书的文件夹还留在影视收藏里：移出影视收藏和媒体库，只留在阅读库
+    /// 923 扩：名字是漫画/小说等、或内容以阅读格式为主的已存影视收藏（截图的 123云盘「漫画」「小说」），
+    /// 下次打开文件源自动迁到阅读库扫描，星标在阅读分段保留；手动选过类型的不动。
     func migrateReading(_ store: SourceStore) {
         for f in items {
-            guard let d = f.dir, ReadDirs.contains(f.sourceId, d.id) else { continue }
-            remove(f)
+            guard let d = f.dir else { continue }
+            if ReadDirs.contains(f.sourceId, d.id) { remove(f); continue }
+            guard let s = store.source(f.sourceId), !manualKind923(s, d),
+                  Self.musicKind(d.name) == nil else { continue }
+            guard let rk = Self.readKind923(d.name) else { probeContent923(s, d); continue }
+            // add 内部 leaveOthers 移出影视收藏+媒体库+音乐库，星标转到阅读分段
+            _ = ReadingStore.shared.add(source: s, dir: d, kind: rk)
+            if items.contains(where: { $0.id == f.id }) { remove(f) }
         }
         let lib = LibraryStore.shared
         for f in lib.folders where f.dir.isDir && f.dir.meta["root"] != "1" && ReadDirs.contains(f.sourceId, f.dir.id) { lib.removeFolder(f) }
+        // 923 直接加进媒体库（不在收藏里）的漫画/小说文件夹同样迁阅读
+        for f in lib.folders where f.dir.isDir && f.dir.meta["root"] != "1" && !ReadDirs.contains(f.sourceId, f.dir.id) {
+            guard let s = store.source(f.sourceId), !manualKind923(s, f.dir),
+                  Self.musicKind(f.dir.name) == nil else { continue }
+            guard let rk = Self.readKind923(f.dir.name) else { probeContent923(s, f.dir); continue }
+            _ = ReadingStore.shared.add(source: s, dir: f.dir, kind: rk)
+        }
     }
     /// 多设备同步: favourites another device made on this drive (no scan: their films come with the snapshot).
     func adoptSynced(_ favs: [FavoriteFolder]) {
         let have = Set(items.map(\.id))
-        let add = favs.filter { !have.contains($0.id) && Self.musicKind($0.dir?.name) == nil && !isReadingFav($0) }
+        var add: [FavoriteFolder] = []
+        for f in favs where !have.contains(f.id) {
+            // 926 同步来的音乐/阅读收藏转进对应库，不再静默丢弃；手动影视标记的照影视收
+            if let d = f.dir, !Self.manualVideoMark926(f.sourceId, d.id), let s = SourceStore.shared.source(f.sourceId) {
+                if let mk = Self.musicKind(d.name) { _ = MusicStore.shared.addFolder(source: s, dir: d, kind: mk); continue }
+                if let rk = Self.readKind923(d.name) { _ = ReadingStore.shared.add(source: s, dir: d, kind: rk); continue }
+                if isReadingFav(f) { continue }
+            }
+            add.append(f)
+        }
         guard !add.isEmpty else { return }
         items += add
         save()
@@ -797,7 +934,7 @@ struct FavoriteFilesSearchView: View {
             .navigationTitle("搜索收藏")
             .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
             .navigationDestination(for: BrowseTarget.self) { FolderView(target: $0, path487: $path487) }
-            .searchable(text: $q, prompt: "收藏文件夹里的文件名")
+            .searchable(text: $q, placement: Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "收藏文件夹里的文件名")
             // 791 白底收藏搜索漏钉 tint：系统取消钮继承根部 .tint(.white) 白压白（同 785 全局搜索修法）
             .environment(\.colorScheme, .light)
             .environment(\.isWhitePage758, true)   // 809 根部补标记（videoHome 只挂 List，toast overlay 吃不到）

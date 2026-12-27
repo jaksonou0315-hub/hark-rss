@@ -353,6 +353,42 @@ struct ScanOutcome {
     var skipped = 0
 }
 
+// MARK: - 924 影视扫描范围隔离
+// 用户：影视区不包含其他分类的同步，同步数据不在影视里显示，在各自页面显示。
+// 以前只有已登记进音乐/阅读库的文件夹（MusicDirs/ReadDirs 按 id）才跳过；
+// 还没登记/迁移的「漫画」「小说」「音乐」等文件夹（尤其整盘 root 扫描时）
+// 会被影视爬完整个子树（截图已读 17 还剩 1010、找到 0 个视频）。
+enum ScanScope924 {
+    /// 这个文件夹属于音乐/阅读等其他分类，影视扫描不进、不出片。
+    /// 手动类型优先：胶囊设成影视类型或 FolderRules 影视规则的照扫；
+    /// 设成音频/阅读的跳过。没手动设的按名字判（923 同口径），
+    /// 名字带影视词（小说改编电视剧/音乐电影等）不误伤。
+    nonisolated static func isNonVideo(_ sid: UUID, _ dir: RemoteFile) -> Bool {
+        if dir.meta["root"] == "1" { return false }   // 整盘根照爬，子文件夹逐个过滤
+        // 926 手动类型存名字路径（/漫画），dir.path 在 123 等网盘是数字 id 对不上，
+        // 原只查 dir.path：手动设影视扫描不认、手动设阅读也漏。名字路径+dir.path 双键查，
+        // 且手动影视优先于已登记（改回影视后残留登记不挡扫描）。
+        if FolderFavorites.manualVideoMark926(sid, dir.id) { return false }   // 926 显式影视标记最高优先
+        let paths = ["/" + dir.name, dir.path].filter { !$0.isEmpty }
+        for path in paths {
+            if FolderKindStore.effectiveKind924(sourceID: sid.uuidString, path: path).library == .video { return false }
+            if FolderRules.effective(sid, path)?.type != nil { return false }
+        }
+        if MusicDirs.contains(sid, dir.id) || ReadDirs.covers(sid, dir) { return true }
+        for path in paths {
+            let manual = FolderKindStore.effectiveKind924(sourceID: sid.uuidString, path: path)
+            if manual.library == .audio || manual.library == .reading { return true }
+        }
+        return isNonVideoName924(dir.name)
+    }
+    /// 924 只按文件夹名判其他分类（影视词守卫同上），给已入库条目的路径过滤用
+    nonisolated static func isNonVideoName924(_ name: String) -> Bool {
+        let n = name.lowercased()
+        if FolderFavorites.filmGuard926(name) { return false }   // 926 与 923 同守卫（含演唱会）
+        return FolderFavorites.musicKind(name) != nil || FolderFavorites.readKind923(name) != nil
+    }
+}
+
 // MARK: - Scan center
 
 @MainActor
@@ -480,7 +516,7 @@ final class ScanCenter: ObservableObject {
             let base = out.found.count
             let listedBase = out.listed + out.skipped
             run.counts = { found, left, read in counts(base + found, left, listedBase + read) }
-            for f in fs where f.dir.isDir && !ReadDirs.covers(sid, f.dir) {     // 1.23.190 阅读文件夹不爬
+            for f in fs where f.dir.isDir && !ScanScope924.isNonVideo(sid, f.dir) {     // 924 其他分类文件夹不进影视扫描队列
                 run.enqueue(dir: f.dir.meta["root"] == "1" ? nil : f.dir, depth: 0, type: .userTriggered)
             }
             await run.run()
@@ -543,7 +579,7 @@ final class ScanCenter: ObservableObject {
     /// Walk the snapshot tree (no network) and turn it into found videos.
     nonisolated private static func assemble(_ src: MediaSource, _ folder: LibraryFolder, _ db: [String: DirSnap], lang: String,
                                              rootKey: String, rootParents: [String], into found: inout [ScanFound]) {
-        if folder.dir.meta["root"] != "1", ReadDirs.covers(src.id, folder.dir) { return }     // 1.23.190 阅读文件夹不出影片
+        if ScanScope924.isNonVideo(src.id, folder.dir) { return }     // 924 其他分类文件夹不出影片（已扫进去的不在影视库显示）
         var stack: [(String, [String], Int, [[RemoteFile]])] = [(rootKey, rootParents, 0, [])]
         var seen = Set<String>()
         while let top = stack.popLast() { autoreleasepool {
@@ -561,7 +597,7 @@ final class ScanCenter: ObservableObject {
             }
             for f in kids {
                 if f.isDir {
-                    if depth < ScanRules.maxDepth, !ScanRules.skipDir(f.name), !ScanRules.isDiscDir(f.name), !MusicDirs.contains(src.id, f.id), !ReadDirs.contains(src.id, f.id) {
+                    if depth < ScanRules.maxDepth, !ScanRules.skipDir(f.name), !ScanRules.isDiscDir(f.name), !ScanScope924.isNonVideo(src.id, f) {   // 924
                         stack.append((f.id, [f.name] + parents, depth + 1, Array(([kids] + anc).prefix(2))))
                     }
                 } else if f.isVideo, !ScanRules.skipFile(f) {
@@ -823,7 +859,7 @@ private final class CrawlRun {
                 enqueue(dir: c, depth: job.depth + 1, type: .backgroundDelta, discLevel: c.name.lowercased() == "bdmv" ? 1 : 2)
                 continue
             }
-            guard job.depth + 1 <= ScanRules.maxDepth, !ScanRules.skipDir(c.name), !MusicDirs.contains(source.id, c.id), !ReadDirs.contains(source.id, c.id) else { continue }   // 1.23.190 阅读文件夹不进影视扫描   // 1.23.46 音乐库文件夹不进影视扫描
+            guard job.depth + 1 <= ScanRules.maxDepth, !ScanRules.skipDir(c.name), !ScanScope924.isNonVideo(source.id, c) else { continue }   // 924 音乐/阅读等其他分类不进影视扫描队列
             enqueue(dir: c, depth: job.depth + 1, type: .backgroundDelta)
         }
     }

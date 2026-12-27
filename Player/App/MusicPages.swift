@@ -1635,6 +1635,7 @@ struct MusicArtistSongsView: View {
         }
         .scrollIndicators(.hidden)
         .whitePage758()   // 781 常听歌曲白底+light+isWhitePage标记+字号锁定
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .overlay {
             // 1.23.552 ⋯ 底部弹窗；781 overlay 在 whitePage758 之后挂、吃不到它的标记
             // （且歌手详情已清标记），显式补 true 使菜单白底深字
@@ -1966,7 +1967,9 @@ struct MusicArtistAlbumsView: View {
             .padding(.bottom, 90)
         }
         .whitePage758()   // 781 歌手专辑二级页白底+light+字号锁定（题 primary/次行 secondary 随 light 翻深）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .navigationTitle("\(name) 的专辑")
+        .navigationBarTitleDisplayMode(.inline)   // 922 同歌手 MV 页，标题居中顶栏
     }
 }
 

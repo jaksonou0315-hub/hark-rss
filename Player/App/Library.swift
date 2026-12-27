@@ -211,6 +211,7 @@ final class LibraryStore: ObservableObject {
                     me.previewIds = Set(lite.map(\.id))
                     let have = Set(me.items.map(\.id))
                     me.items = me.items + lite.filter { !have.contains($0.id) }
+                    me.filterNonVideo924()   // 924 首屏预览也不显其他分类条目
                     me.preview = true
                     // 首屏横幅 + 继续观看的图先从磁盘读进内存
                     var urls: [URL] = []
@@ -230,6 +231,7 @@ final class LibraryStore: ObservableObject {
                     let f = me.folders + s.folders.filter { !haveF.contains($0.id) }
                     let i = mine + s.items.filter { !haveI.contains($0.id) }
                     me.folders = f; me.items = i
+                    me.filterNonVideo924()   // 924 已扫进影视库的其他分类条目不显示（源文件不动）
                 }
                 me.previewIds = []
                 me.loaded = true
@@ -416,6 +418,7 @@ final class LibraryStore: ObservableObject {
     var shows: [LibraryItem] { items.filter { $0.isTV }.sorted { $0.added > $1.added } }
 
     func addFolder(source: MediaSource, dir: RemoteFile) {
+        FolderFavorites.setManualVideo926(source.id, dir.id, true)   // 926 显式加媒体库写标记，不被 migrate 迁回
         ReadChannel.leaveReading(source, dir)     // 1.23.190 加进影视媒体库 = 移出阅读库
         guard !folders.contains(where: { f in
             f.sourceId == source.id && (f.dir.id == dir.id || f.dir.meta["root"] == "1"
@@ -777,6 +780,43 @@ final class LibraryStore: ObservableObject {
         precachePosters(items)
     }
 
+    /// 924 已被影视扫进去的其他分类数据不在影视库显示：文件挂在其他分类文件夹名下、
+    /// 或路径里有「漫画/小说/音乐」等其他分类文件夹段的，移出影视库列表与计数。
+    /// 只动影视库条目，源文件和其他分类库的数据不动；改回影视类型后重扫回来。
+    /// 926 确切的其他分类文件夹段：整段等于分类词，或分类词+库/区/文件夹/收藏后缀
+    nonisolated static func isOtherFolderSegment926(_ seg: String) -> Bool {
+        let s = seg.lowercased()
+        if FolderFavorites.filmGuard926(s) { return false }
+        let keys = ["漫画", "小说", "电子书", "图书", "音乐", "有声书", "有声小说", "播客", "环境音", "白噪音", "歌单", "manga", "comic", "ebook", "music", "podcast", "audiobook"]
+        return keys.contains { s == $0 || s == $0 + "库" || s == $0 + "区" || s == $0 + "文件夹" || s == $0 + "收藏" }
+    }
+    func filterNonVideo924() {
+        let badFolders = Set(folders.filter { ScanScope924.isNonVideo($0.sourceId, $0.dir) }.map { $0.id.uuidString })
+        func bad(_ lf: LibraryFile) -> Bool {
+            if let fid = lf.file.meta["folder"], badFolders.contains(fid) { return true }
+            // 926 原连文件名段一起判：「音乐之声.mkv」「小说家.mkv」被误杀，
+            // 删完落盘还被同步当真删除传另一台。只看文件夹段，且只认确切的
+            // 其他分类文件夹名（漫画/小说/音乐等整段或带库/区/文件夹后缀），
+            // 「音乐之声」这类作品名文件夹不杀。手动影视文件夹的条目 badFolders 已排除。
+            // 926 用 dirPath（纯文件夹名路径）判，ID 型网盘整盘扫进的漫画段也认得出；
+            // 无 dirPath 才退文件 path 文件夹段
+            if let dp = lf.file.meta["dirPath"], !dp.isEmpty {
+                return dp.split(separator: "/").contains { Self.isOtherFolderSegment926(String($0)) }
+            }
+            let segs = lf.file.path.split(separator: "/").dropLast()
+            return segs.contains { Self.isOtherFolderSegment926(String($0)) }
+        }
+        let kept = items.compactMap { item -> LibraryItem? in
+            var i = item
+            i.files.removeAll(where: bad)
+            return i.files.isEmpty ? nil : i
+        }
+        if kept.count != items.count || kept.flatMap(\.files).count != items.flatMap(\.files).count {
+            items = kept
+            refreshCounts()
+        }
+    }
+
     /// manual: a 重新扫描 button (not pull-to-refresh / adding a folder) — clears the 刮削失败账本 so everything is tried again.
     /// 1.23.65 只扫新增（增量）：包含 115（单线程、1 秒一次、发热暂停）；文件夹修改时间没变的末级文件夹不重列。
     /// include115 = false：自动扫描用，115 只用上次的列表，不发请求
@@ -867,7 +907,9 @@ final class LibraryStore: ObservableObject {
         let startItems = items   // V7 迁移改了路径的文件用
         let newOnlyRun = newOnly
         // 跳过 115 时不再把 115 的文件夹整个拿掉（那样片会从片库消失），而是只用上次的列表、不发请求
-        let folderSnapshot = folders
+        // 924 影视只扫影视分类文件夹：音乐/阅读等其他分类不进队列，
+        // 它们已扫进影视库的条目本轮不再组装、计数列表自然清掉（源文件不动，改回影视类型重扫回来）
+        let folderSnapshot = folders.filter { !ScanScope924.isNonVideo($0.sourceId, $0.dir) }
         let snapOnly115: Set<UUID> = skip115 ? Set(SourceStore.shared.sources.filter { $0.kind == .pan115 }.map(\.id)) : []
         let scanT0 = Date()
         ScanLog.log(.scan, "开始\(force ? "完整" : "增量")扫描：\(folderSnapshot.count) 个文件夹，现有 \(items.count) 部")
@@ -1384,6 +1426,12 @@ final class LibraryStore: ObservableObject {
         let ms = MusicStore.shared
         if let mf = ms.owner(source, dir, inherited: music) { await ms.scan(mf); return }
         if music { ms.activeKind = nil; ms.lastResult = "没找到「\(dir?.name ?? source.name)」所属的音乐库文件夹，请在音乐页「文件夹」里重扫"; return }
+        // 924 名字判为音乐/阅读、还没登记的文件夹长按重扫：交给各自的库扫，进度只在各自页面显示，影视不读
+        if let dir, ScanScope924.isNonVideo(source.id, dir) {
+            if let mk = FolderFavorites.musicKind(dir.name) { _ = ms.addFolder(source: source, dir: dir, kind: mk) }
+            else if let rk = FolderFavorites.readKind923(dir.name) { _ = ReadingStore.shared.add(source: source, dir: dir, kind: rk) }
+            return
+        }
         guard !source.kind.isMediaServer else { await scan(force: true); return }
         let name = dir?.name ?? source.name
         progress = "正在重新扫描 \(name)…"

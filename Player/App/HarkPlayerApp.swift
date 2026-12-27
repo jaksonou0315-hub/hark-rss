@@ -390,9 +390,16 @@ private struct RootOverlays569: ViewModifier {
     var miniLight785 = false   // 785 迷你条浅底深字信号（RootView 算）
     @ObservedObject private var music = MusicPresence.shared
     @ObservedObject private var swipeStore818 = SwipeBack813Store.shared
+    @Environment(\.horizontalSizeClass) private var hSize929
 
     func body(content: Content) -> some View {
         content
+            // 929 iPad 根底栏回底部（用户：其他频道顶栏也移到底部）：影视/
+            // 直播/来源/设置/搜索及媒体库内音乐/电台/播客/有声书同根
+            // TabView 一并生效；regular 才套 tabBarOnly，手机不变。
+            // 870 下滑收回与迷你条附件位口径不变（附件位随底栏回底部，
+            // 收回时 inline 紧凑版同手机）。
+            .modifier(BottomBarPad928(enabled: hSize929 == .regular))
             .minimizingTabBar870() // 870 恢复底栏下滑收回（684 曾改始终展开）
             // 818 根搜索右滑拖动中藏真实迷你条（底栏在 SwipeBack 内藏），
             // 只留快照里的迷你条/底栏，消双影；滑出切 tab/回弹落定后恢复

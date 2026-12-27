@@ -154,6 +154,7 @@ struct MYZRootView: View {
         // 深底页（我的/作者）选中项白字、纸面页深字（659）。
         HarkRootTabShell846(
             hidden: popup579.bottomBarHidden,
+            bottomBarOnPad928: true,   // 928 iPad 媒体库菜单回底部（同手机）
             tint: popup579.darkBar659 ? .white : Color(red: 0.16, green: 0.13, blue: 0.11),
             onSearch: { showComicSearch790 = true },
             onSelectRoot: { t in HarkRootMenu490.switchTab(t); dismiss490() }
@@ -326,13 +327,25 @@ struct MangaPaperBackground: View {
             ZStack {
                 Color(red: 0.985, green: 0.980, blue: 0.965)
                 if let ui = BgImages467.manga {
+                    // 927 iPad 宽屏不按整宽放大原图（线条粗大错位）：图宽封顶
+                    // 高×0.52（原图比0.461，略宽裁边）居中，两侧纸色兜底+边缘渐隐，
+                    // 图案保持手机同等比例；手机窄屏仍整屏 scaledToFill 不变。
+                    let w927 = min(g.size.width, g.size.height * 0.52)
                     Image(uiImage: ui)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height)
+                        .frame(width: w927, height: g.size.height)
                         .clipped()
+                        .mask {
+                            LinearGradient(stops: [.init(color: .clear, location: 0),
+                                                   .init(color: .black, location: w927 >= g.size.width ? 0 : 0.06),
+                                                   .init(color: .black, location: w927 >= g.size.width ? 1 : 0.94),
+                                                   .init(color: .clear, location: 1)],
+                                           startPoint: .leading, endPoint: .trailing)
+                        }
                 }
             }
+            .frame(width: g.size.width, height: g.size.height)
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
@@ -346,8 +359,10 @@ struct MangaDetailBackground533: View {
             ZStack {
                 Color(red: 0.985, green: 0.980, blue: 0.965)
                 if let ui = BgImages467.manga {
+                    // 927 同 MangaPaperBackground：iPad 图宽封顶高×0.52居中不放大
                     Image(uiImage: ui).resizable().scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.18)
+                        .frame(width: min(g.size.width, g.size.height * 0.52), height: g.size.height)
+                        .clipped().opacity(0.18)
                 }
                 // 中部文字区浅遮罩，右上/左下角氛围透出
                 RadialGradient(colors: [Color(red:0.985,green:0.98,blue:0.965).opacity(0.88),
@@ -572,7 +587,7 @@ struct ShelfView: View {
     var items: [Book] {
         let base = hideDone576([library.books, library.reading, library.favorited][tab])
         let q = query.trimmingCharacters(in: .whitespaces)
-        return library.sorted(q.isEmpty ? base : base.filter { $0.title.localizedCaseInsensitiveContains(q) }, by: sort)
+        return library.sorted(q.isEmpty ? base : base.filter { YUEZhFold.contains([$0.title, $0.author ?? ""], query: q) }, by: sort)   // 926 与真入口同口径书名+作者+简繁折叠
     }
 
     // 1.23.426 漫画主页照定版图：分镜网点速度线白纸底，漫格大标题中间偏下，
@@ -594,6 +609,9 @@ struct ShelfView: View {
                     if !library.jobs.isEmpty { ImportJobsCard() }
                     if library.books.isEmpty && library.jobs.isEmpty {
                         emptyState
+                    } else if showSearch, !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        // 926 主页搜索原输入零反应（三区不读 query）；有词整页切结果网格，同更多页口径
+                        myMangaSection(full470: true)
                     } else {
                         if let f = featured { heroCard(f) }
                         if !readingItems.isEmpty { continueSection }
@@ -815,6 +833,12 @@ struct ShelfView: View {
                 }
                 VStack(spacing: 0) {
                     // 1.23.589 「我的」从底栏收进三点弹窗，点按关弹窗切我的页
+                    // 926 主页三点原无搜索行，searchBar 永远打不开是死代码；补入口真开搜索框
+                    sheetRow576("magnifyingglass", showSearch ? "收起搜索" : "搜索漫画", value: nil) {
+                        showTopMenu576 = false
+                        withAnimation(.snappy) { showSearch.toggle(); if !showSearch { query = "" } }
+                    }
+                    sheetSep576
                     sheetRow576("person", "我的", value: "") {
                         showTopMenu576 = false; onOpenMe589?()
                     }
@@ -1543,10 +1567,10 @@ struct ShelfView: View {
                 .buttonStyle(.plain)
             }
             .padding(.top, 6)
-            Text("也可以在其他 App 里分享到本 App，或把文件放进「文件 › 我的 iPhone › 漫画」，打开时自动导入。")
+            Text("也可以在其他 App 里分享到本 App，或把文件放进「文件 › 我的 \(Device.isPad ? "iPad" : "iPhone") › 漫画」，打开时自动导入。")   // 927 iPad 文案不写 iPhone
                 .font(Ink.caption).foregroundStyle(Ink.muted).multilineTextAlignment(.center).padding(.top, 4)
         }
-        .frame(maxWidth: .infinity).padding(.top, 38).padding(.horizontal, 12)
+        .frame(maxWidth: Device.isPad ? 460 : .infinity).frame(maxWidth: .infinity).padding(.top, 38).padding(.horizontal, 12)   // 927 iPad 空状态内容封顶460居中，导入钮不拉宽
     }
 
     private func importButton(_ t: String, _ icon: String, filled: Bool = false, action: @escaping () -> Void) -> some View {

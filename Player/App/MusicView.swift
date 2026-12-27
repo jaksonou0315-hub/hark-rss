@@ -2563,6 +2563,7 @@ struct MusicListView: View {
         }.glassRows() }
         }
         }.musicWhite781()   // 781 收藏/最近/缓存/歌单详情白底深字（原 glassPage 统一封面底退役）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动行不压标题/状态栏
         .toolbarColorScheme(.light, for: .navigationBar)
         .overlay {
             // 781 overlay 在 musicWhite781 之后挂、吃不到它的标记（从搜索/前往页推入时祖先亦无标记），

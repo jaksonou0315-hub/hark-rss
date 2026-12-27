@@ -69,6 +69,7 @@ struct YUELibraryView: View {
                     }
                     .environment(\.detailZoomNS, zoomNS)
                 }
+                .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 300)   // 927 iPad 侧栏定宽260（原默认占近四成、标题被挤）
                 .environment(\.colorScheme, .light)   // 1.23.444 奶油底配浅色（详情页自带深色覆盖）
             } else {
                 // 1.23.274 iPhone：去掉底部「主页 / 书库」标签，只有主页；主页「书库」排的「显示更多 ›」推入书架页（可返回 / 侧滑返回）
@@ -96,7 +97,7 @@ struct YUELibraryView: View {
                 Label("今年读完 \(stats.finishedThisYear) / \(stats.yearlyGoal) 本", systemImage: "books.vertical.fill")
             }
         }
-        .navigationTitle("阅")
+        .navigationTitle("阅读")   // 927 标题写全（原单字「阅」在 iPad 侧栏显截断感）
         .scrollContentBackground(.hidden)
         .background { EbookCreamBackground() }   // 1.23.444 iPad 侧边栏同主页奶油暖底
     }
@@ -111,7 +112,8 @@ struct YUELibraryView: View {
                             // iPad：继续阅读与阅读目标并排
                             HStack(alignment: .top, spacing: 16) {
                                 if let b = library.currentlyReading { continueCard(b).frame(maxWidth: .infinity) }
-                                YUEReadingGoalsCard().frame(maxWidth: .infinity)
+                                // 927 无继续阅读时目标卡不拉满详情栏，封顶560靠左
+                                YUEReadingGoalsCard().frame(maxWidth: library.currentlyReading == nil ? 560 : .infinity, alignment: .leading)
                             }
                         }
                     }
@@ -191,7 +193,7 @@ struct YUELibraryView: View {
     @ViewBuilder private func libraryChrome<V: View>(_ v: V) -> some View {
         if isPad {
             v.navigationTitle((shelf ?? .all).rawValue)
-                .searchable(text: $query, prompt: "书名或作者")
+                .searchable(text: $query, placement: Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "书名或作者")
                 .tint(.textSelection833)   // 833 搜索框选区深蓝可见
                 .tapBlankDismissKeyboard801()   // 801 点空白收键盘
                 .toolbar {
@@ -288,11 +290,37 @@ struct YUELibraryView: View {
     }
 
     private var gridView: some View {
-        // 1.23.258：iPhone 固定一行 3 本（三等分），iPad 仍为自适应列
-        let columns = isPad
-            ? [GridItem(.adaptive(minimum: 124, maximum: 150), spacing: 24)]   // 791 iPad 封面封顶150，不随容器撑大
-            : Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3)
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 25 : 16) {
+        // 927 iPad 按详情栏实宽算列数（封面目标140、封顶150、间距24）：
+        // 原 adaptive 在书少时把列撑宽，2 本书封面巨大只剩2列；改定列数 flexible，
+        // 列宽=(宽-间距)/列数 落在124…150，书多书少封面同尺寸。
+        // iPhone 固定一行 3 本不变。
+        if isPad {
+            return AnyView(GeometryReader { geo927 in
+                let cols927 = max(3, Int((geo927.size.width + 24) / 164))
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 24, alignment: .top), count: cols927),
+                          alignment: .leading, spacing: 25) {
+                    gridCells927
+                }
+            }
+            .frame(height: gridHeight927))
+        }
+        return AnyView(LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3),
+                                 alignment: .leading, spacing: 16) {
+            gridCells927
+        })
+    }
+
+    /// 927 iPad 网格行高估算给 GeometryReader 定高（封面宽≤150高≤218+标题两行约44+行距25）
+    private var gridHeight927: CGFloat {
+        // 详情栏宽≈窗宽-侧栏260-横边距56，与 gridView 同公式算列数/列宽
+        let w = max(320, Device.windowSize.width - 316)
+        let cols = max(3, Int((w + 24) / 164))
+        let colW = (w - CGFloat(cols - 1) * 24) / CGFloat(cols)
+        let rows = max(1, (shown.count + cols - 1) / cols)
+        return CGFloat(rows) * (colW / 0.69 + 52) + CGFloat(rows - 1) * 25
+    }
+
+    @ViewBuilder private var gridCells927: some View {
             ForEach(shown) { b in
                 NavigationLink(value: YUEZoom.route(b, "ygrid")) {
                     VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
@@ -311,7 +339,6 @@ struct YUELibraryView: View {
                 .hoverEffect(.lift)                       // iPad 触控板/鼠标悬停浮起
                 .contextMenu { Button("删除", role: .destructive) { pendingRemove = b } }
             }
-        }
     }
 
     private var listView: some View {

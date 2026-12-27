@@ -396,6 +396,7 @@ struct YUEEbookChannel: View {
         // （752），详情/选择模式藏栏（734 计数器+页内 toolbar 双保险不变）。
         HarkRootTabShell846(
             hidden: bottomHide734.hidden,
+            bottomBarOnPad928: true,   // 928 iPad 媒体库菜单回底部（同手机）
             tint: Color(red: 0.165, green: 0.122, blue: 0.09),   // StudyChrome ink #2A1F17，选中项深字
             onSearch: { showSearch752 = true },
             onSelectRoot: { t in HarkRootMenu490.switchTab(t); dismiss() }

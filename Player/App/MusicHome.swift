@@ -583,6 +583,7 @@ struct MusicChartView: View {
         }
         .scrollIndicators(.hidden)
         .whitePage758()   // 781 听歌排行白底+light+字号锁定（原统一深底）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { MusicWhiteNavTitle781(title: "听歌排行 👑", sub: "根据本机播放记录") } } // 648 标题居中；781 深字版
@@ -648,6 +649,7 @@ struct MusicRecentAlbumsView: View {
             .padding(.bottom, 140)
         }
         .whitePage758()   // 781 最近专辑白底+light+字号锁定（原封面深底撤）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .navigationTitle("")  // 603 页内大标题，导航栏不重复
         .overlay {
             // 781 overlay 在 whitePage758 之后挂、吃不到它的标记，菜单显式补 true 白底深字（见下 environment）

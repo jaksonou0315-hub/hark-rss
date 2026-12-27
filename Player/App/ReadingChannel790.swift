@@ -28,6 +28,7 @@ struct ReadingChannel790: View {
     @State private var visitedEbook: Bool
     @State private var visitedComic: Bool
     @ObservedObject private var root790 = ReadingRoot790.shared
+    @ObservedObject private var reading924 = ReadingStore.shared   // 924 阅读扫描进度只在阅读页显示
     @Environment(\.dismiss) private var dismiss846   // 846 底栏点根项由频道层亲自关全屏，不靠保活子频道 dismiss
     @Environment(\.horizontalSizeClass) private var hSize791
     @State private var firstFrame791 = true   // 791 首次胶囊不闪：根页 onAppear 前先显，落定后按真实根状态
@@ -70,7 +71,7 @@ struct ReadingChannel790: View {
             // 795 iPad 胶囊不遮内容：regular 宽时主页顶部预留 56 条给胶囊，
             // 内容整体下移（原顶54悬浮压详情栏一条）；推子页胶囊藏、预留同步收回。
             // 手机胶囊照旧顶8悬浮在主页顶部，不预留、不改设计。
-            .padding(.top, hSize791 == .regular && capsuleVisible ? 112 : 0)   // 846 iPad 系统底栏浮顶部+胶囊下移，预留两条
+            .padding(.top, hSize791 == .regular && capsuleVisible ? 56 : 0)   // 928 iPad 媒体库菜单已回底部，顶部只预留切换胶囊一条（44+12）
         }
         .overlay(alignment: .top) {
             if capsuleVisible {
@@ -81,14 +82,27 @@ struct ReadingChannel790: View {
                                selection: $mode,
                                onSelect: { m in select798(m) })
                     // 电子书态 iPad 右移半个侧栏宽（约160）居中于详情栏，不压侧栏分界
-                    .padding(.top, hSize791 == .regular ? 64 : StudyMetrics.topBarTop)   // 846 iPad 胶囊避开顶部系统底栏
-                    .offset(x: hSize791 == .regular && mode == .ebook ? 160 : 0,
+                    .padding(.top, StudyMetrics.topBarTop)   // 928 iPad 顶部无媒体库菜单，切换胶囊回顶8同手机
+                    .offset(x: hSize791 == .regular && mode == .ebook ? 130 : 0,   // 927 侧栏定宽260，右移半栏130居中详情栏
                             y: -min(scrollY797, 60))   // 797 随滚动同速上移出屏（798 高44+顶8=52 出屏，cap 56→60）
                     .allowsHitTesting(scrollY797 < 26)   // 798 停触摸阈值随出屏距 48→52 同比 24→26
                     // 797 只动画胶囊子树（选中底滑移/字色/iPad 横移），页面树同帧互换不动画；
                     // 时长与 GlassSegmented 内 snappy 0.28 对齐
                     .animation(.snappy(duration: 0.28), value: mode)
                     .transition(.opacity)
+            }
+        }
+        // 924 阅读自己的扫描进度显示在阅读页（电子书态只显电子书、漫画态只显漫画），不串到影视等其他页面
+        .overlay(alignment: .bottom) {
+            if let st = reading924.status, reading924.statusKind?.rawValue == mode.rawValue {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(st).font(.system(size: 13)).lineLimit(1)
+                }
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.bottom, 96)
+                .transition(.opacity)
             }
         }
         // 846 底栏四项点按：根层切 tab 的同时频道层亲自 dismiss 关全屏，
@@ -107,6 +121,11 @@ struct ReadingChannel790: View {
             root790.ebookScroll797 = 0
             root790.comicScroll797 = 0
         }
+        // 927 iPad 双胶囊根因：阅读页推在根 TabView 媒体库栈内、频道内又套
+        // 846 系统 TabView 壳，iPad 两条 tab 胶囊叠两层。929 根层与频道层
+        // 都回底部，仍只留频道自己一套（搜索按电子书/漫画分开），根层藏掉
+        // 防底部双栏；手机口径不动（compact 不藏）。
+        .toolbar(hSize791 == .regular ? .hidden : .automatic, for: .tabBar)
         .animation(.easeInOut(duration: 0.2), value: capsuleVisible)
         // 797 切换重影根因：原 .animation(value: mode) 把两棵保活树的 opacity 1↔0
         // 做 0.2s 交叉淡化，真机上整页半透明叠影约 1 秒（胶囊/标题/卡片/底栏全双层）。
@@ -210,6 +229,8 @@ struct ComicSearch790: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 64)
                 .padding(.bottom, 40)
+                .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 921 iPad 漫画搜索内容封顶居中，搜索框不再拉满整屏（网格已 adaptive 多列）
+                .frame(maxWidth: .infinity)
             }
             .background(MangaPaperBackground())
             .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘

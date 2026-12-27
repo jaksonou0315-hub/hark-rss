@@ -817,6 +817,7 @@ struct MusicRegionView: View {
             .padding(.bottom, 140)   // .main 下距 140
         }
         .whitePage758()   // 781 地区页白底+light+字号锁定（原封面引擎深底撤）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
     }

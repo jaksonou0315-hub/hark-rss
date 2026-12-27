@@ -11,11 +11,13 @@ final class MVThumbs {
     private let mem = NSCache<NSString, UIImage>()
     private var running: [String: Task<UIImage?, Never>] = [:]
     private var slots = 0
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [(id: UUID, cont: CheckedContinuation<Bool, Never>)] = []   // 926 等待者带 id 可超时摘除
     private static let avExts: Set<String> = ["mp4", "m4v", "mov", "3gp"]
 
     static var dir: URL {
-        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mvthumbs", isDirectory: true)
+        // 922 换目录失效旧缓存：旧版兜底封面铺满整页（同歌手第一张专辑），
+        // 旧抽帧/负缓存一并作废，每个 MV 按自己文件重抽；键仍是文件 id（源+文件）不撞
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mvthumbs922", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
@@ -31,6 +33,9 @@ final class MVThumbs {
     }
     static func clear() {
         try? FileManager.default.removeItem(at: dir)
+        // 922 旧目录一并清，存储页清缓存不留旧图占地
+        let old922 = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mvthumbs", isDirectory: true)
+        try? FileManager.default.removeItem(at: old922)
         shared.mem.removeAllObjects()
     }
 
@@ -51,7 +56,7 @@ final class MVThumbs {
     private static func recentlyFailed904(_ id: String) -> Bool {
         guard let d = try? failFile904(id).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         else { return false }
-        return Date().timeIntervalSince(d) < 24 * 3600
+        return Date().timeIntervalSince(d) < 6 * 3600   // 922 负缓存24h→6h，临时网络失败不整天占位
     }
 
     func thumb(_ t: MusicTrack) async -> UIImage? {
@@ -59,7 +64,7 @@ final class MVThumbs {
         if Self.recentlyFailed904(t.id) { return nil }
         if let r = running[t.id] { return await r.value }
         let task = Task<UIImage?, Never> { @MainActor [self] in
-            await acquire()
+            guard await acquire() else { return nil }   // 926 排队超时不占槽、不堵后面整页
             defer { release() }
             guard let src = SourceStore.shared.source(t.sourceId) else { return nil }
             let p = SourceStore.shared.provider(for: src)
@@ -68,9 +73,10 @@ final class MVThumbs {
             var img: UIImage?
             for attempt898 in 0..<2 {
                 if attempt898 > 0 { try? await Task.sleep(nanoseconds: 800_000_000) }
-                guard let m = try? await p.playable(t.file) else { continue }
+                // 926 playable/avFrame 原无超时，网盘直链挂起占槽永久、两个堵死整页；各加竞速超时
+                guard let m = await Self.withTimeout926(15, { try? await p.playable(t.file) }) ?? nil else { continue }
                 if Self.avExts.contains(t.file.ext.lowercased()) {
-                    if let a = await Self.avFrame(m) { img = a } else { img = await VLCSnap.grab(m) }
+                    if let a = await Self.withTimeout926(15, { await Self.avFrame(m) }) ?? nil { img = a } else { img = await VLCSnap.grab(m) }
                 } else {
                     img = await VLCSnap.grab(m)
                 }
@@ -92,12 +98,31 @@ final class MVThumbs {
         return r
     }
 
-    private func acquire() async {
-        if slots < 2 { slots += 1; return }
-        await withCheckedContinuation { waiters.append($0) }
+    private func acquire() async -> Bool {
+        if slots < 2 { slots += 1; return true }
+        let id = UUID()
+        // 926 排队 90 秒超时摘除等待者返回 false，不无限排队逐个抽滑走的格子
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
+            guard let self, let i = self.waiters.firstIndex(where: { $0.id == id }) else { return }
+            self.waiters.remove(at: i).cont.resume(returning: false)
+        }
+        return await withCheckedContinuation { waiters.append((id, $0)) }
     }
     private func release() {
-        if !waiters.isEmpty { waiters.removeFirst().resume() } else { slots -= 1 }
+        if !waiters.isEmpty { waiters.removeFirst().cont.resume(returning: true) } else { slots -= 1 }
+    }
+    /// 926 超时竞速：先完成者胜，超时返回 nil（底层任务不强制取消，但不再占抽帧槽）
+    private static func withTimeout926<T>(_ seconds: Double, _ work: @escaping @MainActor () async -> T?) async -> T? {
+        await withCheckedContinuation { (c: CheckedContinuation<T?, Never>) in
+            var done = false
+            Task { @MainActor in
+                let r = await work()
+                if !done { done = true; c.resume(returning: r) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                if !done { done = true; c.resume(returning: nil) }
+            }
+        }
     }
 
     private static func avFrame(_ m: PlayableMedia) async -> UIImage? {
@@ -151,7 +176,7 @@ final class VLCSnap: NSObject, VLCMediaThumbnailerDelegate {
             for o in m.vlcOptions { md.addOption(o) }
             media = md
             fetch(0.5)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.finish(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.finish(nil) }   // 922 60→30s，抽不到别占槽位堵后面整页；926 闭包原被注释吞掉编译必挂
         }
     }
 
@@ -205,16 +230,16 @@ struct MVThumbView: View {
     var flat640 = false
     @State private var img: UIImage?
     @State private var fallbackCover898: String?
+    @State private var extractFailed922 = false   // 922 抽帧真失败后才许兜底封面
 
     var body: some View {
         ZStack {
-            if mv.cover != nil {
-                MusicCoverFill(cover: mv.cover)
-            } else if let img {
+            // 922 每个 MV 先用自己文件抽的帧；同名图/同歌封面只作抽不到时兜底。
+            // 旧版 cover 优先+进页即铺同歌手第一张专辑封面，整页 MV 全是同一张图
+            if let img {
                 Image(uiImage: img).resizable().scaledToFill()
-            } else if let fallbackCover898 {
-                // 898 抽不到帧用同歌/同歌手专辑封面兜底，不纯黑/灰占位
-                MusicCoverFill(cover: fallbackCover898)
+            } else if extractFailed922, let cover922 = mv.cover ?? fallbackCover898 {
+                MusicCoverFill(cover: cover922)
             } else if flat640 {
                 Color.white.opacity(0.08)
                 Image(systemName: "play.fill").font(.system(size: 22)).foregroundStyle(.white.opacity(0.35))
@@ -224,12 +249,15 @@ struct MVThumbView: View {
             }
         }
         .task(id: mv.id) {
-            guard mv.cover == nil else { return }
-            if fallbackCover898 == nil { fallbackCover898 = Self.albumCover898(mv) }
             if let c = MVThumbs.shared.cached(mv.id) { img = c; return }
             try? await Task.sleep(nanoseconds: 250_000_000)   // 快速滑过的格子不截
             if Task.isCancelled { return }
             img = await MVThumbs.shared.thumb(mv)
+            if img == nil, !Task.isCancelled {
+                // 922 真抽不到才兜底：同名图优先，其次同歌手同歌名歌曲封面（每首不同）
+                if fallbackCover898 == nil, mv.cover == nil { fallbackCover898 = Self.albumCover898(mv) }   // 926 已有同名图不全库扫描兜底堵主线程
+                extractFailed922 = true
+            }
         }
     }
 
@@ -242,9 +270,9 @@ struct MVThumbView: View {
         let withCover = store.musicTracks.filter { $0.cover != nil && norm904($0.title) == title }
         if let t = withCover.first(where: { artistMatch904(norm904($0.artist), artist) }) { return t.cover }
         if withCover.count == 1 { return withCover[0].cover }   // 歌名唯一不怕错歌手
-        return store.albums.first {
-            $0.cover != nil && artistMatch904(norm904($0.artist), artist)
-        }?.cover
+        // 922 删「同歌手第一张专辑」兜底：整页 MV 全铺同一张图就是它；
+        // 抽不到又无同歌封面就留占位，不拿别人的图冒充画面
+        return nil
     }
 
     private static func norm904(_ s: String) -> String {

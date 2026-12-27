@@ -342,6 +342,7 @@ struct MusicSeriesView: View {
             }
         }
         .whitePage758()   // 781 系列页白底+light+字号锁定（原统一深底）
+        .whiteTopBar922()   // 922 顶部白衬底，滚动内容不压标题/状态栏
         .overlay {
             // 781 overlay 在 whitePage758 之后挂、吃不到它的标记，菜单显式补 true 白底深字（见下 environment）
             if showMenu554, let s = MusicSeriesIndex.find(seriesId, in: store.albums) {
