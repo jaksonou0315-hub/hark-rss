@@ -1536,7 +1536,7 @@ struct MusicArtistView: View {
                 header("MV", .artistMVs(MusicEntity.artistID(name)))
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(videos) { MusicMVTile(mv: $0, showArtist: true, sub597: true).frame(width: 250) }
+                        ForEach(videos) { MusicMVTile(mv: $0, showArtist: true, sub597: true, queue914: videos).frame(width: 250) }
                     }
                     .padding(.horizontal, 16)
                 }
@@ -2124,6 +2124,9 @@ struct NowPlayingView: View {
     @State private var box: CGSize = .zero
     /// 890 iPad 横屏歌词栏用户开关（默认开）：有歌词自动左播放右歌词，用户点歌词键/封面可收起居中
     @State private var wideLyrics890 = true
+    @State private var mvFull914 = false      // 914 点 MV 画面全屏
+    @State private var mvToken914 = 0         // 914 全屏退出后把画面容器搬回海报位
+    private var isMV914: Bool { player.current?.isMV914 == true }
     @State private var currentCover740: UIImage?   // 740 播放页背景喂当前封面 UIImage
     @State private var coverSource741: String = ""   // 741 图与其来源成对，换歌瞬间旧图不配新 key 写缓存
     @State private var bgCover795: UIImage?   // 795 切歌背景保留上一套图，新图就绪才换（Seamless 内 0.4s 交叉淡化）
@@ -2209,7 +2212,8 @@ struct NowPlayingView: View {
                     // 右侧心号收藏 + 三点菜单与歌名/歌手平行居中；点小封面/歌名回大海报，按钮不触发回退
                     HStack(alignment: .center, spacing: 12) {
                         HStack(spacing: 12) {
-                            Color.clear.frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size)
+                            if isMV914 { mvSlot914(width: 160, corner: 10) }   // 914 歌词态 MV 缩小窗继续播，点按全屏
+                            else { Color.clear.frame(width: LyricsMiniArt.size, height: LyricsMiniArt.size) }
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(t.title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
                                 if !t.artist.isEmpty {
@@ -2245,13 +2249,23 @@ struct NowPlayingView: View {
                         .frame(maxHeight: .infinity).clipped()
                         .transition(.opacity)
                 } else if big653 {
-                    // 732 按用户 PlayerCover：布局占正方形（边长=宽），封面高=边长+状态栏高并上推进状态栏，
-                    // 歌名紧跟正方形下沿位置不变；整个 VStack 不 ignoresSafeArea，底部不压 Home 条
-                    coverSlot(box.width > 0 ? box.width : Device.windowSize.width,
-                              height654: box.width > 0 ? box.width : Device.windowSize.width)
+                    if isMV914 {
+                        // 914 MV：海报位换 16:9 画面（无放大钮，点画面全屏），下方控件不变
+                        Spacer(minLength: 28)
+                        mvSlot914(width: box.width > 0 ? box.width : Device.windowSize.width, corner: 0)
+                    } else {
+                        // 732 按用户 PlayerCover：布局占正方形（边长=宽），封面高=边长+状态栏高并上推进状态栏，
+                        // 歌名紧跟正方形下沿位置不变；整个 VStack 不 ignoresSafeArea，底部不压 Home 条
+                        coverSlot(box.width > 0 ? box.width : Device.windowSize.width,
+                                  height654: box.width > 0 ? box.width : Device.windowSize.width)
+                    }
                 } else {
                     Spacer(minLength: 12)
-                    coverSlot(singleCover889())   // 889 按可用高分配封面，横屏不再超支裁底部四键
+                    if isMV914 {
+                        mvSlot914(width: min(Device.windowSize.width - 48, singleCover889() * 16 / 9), corner: 14)
+                    } else {
+                        coverSlot(singleCover889())   // 889 按可用高分配封面，横屏不再超支裁底部四键
+                    }
                     Spacer(minLength: 12)
                 }
                 if big653 {
@@ -2297,14 +2311,14 @@ struct NowPlayingView: View {
         // 730 海报改背景层（原 overlay 盖在 VStack 上，渐隐下沿压住歌名歌手）：海报顶状态栏不留空/色块，
         // 文字控件在 VStack 里恒为最上层；把手仍 overlay 在最上面
         .clipped()   // 749 先裁内容再挂背景封面，封面伸到屏顶不被裁掉
-        .background(alignment: .topLeading) { morphCover.opacity(coverHidden ? 0 : 1).zIndex(0) }
+        .background(alignment: .topLeading) { morphCover.opacity(coverHidden || isMV914 ? 0 : 1).zIndex(0) }   // 914 MV 海报位是画面，不叠封面
         // 封面点按/拖动区与视觉对齐：749 视觉封面在全局 (0,0,W,W)（顶到屏顶），
         // 但布局 slot 在安全区下方（y=safeTop 起高 W），原手势挂 slot 时顶部
         // safeTop 一条点不到、底部多出 safeTop 压到歌名区。手势改挂与视觉
         // 同矩形的透明 overlay（ignoresSafeArea 顶到屏顶），slot 只占布局不再接手势；
         // 749 规格不动（清晰方形顶屏顶、顶部无模糊、中间 0.72 渐隐），把手 overlay 在其后仍最上。
         .overlay(alignment: .topLeading) {
-            if big653 {
+            if big653 && !isMV914 {   // 914 MV 点画面全屏，不走点海报切歌词的透明层
                 Color.clear.frame(width: box.width > 0 ? box.width : Device.windowSize.width,
                                   height: box.width > 0 ? box.width : Device.windowSize.width)
                     .contentShape(Rectangle())
@@ -2344,7 +2358,7 @@ struct NowPlayingView: View {
             // 794 手机大海报态五层无缝背景：①重模糊60 ②793流动律动（mask 下半）
             // ③过渡模糊22，④清晰封面 morphCover 在上层 background，⑤压暗在其上。
             // 无封面图退回原流动背景/palette 兜底；iPad/横屏/卡片态原全屏流动不变。
-            if big653, let cover794 = bgCoverShown795 {
+            if big653, !isMV914, let cover794 = bgCoverShown795 {
                 SeamlessCoverBackground(image: cover794, imageKey: bgKeyShown795) {
                     fluidBackground794(artwork: bgCoverShown795, key: bgKeyShown795, palette: palette746)
                 }
@@ -2385,6 +2399,9 @@ struct NowPlayingView: View {
         }
         .onDisappear { player.setFluidPageVisible748(false) }
         .onChange(of: player.current?.id) { _, _ in trackChanged() }
+        .fullScreenCover(isPresented: $mvFull914, onDismiss: { mvToken914 += 1 }) {
+            MVFullscreen914 { mvFull914 = false }   // 914 退出回音乐页，进度不断
+        }
         .sheet(item: $goto) { g in
             NavigationStack {
                 MusicRouteView(route: g.route)
@@ -2412,6 +2429,26 @@ struct NowPlayingView: View {
         // ⋯菜单/队列/行菜单不随打开前的白页翻白（前往页里白二级页自挂标记）
         .environment(\.isWhitePage758, false)
         .dynamicTypeSize(.large)   // 889 字号锁定补播放页根部：歌词态标题/时间/直播/错误行/歌词页/音质胶囊等语义字号恒定，不跟系统文字大小变（固定 .system(size:) 本就锁定）；.large 为默认档，默认设置下样子不变
+    }
+
+    /// 914 MV 画面槽：16:9，点按自动全屏（无放大钮，用户定版）
+    /// 915 暂停时画面框平滑缩小居中带圆角，播放恢复原大（spring）；
+    /// 916 用户：还要再小一点，92% 改 84%，暂停圆角相应加大到至少 20（缩放后视觉约 17）。
+    /// 全屏态不走此槽、不缩。布局框不变只缩放视觉，下方控件不跳动。
+    private func mvSlot914(width w: CGFloat, corner: CGFloat) -> some View {
+        MVSurface914(token: mvToken914)
+            .frame(width: w, height: w * 9 / 16)
+            .clipShape(RoundedRectangle(cornerRadius: player.playing ? corner : max(corner, 20),
+                                        style: .continuous))
+            .scaleEffect(player.playing ? 1 : 0.84)
+            .animation(.spring(response: 0.42, dampingFraction: 0.82), value: player.playing)
+            .contentShape(Rectangle())
+            .onTapGesture { mvFull914 = true }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("MV 画面")
+            .accessibilityHint("点按全屏播放")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { mvFull914 = true }
     }
 
     /// 播放队列行：稳定 id（歌曲 id + 同 id 出现序）+ 当前下标（点按跳转用）
@@ -2586,7 +2623,8 @@ struct NowPlayingView: View {
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
                 Spacer(minLength: 12)
-                coverSlot(m.cover)
+                if isMV914 { mvSlot914(width: m.half - 56, corner: 14) }   // 914 iPad 横屏左栏 16:9 画面，右歌词不变
+                else { coverSlot(m.cover) }
                 Spacer(minLength: 12)
                 controlsBlock(t, width: m.half, fg: fg)
             }

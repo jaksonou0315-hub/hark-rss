@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 1.23.255 影视全屏播放页：CinematicPlayer Phase3 界面（PlayerScreen.swift 照搬，类型加 CP 前缀）
-// 画面层仍是 Hark 内核自己的视图（VideoSurface：VLC / MPV / AVPlayerLayer），控制层、面板、动画、自动隐藏照 Phase3。
+// MARK: - 影视全屏播放页（917 起 ATV 风格控制层/玻璃菜单/选集标签/下一集卡，ATVPlayer917.swift）
+// 画面层仍是 Hark 内核自己的视图（VideoSurface：VLC / MPV / AVPlayerLayer）。
 // Hark 原有的手势（双击快进退 / 长按倍速 / 左右滑亮度音量 / 上滑下一集 / 双指字幕位置 / 捏合填充）、
 // 进度记忆、锁屏遥控（PlaybackFocus）、画中画、自动下一集、片头片尾跳过、AI 实时字幕、系统翻译、弹幕都接在这里。
 
@@ -23,8 +23,6 @@ struct CPPlayerScreen: View {
     @State private var rateBeforeLong: Float = 1
     @State private var longSpeed: Double = 2
     @State private var subPosStart: Double = 100
-    /// 1.23.261 菜单触发按钮的位置（控制层隐藏时保留上一次的值）
-    @State private var anchors: [CPPlayerPanel: CGRect] = [:]
 
     // 818 面板内状态上提：横竖旋转容器重建（竖屏 sheet ↔ 横屏浮动）不重置
     // 820 H14 单一呈现枚举编排：二级 sheet / 竖屏侧面板 sheet / 弹幕 cover 共用
@@ -33,30 +31,23 @@ struct CPPlayerScreen: View {
     // 不变），只与 sheet 共用同一枚举状态；sheet 走单一 sheet(item:)。
     @State private var presented820: Presented820?
     @State private var lastDismissed820: Presented820?   // onDismiss 无 item 参数，靠它认领
-    @State private var returnPanel818: CPPlayerPanel?
+    @State private var returnMenu917: ATVMenu917?         // 917 二级 sheet 关后恢复 ATV 菜单
     @State private var queue820: [PendingSecondary818] = []   // 820 排队 FIFO，原单 pending 会被后来的覆盖丢失
-    @State private var expectedRestore820: CPPlayerPanel?     // 820 恢复面板认领标记，替 restoringPanel 布尔+延时清（竞态）
     @State private var fallbackTask820: Task<Void, Never>?    // 820 兜底延时任务，可取消（原延时无取消）
-    // 818 旋转互斥：竖→横时 sheet 收起动画期间先藏横屏浮动，sheet onDismiss 后再显，不双显
-    @State private var wasPortrait818: Bool?
-    @State private var floatingSuppressed818 = false
-    // 820 CPWorkspaces 内部状态上提：旋转容器重建（竖 sheet ↔ 横浮动）不丢
+    // 820 CPWorkspaces 内部状态上提：旋转容器重建不丢
     @State private var subtitleCenterQuery820 = ""
+    @State private var nextCardDismissed917: String?      // 917 看完片尾后本集不再弹下一集卡
 
     private enum Presented820: Identifiable, Equatable {
         case secondary(CPSheet)
-        case sidePanel(CPPlayerPanel)
         case danmakuCover
         var id: String {
             switch self {
             case .secondary(let s): return "secondary-" + s.id
-            case .sidePanel(let p): return "side-" + p.id
             case .danmakuCover: return "danmakuCover"
             }
         }
     }
-    @AppStorage("ctl.btnSub") private var btnSub818 = true
-    @AppStorage("ctl.btnAudio") private var btnAudio818 = true
     @AppStorage("ctl.shotButton") private var shotButton840 = true   // 840 更多面板截图格跟随操控设置
     @AppStorage("ctl.btnSkipMarks") private var btnSkipMarks851 = true   // 851 片头片尾按钮开关
     @AppStorage("ctl.nextButton") private var nextButton851 = true       // 851 更多面板上下集格跟随
@@ -174,11 +165,27 @@ struct CPPlayerScreen: View {
                     .allowsHitTesting(false)
                 }
 
-                // 1.23.261 打开抽屉时控制层整体隐藏（选集抽屉上方单独留一条进度条）；
-                // 打开菜单时只留顶栏 / 底栏做锚点，中间三键和进度条隐藏，不出现两层叠加
-                if vm.controlsVisible && !vm.locked && vm.activePanel?.style != .drawer && !isSidePanel815(vm.activePanel) && vm.activePanel != .more {
-                    CPControlLayer(vm: vm, backStep: backStep, fwdStep: fwdStep, menuOpen: vm.activePanel != nil, onClose: { close() })
+                // 917 ATV 控制层：抽屉/更多面板打开时整体隐藏，玻璃菜单/选集标签在控制层内
+                if vm.controlsVisible && !vm.locked && vm.activePanel == nil {
+                    ATVControls917(vm: vm, backStep: backStep, fwdStep: fwdStep,
+                                   onClose: { close() },
+                                   onMore: { vm.togglePanel(.more) })
                         .transition(.opacity)
+                }
+
+                // 917 片尾下一集倒计时卡（右下，包数值；看完片尾本集不再弹）
+                if vm.showNextCard917, let next = vm.nextEpisode917,
+                   nextCardDismissed917 != vm.currentEpisode?.id {
+                    ATVNextEpisodeCard917(
+                        episode: next,
+                        onPlay: { vm.backend.playNext() },
+                        onWatchCredits: {
+                            withAnimation { nextCardDismissed917 = vm.currentEpisode?.id }
+                        })
+                        .environment(\.pm917, PM917(pad: Device.isPad))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(Device.isPad ? 40 : 28)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
                 if vm.locked && vm.controlsVisible {
@@ -196,7 +203,7 @@ struct CPPlayerScreen: View {
                 }
 
                 // 851 操控设置「片头片尾按钮」关掉时不显示跳过 pill（自动跳过不受影响）
-                if btnSkipMarks851, let c = vm.controller, let sk = c.activeSkip, !vm.locked, vm.activePanel == nil {
+                if btnSkipMarks851, let c = vm.controller, let sk = c.activeSkip, !vm.locked, vm.activePanel == nil, !vm.showNextCard917 {
                     VStack {
                         Spacer()
                         HStack {
@@ -211,50 +218,13 @@ struct CPPlayerScreen: View {
                 }
 
                 if let panel = vm.activePanel, panel != .more {
-                    // 815 竖屏侧面板走底部 sheet（见下方 sheet 绑定），此处只画横屏右侧浮动与其余面板
-                    // 818 floatingSuppressed818：竖→横 sheet 收起动画期间藏浮动，不双显
-                    if panel == .danmakuSettings {
-                        // 901 弹幕设置面板（横竖屏同一全屏浮层，用户代码包）
-                        DanmakuPanel901(vm: vm, store: vm.danmaku)
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .transition(.opacity)
-                    } else if panel == .speed {
-                        // 903 倍速面板（横竖屏同一全屏浮层，用户代码包）
-                        SpeedPanel903(vm: vm)
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .transition(.opacity)
-                    } else if panel == .subtitleSettings || panel == .audio {
-                        // 905 三栏音频字幕面板（横竖屏同一全屏浮层，用户代码包）
-                        AudioSubtitlePanel905(vm: vm, showSubtitle905: btnSub818, showAudio905: btnAudio818)
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .transition(.opacity)
-                    } else if panel == .episodes {
-                        // 899 选集浮层（横竖屏同一全屏浮层，用户代码包）
-                        CPEpisodePicker899(vm: vm)
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .transition(.opacity)
-                    } else if !(isSidePanel815(panel) && geometry.size.height > geometry.size.width)
-                        && !(isSidePanel815(panel) && floatingSuppressed818) {
-                        Color.black.opacity(0.001)
-                            .ignoresSafeArea()
-                            .contentShape(Rectangle())
-                            .onTapGesture { vm.closePanel() }
-
-                        if isSidePanel815(panel) {
-                            HStack(spacing: 0) {
-                                Spacer(minLength: 0)
-                                // 818 窄窗（分屏/小窗）面板宽夹到屏宽-20，不溢出
-                                sidePanel815(panel, width: min(340, max(0, geometry.size.width - 20)))
-                            }
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                        } else if panel.style == .drawer {
-                            drawer(panel, size: geometry.size)
-                                .transition(.move(edge: .bottom))
-                        } else {
-                            menu(panel, size: geometry.size)
-                        }
-                    }
+                    // 917 抽屉只剩播放信息/字幕搜索中心/画面设置，点空白关闭
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture { vm.closePanel() }
+                    drawer(panel, size: geometry.size)
+                        .transition(.move(edge: .bottom))
                 }
 
                 // 840 更多面板（横屏右侧340 / 竖屏底部弹窗，点空白关闭）
@@ -271,7 +241,7 @@ struct CPPlayerScreen: View {
                     onScreenshot: { vm.saveScreenshot840() },
                     onInfo: { vm.togglePanel(.source) },
                     onLock: { vm.locked = true; vm.controlsVisible = true },
-                    onDanmakuSettings: { vm.togglePanel(.danmakuSettings) },
+                    onDanmakuSettings: { vm.activePanel = nil; vm.controlsVisible = true; vm.atvMenu917 = .danmaku },
                     hasPrev840: vm.backend.hasPrev,
                     hasNext840: vm.backend.hasNext,
                     showEpisodeTiles851: nextButton851,
@@ -300,7 +270,7 @@ struct CPPlayerScreen: View {
                             .padding(.horizontal, 18)
                             .padding(.vertical, 12)
                             .glass(in: Capsule(), tint: .black.opacity(0.18))
-                            .padding(.bottom, 28)
+                            .padding(.bottom, vm.controlsVisible ? 170 : 28)
                             .padding(.horizontal, 40)
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -315,39 +285,16 @@ struct CPPlayerScreen: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
             .coordinateSpace(name: CPLayout.space)
-            .onPreferenceChange(CPAnchorKey.self) { v in
-                // 偏好变化总在主线程回调；iOS 18 SDK 把这个回调标成 @Sendable，这里显式回到主 actor
-                MainActor.assumeIsolated { anchors.merge(v) { $1 } }
-            }
             .animation(.snappy(duration: 0.3), value: vm.activePanel)   // 815 面板进出 snappy0.3
             .animation(.easeInOut(duration: 0.2), value: vm.controlsVisible)
             .onAppear {
                 vm.screenSize = geometry.size
-                wasPortrait818 = geometry.size.height > geometry.size.width
             }
             .onChange(of: geometry.size) { _, v in
                 vm.screenSize = v
                 // 785 跟随旋转转到竖屏/横屏后同步 landscape，画面设置里的旋转行文案/下一次旋转方向才对
                 if !Device.isPad, v.width > 0, v.height > 0 { vm.landscape = v.width >= v.height }
                 vm.applyDisplay840(screen: v)
-                // 818 横竖翻转互斥
-                guard v.width > 0, v.height > 0 else { return }
-                let portrait = v.height > v.width
-                let was = wasPortrait818
-                wasPortrait818 = portrait
-                guard let was, was != portrait else { return }
-                if was && !portrait, let p = vm.activePanel, isSidePanel815(p) {
-                    // 竖→横：sheet 正在收起，先藏浮动，sheet onDismiss 后显示（兜底任务可取消）
-                    floatingSuppressed818 = true
-                    scheduleFallback820 { floatingSuppressed818 = false; drainQueue820() }
-                }
-                if !was && portrait, presented820 != nil, presented820 != .sidePanel(vm.activePanel ?? .more),
-                   let p = vm.activePanel, isSidePanel815(p) {
-                    // 横→竖且二级页开着：侧面板 sheet 不能在二级页下同层呈现，先收面板、关二级页后恢复
-                    returnPanel818 = p
-                    vm.activePanel = nil
-                }
-                syncSideSheet820()   // 820 旋转后侧面板 sheet 与方向对齐（横收竖显，二级开着时不抢）
             }
         }
         .ignoresSafeArea()
@@ -412,29 +359,14 @@ struct CPPlayerScreen: View {
             vm.showDanmakuSearch = false
             presentSecondary818(.danmakuCover)
         }
-        // 818 新开面板定位（旋转/二级返回不走这里）：字幕/音频页签、选集季与当前集页
         .onChange(of: vm.activePanel) { _, panel in
-            syncSideSheet820()
-            // 820 恢复原面板的这次变化认领掉，不重置页签/季/页（原 restoringPanel 布尔靠延时清有竞态）
-            if let panel, panel == expectedRestore820 { expectedRestore820 = nil; return }
-            guard let panel else { return }
-            switch panel {
-            case .subtitleSettings, .audio: break   // 905 三栏浮层自带状态，旧 818 页签删
-            case .episodes: break   // 904 899 浮层自带季/滚动定位，旧 818 季/页状态删
-            case .more: vm.refreshMoreState840()
-            default: break
-            }
+            if panel == .more { vm.refreshMoreState840() }
         }
-        // 820 单一 sheet(item:)：二级 sheet 与竖屏侧面板 sheet 同一呈现槽，互斥不吞
+        // 820 单一 sheet(item:)：二级 sheet 与弹幕 cover 共用呈现槽，互斥不吞
         .sheet(item: sheetBinding820, onDismiss: { presentedDismissed820() }) { presented in
             switch presented {
             case .secondary(let s):
                 CPSheetContent(kind: s, vm: vm).sheetSize623(.fixed)
-            case .sidePanel(let panel):
-                // 815 竖屏（iPad 竖屏同）：侧面板底部 sheet medium/large + musicSheetGlass；横屏走右侧浮动
-                sidePanel815(panel, width: nil)
-                    .presentationDetents([.medium, .large])
-                    .musicSheetGlass()
             case .danmakuCover:
                 EmptyView()   // 弹幕走下方 cover，不进 sheet 槽
             }
@@ -446,23 +378,18 @@ struct CPPlayerScreen: View {
 
     // MARK: 820 二级呈现编排（H14 单枚举）
 
-    private var isPortrait818: Bool {
-        vm.screenSize.width > 0 && vm.screenSize.height > vm.screenSize.width
-    }
-
-    /// 820 sheet 槽绑定：只映射 secondary/sidePanel 两 case；用户下滑关闭回调 nil 时
-    /// 在此认领（记 lastDismissed + 竖屏侧面板同步关面板），onDismiss 再接续编排。
+    /// 820 sheet 槽绑定：只映射 secondary；用户下滑关闭回调 nil 时在此认领
     private var sheetBinding820: Binding<Presented820?> {
         Binding(
             get: {
                 guard let presented820 else { return nil }
                 switch presented820 {
-                case .secondary, .sidePanel: return presented820
+                case .secondary: return presented820
                 case .danmakuCover: return nil
                 }
             },
             set: { v in
-                if let v { presented820 = v } else { dismissPresented820(userSwipe: true) }
+                if let v { presented820 = v } else { dismissPresented820() }
             }
         )
     }
@@ -470,22 +397,18 @@ struct CPPlayerScreen: View {
         Binding(
             get: { presented820 == .danmakuCover },
             set: { v in
-                if v { presented820 = .danmakuCover } else { dismissPresented820(userSwipe: true) }
+                if v { presented820 = .danmakuCover } else { dismissPresented820() }
             }
         )
     }
 
-    /// 820 统一收呈现：记录被关的是谁供 onDismiss 认领；竖屏侧面板被下滑关时同步关面板，
-    /// 旋转到横屏的程序收 sheet 不关面板（横屏浮动接手）。
-    private func dismissPresented820(userSwipe: Bool) {
+    private func dismissPresented820() {
         guard let cur = presented820 else { return }
         lastDismissed820 = cur
         presented820 = nil
-        if userSwipe, case .sidePanel = cur, isPortrait818 { vm.closePanel() }
     }
 
-    /// 820 兜底延时（sheet onDismiss 万一不来时自解）：新调度/离页取消旧的，
-    /// 执行前复核状态，不再是无取消的裸 asyncAfter。
+    /// 820 兜底延时（sheet onDismiss 万一不来时自解）：新调度/离页取消旧的
     private func scheduleFallback820(_ action: @escaping @MainActor () -> Void) {
         fallbackTask820?.cancel()
         fallbackTask820 = Task { @MainActor in
@@ -497,24 +420,17 @@ struct CPPlayerScreen: View {
     }
 
     private func presentSecondary818(_ pending: PendingSecondary818) {
+        // 917 二级页从 ATV 菜单打开：先收菜单记恢复位，关后恢复
+        if let menu = vm.atvMenu917 {
+            returnMenu917 = menu
+            vm.atvMenu917 = nil
+        }
         guard presented820 == nil, queue820.isEmpty else {
-            // 已有呈现占槽：排队 FIFO（不覆盖丢失）。占槽的是竖屏侧面板 sheet 时
-            // 先收面板记恢复位，sheet onDismiss 后接续队首，不靠固定延时猜落下时刻。
             queue820.append(pending)
             if presented820 == nil {
-                scheduleFallback820 { floatingSuppressed818 = false; drainQueue820() }
-            } else if case .sidePanel(let p) = presented820 {
-                returnPanel818 = p
-                vm.closePanel()
-                dismissPresented820(userSwipe: false)
-                scheduleFallback820 { floatingSuppressed818 = false; drainQueue820() }
+                scheduleFallback820 { drainQueue820() }
             }
             return
-        }
-        if isPortrait818, let p = vm.activePanel, isSidePanel815(p) {
-            // 面板开着但 sheet 槽空（异常/刚旋转）：收面板后直接呈现，关后恢复
-            returnPanel818 = p
-            vm.closePanel()
         }
         showSecondary818(pending)
     }
@@ -526,74 +442,26 @@ struct CPPlayerScreen: View {
         }
     }
 
-    /// 820 呈现槽空了：先接续排队的二级页，队列空了才恢复原面板
+    /// 820 呈现槽空了：先接续排队的二级页，队列空了才恢复 ATV 菜单
     private func drainQueue820() {
         guard presented820 == nil else { return }
         if !queue820.isEmpty {
             showSecondary818(queue820.removeFirst())
             return
         }
-        guard let p = returnPanel818 else { return }
-        returnPanel818 = nil
-        expectedRestore820 = vm.activePanel == p ? nil : p
-        vm.activePanel = p
+        guard let menu = returnMenu917 else { return }
+        returnMenu917 = nil
         vm.controlsVisible = true
-        syncSideSheet820()
+        vm.atvMenu917 = menu
     }
 
     private func presentedDismissed820() {
-        let dismissed = lastDismissed820
         lastDismissed820 = nil
         fallbackTask820?.cancel(); fallbackTask820 = nil
-        if let dismissed, case .sidePanel = dismissed {
-            floatingSuppressed818 = false   // 竖→横收 sheet 落定，横屏浮动可显
-        }
         drainQueue820()
     }
 
-    /// 820 侧面板 sheet 与方向/面板状态对齐：竖屏+侧面板开+槽空才占槽呈现；
-    /// 横屏或面板已关则收 sheet（不关面板本身，横屏浮动接手）；二级占槽时不抢。
-    private func syncSideSheet820() {
-        if case .sidePanel(let p) = presented820 {
-            if !isPortrait818 || vm.activePanel != p {
-                dismissPresented820(userSwipe: false)
-            }
-            return
-        }
-        guard presented820 == nil, isPortrait818,
-              let p = vm.activePanel, isSidePanel815(p) else { return }
-        presented820 = .sidePanel(p)
-    }
-
-    // MARK: 815 侧边面板（字幕搜索中心；906 AI助手已删）
-
-    private func isSidePanel815(_ panel: CPPlayerPanel?) -> Bool {
-        switch panel {
-        case .subtitles: return true   // 899 选集/901 弹幕/905 音频字幕改全屏浮层，不走侧面板；906 AI助手已删
-        default: return false
-        }
-    }
-
-    @ViewBuilder
-    private func sidePanel815(_ panel: CPPlayerPanel, width: CGFloat?) -> some View {
-        switch panel {
-        case .subtitleSettings, .audio:
-            EmptyView()   // 905 三栏浮层在主层呈现，不进侧面板
-        case .danmakuSettings:
-            EmptyView()   // 901 弹幕浮层在主层呈现，不进侧面板
-        case .episodes:
-            EmptyView()   // 899 选集浮层在主层呈现，不进侧面板
-        case .subtitles:
-            PlayerSidePanel(title: "字幕搜索中心", width: width, scrollsContent: false, onClose: { vm.closePanel() }) {
-                CPSubtitleSearchCenter(vm: vm, onClose: { vm.closePanel() }, query: $subtitleCenterQuery820)
-                    .environment(\.cpPanelBare815, true)
-            }
-        default:
-            EmptyView()
-        }
-    }
-
-    // MARK: panel containers（1.23.261：只有两种固定样式）
+    // MARK: 抽屉容器（917 只剩信息/搜索中心/画面三件）
 
     /// (a) 底部升起抽屉：固定高 = 屏高 45%（横屏）/ 50%（竖屏），左右 16，顶部圆角 22，贴底边，不盖画面上半部。
     /// 选集抽屉上方带一条进度条（控制层其余部分隐藏）。
@@ -606,7 +474,6 @@ struct CPPlayerScreen: View {
         let extraB = max(0, ins.bottom - CPLayout.padding)
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
-            // 904 选集走 899 全屏浮层，抽屉上方进度条死分支删（进度条在浮层 footer）
             CPPanelView(vm: vm, panel: panel,
                         subtitleCenterQuery820: $subtitleCenterQuery820)
                 .padding(.leading, extraL)
@@ -620,37 +487,6 @@ struct CPPlayerScreen: View {
                 .padding(.horizontal, CPLayout.drawerSideInset)
         }
         .frame(width: size.width, height: size.height)
-    }
-
-    /// (b) 锚定紧凑菜单：固定宽 280，行高 56，最大高 300 可滚动；从触发按钮位置弹出，
-    /// 按钮在下半屏就开在它上方，在上半屏就开在它下方，左右夹在屏幕安全区内。
-    private func menu(_ panel: CPPlayerPanel, size: CGSize) -> some View {
-        let ins = CPLayout.safeInsets
-        let w = CPLayout.menuWidth
-        let fallback = CGRect(x: size.width - 42 - 58, y: size.height - 22 - 48, width: 58, height: 48)
-        let r = anchors[panel] ?? fallback
-        let above = r.midY > size.height / 2
-        let room = above
-            ? r.minY - CPLayout.menuGap - max(CPLayout.menuEdge, ins.top)
-            : size.height - r.maxY - CPLayout.menuGap - max(CPLayout.menuEdge, ins.bottom)
-        let h = max(CPLayout.menuMinHeight, min(CPLayout.menuMaxHeight, room))
-        let minX = CPLayout.drawerSideInset + ins.left
-        let maxX = max(minX, size.width - CPLayout.drawerSideInset - ins.right - w)
-        let x = min(max(r.midX - w / 2, minX), maxX)
-        let y = above ? r.minY - CPLayout.menuGap - h : r.maxY + CPLayout.menuGap
-        let shape = RoundedRectangle(cornerRadius: CPLayout.menuCorner, style: .continuous)
-        let origin = UnitPoint(x: size.width > 0 ? r.midX / size.width : 1,
-                               y: size.height > 0 ? (above ? r.minY : r.maxY) / size.height : 1)
-        return CPPanelView(vm: vm, panel: panel,
-                        subtitleCenterQuery820: $subtitleCenterQuery820)
-            .frame(width: w, height: h, alignment: .top)
-            .glass(in: shape, tint: .black.opacity(0.22))
-            .overlay(shape.stroke(.white.opacity(0.13), lineWidth: 1))
-            .clipShape(shape)
-            .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
-            .position(x: x + w / 2, y: y + h / 2)
-            .frame(width: size.width, height: size.height)
-            .transition(.scale(scale: 0.85, anchor: origin).combined(with: .opacity))
     }
 
     /// 840 视频容器尺寸：强制比例按目标比例适配可用区；旋转 90/270 可用区宽高互换
@@ -678,6 +514,9 @@ struct CPPlayerScreen: View {
                 }
                 if vm.activePanel != nil {
                     vm.closePanel()
+                } else if vm.atvMenu917 != nil || vm.showEpisodes917 {
+                    withAnimation(.snappy) { vm.atvMenu917 = nil; vm.showEpisodes917 = false }
+                    vm.scheduleAutoHide()
                 } else if vm.controlsVisible {
                     withAnimation(.easeOut(duration: 0.22)) { vm.controlsVisible = false }
                 } else {
@@ -798,123 +637,6 @@ struct CPDanmakuLayer: View {
                 .padding(.bottom, vm.videoInset.height)
                 .ignoresSafeArea()
         }
-    }
-}
-
-// MARK: - Control layer（814 用户 VideoPlayerControls 控件层，功能接真实面板/内核）
-
-struct CPControlLayer: View {
-    @ObservedObject var vm: CPPlayerViewModel
-    let backStep: Int
-    let fwdStep: Int
-    /// 1.23.261 有菜单开着：只留顶栏 / 底栏（锚点），中间三键与进度条隐藏
-    var menuOpen: Bool = false
-    let onClose: () -> Void
-    // 785 操控设置里的字幕/音轨/倍速按钮开关真接底栏（关掉就不显示对应按钮）
-    @AppStorage("ctl.btnSub") private var btnSub = true
-    @AppStorage("ctl.btnAudio") private var btnAudio = true
-    @AppStorage("ctl.btnSpeed") private var btnSpeed = true
-    // 851 操控设置四开关真接新播放页（键名同 SettingsView ControlSettingsPage）
-    @AppStorage("ctl.nextButton") private var nextButton851 = true
-    @AppStorage("ctl.seekButtons") private var seekButtons851 = true
-    private var subtitleLine: String {
-        if vm.isSeries, let e = vm.currentEpisode { return e.displayNumber }
-        return vm.backend.engineName
-    }
-
-    /// 真实徽标：分辨率 / 动态范围 / 杜比音频，无数据不造
-    private var badges: [String] {
-        var b: [String] = []
-        if !vm.resolutionLabel.isEmpty { b.append(vm.resolutionLabel) }
-        if let r = vm.rangeLabel { b.append(r) }
-        if let a = vm.audioBadgeLabel { b.append(a) }
-        return b
-    }
-
-    var body: some View {
-        VideoPlayerControls(
-            title: vm.movieTitle,
-            subtitle: subtitleLine,
-            badges: badges,
-            isPlaying: vm.isPlaying,
-            current: vm.currentTime,
-            duration: vm.duration,
-            rate: vm.playbackRate,
-            hasNext: vm.backend.hasNext,
-            menuOpen: menuOpen,
-            backIcon: PlayerView.seekIcon("gobackward", backStep),
-            fwdIcon: PlayerView.seekIcon("goforward", fwdStep),
-            showSpeed: btnSpeed,
-            showSubtitleAudio: btnSub || btnAudio,
-            showPiP851: vm.pipAvailable851,
-            showAirPlay851: vm.airPlayVideoAvailable851,
-            showNextButton851: nextButton851,
-            showSeekButtons851: seekButtons851,
-            subtitleAudioLabel: btnSub && btnAudio ? "字幕与音频" : (btnSub ? "字幕" : "音频"),
-            onInteract: { vm.scheduleAutoHide() },
-            onScrubbingChanged904: { vm.setScrubbing904($0) },
-            onSpeed: { vm.togglePanel(.speed) },
-            onClose: onClose,
-            onTogglePlay: { vm.togglePlayback() },
-            onSeek: { dir in vm.skip(dir < 0 ? Double(-backStep) : Double(fwdStep)) },
-            onScrub: { ratio in vm.seek(to: ratio * vm.duration) },
-            onSubtitleAudio: { vm.togglePanel(btnSub ? .subtitleSettings : .audio) },
-            onDanmaku: { vm.togglePanel(.danmakuSettings) },
-            onEpisodes: { vm.togglePanel(.episodes) },
-            onNext: { vm.backend.playNext(); vm.scheduleAutoHide() },
-            onPiP: { togglePiP814() },
-            onMore: { vm.togglePanel(.more) }
-        )
-        // 锚定菜单从触发按钮位置弹出（261）：三点开更多、字幕与音频/弹幕菜单锚底栏
-        .overlay(alignment: .topTrailing) {
-            Color.clear.frame(width: 44, height: 44)
-                .padding(.top, 12).padding(.trailing, 20)
-                .cpMenuAnchor(.more)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment: .bottom) {
-            Color.clear.frame(height: 36)
-                .padding(.bottom, 12)
-                .cpMenuAnchor(.subtitleSettings)
-                .allowsHitTesting(false)
-        }
-    }
-
-    /// 画中画接真实 SamplePiP（851 不可用时顶栏已隐藏；此处兜底给原因，含设置关闭）
-    private func togglePiP814() {
-        vm.togglePiP840()
-        vm.scheduleAutoHide()
-    }
-}
-
-/// Phase3 进度条（1.23.261 抽出来：控制层与选集抽屉上方共用）
-struct CPTimeline: View {
-    @ObservedObject var vm: CPPlayerViewModel
-    @State private var scrubbing = false
-    @State private var scrubValue: Double = 0
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(scrubbing ? CPPlayerViewModel.timeString(scrubValue) : vm.currentTimeText)
-                .frame(minWidth: 44, alignment: .leading)
-            // 拖动时只改显示，松手才 seek（网络流 / VLC 连续 seek 会卡）
-            Slider(value: Binding(
-                get: { scrubbing ? scrubValue : min(vm.currentTime, max(vm.duration, 1)) },
-                set: { scrubValue = $0 }
-            ), in: 0...max(vm.duration, 1), onEditingChanged: { editing in
-                if editing {
-                    scrubValue = vm.currentTime
-                    scrubbing = true
-                } else {
-                    vm.seek(to: scrubValue)
-                    scrubbing = false
-                }
-            })
-            .tint(.white)
-            Text(vm.durationText)
-                .frame(minWidth: 44, alignment: .trailing)
-        }
-        .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
     }
 }
 

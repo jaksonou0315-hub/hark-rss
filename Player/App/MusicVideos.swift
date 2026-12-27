@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - MV（1.23.26）
 // 「音乐」类型文件夹里的视频文件都当 MV：单独放 MV 的文件夹、和歌混放的文件夹都会收。
 // 歌手 / 歌名：MP4、M4V、MOV 先读文件标签（115 不读），其余按「歌手 - 歌名」文件名和所在文件夹推断。
-// 播放用影视的视频播放器。
+// 914 播放走音乐播放器另一套（海报位 16:9 画面，点画面全屏），不再跳影视播放器。
 
 extension MusicStore {
     /// 「周杰伦 - 晴天 (Official MV) [1080P]」→ 歌手 周杰伦，歌名 晴天
@@ -70,11 +70,12 @@ extension MusicStore {
         }
     }
 
-    /// 用视频播放器放：先停音乐
-    func playMV(_ t: MusicTrack) {
-        guard let src = SourceStore.shared.source(t.sourceId) else { lastResult = "文件源已删除，放不了这个 MV"; return }
-        MusicPlayer.shared.pause()
-        PlaybackRouter.shared.play(PlayRequest(source: src, file: t.file, siblings: [], title: "\(t.artist) - \(t.title)"))
+    /// 914 MV 走音乐播放器：整列 MV 当队列（上下曲/模式/歌词/收藏同音乐），打开音乐播放页
+    func playMV(_ t: MusicTrack, queue: [MusicTrack] = []) {
+        guard SourceStore.shared.source(t.sourceId) != nil else { lastResult = "文件源已删除，放不了这个 MV"; return }
+        let q = queue.isEmpty ? [t] : queue
+        MusicPlayer.shared.play(q, start: q.firstIndex { $0.id == t.id } ?? 0)
+        MusicPresence.shared.showNowPlaying = true
     }
 }
 
@@ -86,6 +87,7 @@ struct MusicMVTile: View {
     /// 黑 60% 圆角 8 字 11/600 内边距 2/7（无播放图标）、题 14/600 上距 8、
     /// 歌手 12 白 55% 上距 2、文字不内缩。688 起歌手 MV/搜索等其他入口同去玻璃框，时长牌样式保留。
     var sub597 = false
+    var queue914: [MusicTrack] = []   // 914 所在列当播放队列
     @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底黑字，其余深色页不变
 
     /// 640 标题主副分开：尾部括号副标题省略（「诗画中国 (诗画中国主题…)」→「诗画中国」），原标题数据不动
@@ -98,7 +100,7 @@ struct MusicMVTile: View {
     }
 
     var body: some View {
-        Button { MusicStore.shared.playMV(mv) } label: {
+        Button { MusicStore.shared.playMV(mv, queue: queue914) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 // 1.23.113：真实画面缩略图、大圆角轻阴影、右下时长胶囊
                 Color.clear
@@ -168,7 +170,7 @@ struct MusicMVGrid: View {
             // 889 MV 列数按实际宽连续增（旧版 compact 恒 2 列，分屏宽窗口卡拉得过大）
             LazyVGrid(columns: MusicAdaptive889.mvColumns(mWidth), alignment: .leading,
                       spacing: sub597 ? 18 : 12) {
-                ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist, sub597: sub597) }
+                ForEach(list) { MusicMVTile(mv: $0, showArtist: showArtist, sub597: sub597, queue914: list) }
             }
         }
     }

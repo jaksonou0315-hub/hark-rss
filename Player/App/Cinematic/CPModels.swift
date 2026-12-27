@@ -31,29 +31,16 @@ struct CPMediaTrackOption: Identifiable, Hashable {
     let language: String
 }
 
+/// 917 抽屉面板只剩三件：播放信息 / 字幕搜索中心 / 画面设置（更多面板子页）。
+/// 弹幕/倍速/字幕/AI字幕/音频改 ATV 玻璃菜单（ATVMenu917），选集改标签页。
 enum CPPlayerPanel: String, Identifiable {
-    case episodes, source, subtitles, audio, display, more
-    /// Hark 自有功能放进的 Phase3 风格窄面板（字幕轨道 / 翻译 / 样式；弹幕显示设置）
-    case subtitleSettings, danmakuSettings
-    /// 1.23.261 倍速竖列表（锚定在底栏倍速按钮上）
-    case speed
+    case source, subtitles, display, more
     var id: String { rawValue }
-
-
-    /// 1.23.261 面板只有两种容器：底部升起抽屉 / 锚定在触发按钮旁的紧凑菜单
-    var style: CPPanelStyle {
-        switch self {
-        case .subtitleSettings, .danmakuSettings, .speed, .more: return .menu
-        default: return .drawer
-        }
-    }
 }
 
-enum CPPanelStyle {
-    /// 固定高度（横屏 45% / 竖屏 50%）、左右 16、顶部圆角 22，从底边升起
-    case drawer
-    /// 固定宽 280（倍速 150）、行高 56、最大高 300 可滚动，从触发按钮位置弹出
-    case menu
+/// 917 ATV 五个玻璃弹出菜单
+enum ATVMenu917: String, Hashable {
+    case danmaku, speed, subtitles, aiSubtitles, audio
 }
 
 enum CPSheet: String, Identifiable {

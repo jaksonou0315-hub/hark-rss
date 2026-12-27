@@ -96,7 +96,7 @@ struct CPSubtitleSearchCenter: View {
                         filterMenu("语言", value: $language, options: languages)
                         filterMenu("格式", value: $kind, options: ["全部类型", "SRT", "ASS", "WebVTT"])
                         // Hark：字幕轨道 / AI 字幕 / 翻译 / 样式，以及导入
-                        Button { vm.togglePanel(.subtitleSettings) } label: { cpFilterChipLabel("字幕轨道与翻译", icon: "chevron.right") }
+                        Button { vm.activePanel = nil; vm.controlsVisible = true; vm.atvMenu917 = .subtitles } label: { cpFilterChipLabel("字幕轨道与翻译", icon: "chevron.right") }
                             .buttonStyle(.plain)
                         if let c = vm.controller {
                             Menu {

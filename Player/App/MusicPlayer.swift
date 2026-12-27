@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import AVKit
 import MediaPlayer
 import MediaToolbox
 import Network
@@ -104,6 +105,62 @@ final class MusicPlayer: ObservableObject {
     private var qMedia: [String: PlayableMedia] = [:]
     private var qTask: Task<Void, Never>?
     private var mpvGraceUntil = Date.distantPast
+    // 914 MV 视频表面：容器唯一，海报位/全屏搬家；AV 用 playerLayer，MPV 用独立视频核
+    // （音乐纯音频核 vo=null 不能出画），VLC 用 drawable。AV 优先→MPV→VLC 兜底链。
+    let mvContainer914: MVContainer914 = {
+        let c = MVContainer914()
+        c.backgroundColor = .black
+        c.clipsToBounds = true
+        return c
+    }()
+    private var mvAVLayer914: AVPlayerLayer?
+    private var mvMPVView914: MPVView?
+    private var mvMPV914: MPVCore?
+    private var mvMPVActive914 = false
+    private var mvTriedVLC914 = false
+    private var mvPiP914: AVPictureInPictureController?
+    /// 当前实际在用的 MPV 核（MV 视频核或音乐纯音频核）
+    private var mpvCore914: MPVCore? { mvMPVActive914 ? mvMPV914 : mpv }
+    var currentIsMV914: Bool { current?.isMV914 == true }
+
+    /// 914 把当前引擎的画面挂到 MV 容器（非 MV 时摘干净，不留上一支画面）
+    private func updateMVSurface914() {
+        mvContainer914.onLayout914 = { [weak self] in
+            guard let self else { return }
+            self.mvAVLayer914?.frame = self.mvContainer914.bounds
+            self.mvMPVView914?.frame = self.mvContainer914.bounds
+        }
+        guard currentIsMV914 else {
+            mvAVLayer914?.player = nil
+            mvPiP914 = nil
+            return
+        }
+        if let av {
+            if mvAVLayer914 == nil {
+                let l = AVPlayerLayer()
+                l.videoGravity = .resizeAspect
+                l.backgroundColor = UIColor.black.cgColor
+                mvAVLayer914 = l
+            }
+            if mvAVLayer914?.superlayer !== mvContainer914.layer {
+                mvAVLayer914?.removeFromSuperlayer()
+                mvContainer914.layer.addSublayer(mvAVLayer914!)
+            }
+            mvAVLayer914?.player = av
+            mvAVLayer914?.frame = mvContainer914.bounds
+            setupMVPiP914()
+        }
+    }
+
+    /// 914 AV 路径画中画：播放页开着时进后台自动 PiP（canStartAutomaticallyFromInline）。
+    /// MPV/VLC 路径无系统 PiP 表面：进后台只出声、画面停，回前台画面继续（诚实口径）。
+    private func setupMVPiP914() {
+        guard mvPiP914 == nil, let l = mvAVLayer914,
+              AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        let c = AVPictureInPictureController(playerLayer: l)
+        c?.canStartPictureInPictureAutomaticallyFromInline = true
+        mvPiP914 = c
+    }
     /// MPV / VLC 起播瞬间音质常还没就绪：tick 里有限次重试，超了就诚实显示格式未知
     private var qualityTries = 0
     private var statusObs: NSKeyValueObservation?
@@ -364,7 +421,7 @@ final class MusicPlayer: ObservableObject {
         preloadTask?.cancel(); preloadTask = nil
         preloadObs?.invalidate(); preloadObs = nil
         if let pl = preload { av?.remove(pl.item); preload = nil }
-        if mpvNext != nil { mpv?.command(["playlist-clear"]); mpvNext = nil }
+        if mpvNext != nil { mpvCore914?.command(["playlist-clear"]); mpvNext = nil }
         if avItem?.status == .readyToPlay { schedulePreload() }
     }
 
@@ -462,7 +519,7 @@ final class MusicPlayer: ObservableObject {
             av.defaultRate = r
             if playing { av.rate = r }
         }
-        if mpvActive { mpv?.set("speed", String(format: "%.2f", r)) }
+        if mpvActive { mpvCore914?.set("speed", String(format: "%.2f", r)) }
         if let vlc { vlc.rate = r }
     }
 
@@ -521,7 +578,7 @@ final class MusicPlayer: ObservableObject {
         pausedAt = Date()
         av?.pause()
         if vlc?.isPlaying == true { vlc?.pause() }
-        if mpvActive { mpv?.setFlag("pause", true) }
+        if mpvActive { mpvCore914?.setFlag("pause", true) }
         playing = false
         timer?.invalidate(); timer = nil          // A20 暂停时停掉 0.1–0.5 秒的刷新计时器（省电）
         updateNowPlaying()
@@ -563,7 +620,7 @@ final class MusicPlayer: ObservableObject {
         av?.play()
         vlc?.play()
         if vlc != nil { vlc?.rate = effRate }
-        if mpvActive { mpv?.setFlag("pause", false) }
+        if mpvActive { mpvCore914?.setFlag("pause", false) }
         startTimer()
         playing = true
         updateNowPlaying()
@@ -645,7 +702,7 @@ final class MusicPlayer: ObservableObject {
             }
         }
         if let vlc { vlc.time = VLCTime(int: Int32(pos * 1000)) }
-        if mpvActive { mpv?.command(["seek", String(format: "%.2f", pos), "absolute+exact"]) }
+        if mpvActive { mpvCore914?.command(["seek", String(format: "%.2f", pos), "absolute+exact"]) }
         elapsed = s
         updateNowPlaying()
     }
@@ -679,10 +736,13 @@ final class MusicPlayer: ObservableObject {
         preloadObs?.invalidate(); preloadObs = nil
         preload = nil
         av?.pause(); av?.removeAllItems(); av = nil; avItem = nil
-        if let v = vlc { v.stop(); vlc = nil }
+        if let v = vlc { v.drawable = nil; v.stop(); vlc = nil }
         vlcStarted = false
-        if mpvActive { mpv?.command(["stop"]) }
+        if mpvActive { mpvCore914?.command(["stop"]) }
         mpvActive = false; mpvStarted = false; mpvNext = nil
+        mvMPVActive914 = false
+        mvAVLayer914?.player = nil
+        mvPiP914 = nil
     }
 
     /// A3 网盘链接过期 / 播放中断：重新要播放地址（不走预加载缓存）后跳回的位置
@@ -715,6 +775,7 @@ final class MusicPlayer: ObservableObject {
             sleepAt = d.addingTimeInterval(Date().timeIntervalSince(p))
             pausedAt = nil
         }
+        mvTriedVLC914 = false
         if !reload { reloadTries = 0; reseekAt = nil; radioRetries = 0; radioRetryTask?.cancel(); radioRetryTask = nil; radioNowTitle = nil }
         fluidAnalyzer748.reset()   // 748 切歌清律动，上一首尾音不串新歌
         stopEngines()
@@ -823,6 +884,7 @@ final class MusicPlayer: ObservableObject {
             item.preferredPeakBitRate = RadioStore.shared.prefs.peakBitRate     // 1.23.276 电台设置「音质」（HLS 才生效）
         }
         applyMix(item, asset: asset, track: track, fadeIn: true)
+        updateMVSurface914()   // 914 MV：AV 画面挂海报位容器
         attach(item, asset: asset, media: m, track: track)
         if cueOffset > 0 {
             let off = cueOffset
@@ -834,6 +896,7 @@ final class MusicPlayer: ObservableObject {
     /// Observers for the item now playing (first one, or a preloaded one the queue moved on to).
     private func attach(_ item: AVPlayerItem, asset: AVURLAsset, media m: PlayableMedia, track: MusicTrack) {
         avItem = item
+        updateMVSurface914()   // 914 预加载无缝切到 MV/切走 MV 时表面跟上
         qMedia[track.id] = m
         statusObs?.invalidate()
         if let e = endObs { NotificationCenter.default.removeObserver(e); endObs = nil }
@@ -1287,11 +1350,40 @@ final class MusicPlayer: ObservableObject {
     }
 
     private func startMPV(_ m: PlayableMedia) {
+        // 914 MV 走独立视频核（gpu-next 出画到海报位容器），纯音频核不动
+        if currentIsMV914 {
+            if mvMPV914 == nil, !MPVGuard.crashed {
+                let v = MPVView()
+                v.backgroundColor = .black
+                v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                let c = MPVCore(layer: v.metalLayer)
+                if c.handle != nil {
+                    mvMPV914 = c; mvMPVView914 = v
+                    v.onResize = { [weak c] in c?.refitVideo() }
+                }
+            }
+            if let v = mvMPVView914 {
+                if v.superview !== mvContainer914 {
+                    v.removeFromSuperview()
+                    v.frame = mvContainer914.bounds
+                    mvContainer914.addSubview(v)
+                }
+            }
+            mvMPVActive914 = mvMPV914 != nil
+            guard let c = mvMPV914 else { mvMPVActive914 = false; startVLC(m); return }
+            startMPVWith914(c, m)
+            return
+        }
+        mvMPVActive914 = false
         if mpv == nil, !MPVGuard.crashed {
             let c = MPVCore(audioOnly: true)
             if c.handle != nil { mpv = c }
         }
         guard let c = mpv else { startVLC(m); return }   // MPV 起不来才用 VLC
+        startMPVWith914(c, m)
+    }
+
+    private func startMPVWith914(_ c: MPVCore, _ m: PlayableMedia) {
         engine = "MPV 解码"
         quality = ""
         qualityPending = true
@@ -1321,6 +1413,7 @@ final class MusicPlayer: ObservableObject {
     /// 下一首提前排进 MPV 播放列表（同一套请求头才能排，否则到时候正常切）
     private func scheduleMPVPreload() {
         guard mpvActive, mpvNext == nil, preloadTask == nil, let ni = upcomingIndex() else { return }
+        guard current?.isMV914 != true, queue[ni].isMV914 != true else { return }   // 914 MV 不预排（视频/音频核不同）
         let tr = queue[ni]
         guard !tr.isCue, current?.isCue != true else { return }   // start / end 是全局选项，分轨不排
         guard let s = SourceStore.shared.source(tr.sourceId) else { return }
@@ -1329,7 +1422,7 @@ final class MusicPlayer: ObservableObject {
         preloadTask = Task { @MainActor in
             defer { if t == self.token { self.preloadTask = nil } }
             guard let m = try? await Self.media(for: tr, provider: p), t == self.token, self.mpvActive,
-                  self.mpvNext == nil, let c = self.mpv else { return }
+                  self.mpvNext == nil, let c = self.mpvCore914 else { return }
             guard m.headers == self.mpvHeaders else { return }
             c.command(["loadfile", Self.mpvPath(m), "append"])
             self.mpvNext = ni
@@ -1413,6 +1506,12 @@ final class MusicPlayer: ObservableObject {
                 // 排好的下一首打不开（上一首已播完）：按普通方式切过去，出错会在那时显示
                 mpvNext = nil; mpvStarted = false; mpvActive = false
                 next(auto: true)
+            } else if currentIsMV914, !mvTriedVLC914, let tr = current, let m = qMedia[tr.id] {
+                // 914 MV 兜底链：MPV 也打不开 → VLC（带当前位置）
+                mvTriedVLC914 = true
+                mpvActive = false; mpvStarted = false; mvMPVActive914 = false
+                if elapsed > 1 { reseekAt = elapsed }
+                startVLC(m)
             } else {
                 loading = false; playing = false; mpvActive = false; mpvStarted = false
                 error = err
@@ -1437,7 +1536,7 @@ final class MusicPlayer: ObservableObject {
         let v = VLCMediaPlayer()
         let media = VLCMedia(url: m.url)
         for o in m.vlcOptions { media.addOption(o) }
-        media.addOption(":no-video")
+        if currentIsMV914 { v.drawable = mvContainer914 } else { media.addOption(":no-video") }   // 914 MV 出画到海报位
         if cueOffset > 0 { media.addOption(":start-time=\(cueOffset)") }
         if let e = cueEndAt { media.addOption(":stop-time=\(e)") }
         media.addOption(":audio-replay-gain-mode=\(MusicAudioPrefs.rgMode.vlc)")
@@ -1508,7 +1607,7 @@ final class MusicPlayer: ObservableObject {
                 let d = (cueEndAt ?? d0) - cueOffset
                 if abs(d - duration) > 0.5 { duration = d; updateNowPlaying() }
             }
-        } else if mpvActive, let c = mpv {
+        } else if mpvActive, let c = mpvCore914 {
             tickMPV(c)
         } else if let v = vlc {
             let ms = Double(v.time.intValue)
@@ -1605,7 +1704,7 @@ final class MusicPlayer: ObservableObject {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: playing && !loading ? Double(effRate) : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: Double(effRate),
-            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyMediaType: (t.isMV914 ? MPNowPlayingInfoMediaType.video : MPNowPlayingInfoMediaType.audio).rawValue,
         ]
         if pod724 != nil { info[MPMediaItemPropertyGenre] = "Podcast" }
         if RadioStore.isRadio(t) {                         // A11

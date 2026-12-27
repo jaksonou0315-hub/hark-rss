@@ -15,6 +15,9 @@ final class CPPlayerViewModel: ObservableObject {
 
     @Published var controlsVisible = true
     @Published var activePanel: CPPlayerPanel?
+    /// 917 ATV 玻璃菜单 / 选集标签开着时不自动隐藏控制层
+    @Published var atvMenu917: ATVMenu917?
+    @Published var showEpisodes917 = false
     /// 851 弹幕显示风格持久化（dm.mode851），渲染层 DanmakuLook.current 真读：
     /// 经典=上半屏+字号×0.85+同屏≤30，影院=按设置全量
     var danmakuMode: String {
@@ -40,6 +43,8 @@ final class CPPlayerViewModel: ObservableObject {
     /// 电影名 / 剧名（媒体库条目），没有就用播放标题
     let movieTitle: String
     let isSeries: Bool
+    /// 917 选集标签「简介」：当前集简介优先，其次条目简介，无数据为空不编造
+    let overview917: String
 
     init(backend: CPPlaybackBackend) {
         self.backend = backend
@@ -47,9 +52,12 @@ final class CPPlayerViewModel: ObservableObject {
         if let iid = r.itemId, let item = LibraryStore.shared.item(iid) {
             movieTitle = item.title
             isSeries = item.isTV
+            let epSynopsis = backend.episodes.first(where: \.isCurrent)?.synopsis899 ?? ""
+            overview917 = epSynopsis.isEmpty ? (item.overview ?? "") : epSynopsis
         } else {
             movieTitle = backend.displayTitle
             isSeries = backend.episodes.count > 1
+            overview917 = backend.episodes.first(where: \.isCurrent)?.synopsis899 ?? ""
         }
         // 851 画面比例回读上次选择（av.aspect851）：强制比例（16:9/4:3）照单恢复；
         // 原始/填充以设置键 av.fill 为准（用户在设置里改了默认画面要生效），选中态与实际一致
@@ -194,6 +202,8 @@ final class CPPlayerViewModel: ObservableObject {
 
     func loadEpisode(_ episode: CPEpisode) {
         activePanel = nil
+        atvMenu917 = nil
+        showEpisodes917 = false
         guard !episode.isCurrent else { return }
         backend.playEpisode(episode.id)
     }
@@ -467,11 +477,11 @@ final class CPPlayerViewModel: ObservableObject {
 
     func scheduleAutoHide() {
         hideTask?.cancel()
-        guard isPlaying || locked, activePanel == nil, !scrubbing904 else { return }
+        guard isPlaying || locked, activePanel == nil, atvMenu917 == nil, !showEpisodes917, !scrubbing904 else { return }
         let after = UserDefaults.standard.object(forKey: "ctl.hide") as? Double ?? 4
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(1, after)))
-            guard let self, !Task.isCancelled, self.isPlaying || self.locked, self.activePanel == nil, !self.scrubbing904 else { return }
+            guard let self, !Task.isCancelled, self.isPlaying || self.locked, self.activePanel == nil, self.atvMenu917 == nil, !self.showEpisodes917, !self.scrubbing904 else { return }
             withAnimation(.easeOut(duration: 0.25)) {
                 self.controlsVisible = false
             }
@@ -491,6 +501,94 @@ final class CPPlayerViewModel: ObservableObject {
         let va = d.width / d.height, sa = W / H
         if va > sa { return CGSize(width: 0, height: max(0, (H - W / va) / 2)) }
         return CGSize(width: max(0, (W - H * va) / 2), height: 0)
+    }
+
+
+    // MARK: 917 ATV 桥接（选集数据 899 / 进度现读 904 / AI 四模式 905）
+
+    var seasons917: [ATVSeason917] {
+        var order: [Int] = []
+        var map: [Int: [CPEpisode]] = [:]
+        for e in episodes {
+            if map[e.seasonNumber899] == nil { order.append(e.seasonNumber899) }
+            map[e.seasonNumber899, default: []].append(e)
+        }
+        return order.sorted().map { ATVSeason917(number: $0, episodes: map[$0] ?? []) }
+    }
+
+    var nextEpisode917: CPEpisode? {
+        guard let cur = currentEpisode,
+              let i = episodes.firstIndex(where: { $0.id == cur.id }),
+              episodes.indices.contains(i + 1) else { return nil }
+        return episodes[i + 1]
+    }
+
+    func episodeProgress917(_ e: CPEpisode) -> Double {
+        if e.isCurrent, duration > 0 { return min(1, max(0, currentTime / duration)) }
+        if let k = e.resumeKey904 {
+            let ms = Resume.get(k), total = Resume.total(k)
+            if total > 0 { return min(1, max(0, Double(ms) / Double(total))) }
+        }
+        return e.watchedProgress
+    }
+
+    func episodeDuration917(_ e: CPEpisode) -> Double? {
+        if e.isCurrent, duration > 0 { return duration }
+        if let k = e.resumeKey904 {
+            let total = Resume.total(k)
+            if total > 0 { return Double(total) / 1000 }
+        }
+        return e.duration899
+    }
+
+    /// 917 片尾下一集卡触发：片尾段开始（真实 segments），无片尾信息时剩 20 秒
+    var showNextCard917: Bool {
+        guard backend.hasNext, nextEpisode917 != nil, duration > 0, isPlaying,
+              activePanel == nil, atvMenu917 == nil, !showEpisodes917, !locked,
+              moreState840.sleepTimer != .endOfEpisode else { return false }
+        if let credits = controller?.segments.credits {
+            return currentTime >= Double(credits.start) / 1000 && currentTime < duration - 1
+        }
+        let remain = duration - currentTime
+        return remain <= 20 && remain > 1
+    }
+
+    /// 905 AI 四模式选中态由真实 running/开关推导，开启失败回落「关闭」不假打勾
+    var aiMode917: String {
+        guard let c = controller, c.captioner.running else { return "关闭" }
+        if !AppSettings.shared.aiTranslate { return "实时识别" }
+        return AppSettings.shared.aiShowOriginal ? "中英双语" : "翻译成中文"
+    }
+
+    func stopAICaptions917() {
+        guard let c = controller, c.captioner.running || c.captioner.starting888 else { return }
+        c.captioner.stop()
+    }
+
+    func setAIMode917(_ mode: String) {
+        guard let c = controller else { return }
+        let settings = AppSettings.shared
+        switch mode {
+        case "关闭":
+            stopAICaptions917()
+        case "实时识别":
+            settings.aiTranslate = false
+            selectSubtitleTrack(nil)
+            if !c.captioner.running { Task { await c.toggleAICaptions() } }
+        case "翻译成中文":
+            settings.aiTranslate = true
+            settings.aiShowOriginal = false
+            settings.translateTarget = "zh-Hans"
+            selectSubtitleTrack(nil)
+            if !c.captioner.running { Task { await c.toggleAICaptions() } }
+        case "中英双语":
+            settings.aiTranslate = true
+            settings.aiShowOriginal = true
+            selectSubtitleTrack(nil)
+            if !c.captioner.running { Task { await c.toggleAICaptions() } }
+        default:
+            break
+        }
     }
 
     static func timeString(_ value: Double) -> String {

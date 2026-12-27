@@ -149,7 +149,7 @@ struct MusicSearchView: View {
                     Text("MV").font(.system(size: 16.5, weight: .bold)).foregroundStyle(SourceInk759.primary).padding(.horizontal, 20)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12 * k) {
-                            ForEach(mvList) { MusicMVTile(mv: $0).frame(width: mw) }
+                            ForEach(mvList) { MusicMVTile(mv: $0, queue914: mvList).frame(width: mw) }
                         }.padding(.horizontal, 20)
                     }
                 }
@@ -286,7 +286,7 @@ struct MusicSearchView: View {
             resultHeader("MV")
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 12) {
-                    ForEach(mvs) { MusicMVTile(mv: $0, showArtist: false).frame(width: 212) }
+                    ForEach(mvs) { MusicMVTile(mv: $0, showArtist: false, queue914: mvs).frame(width: 212) }
                 }
                 .padding(.horizontal, 16)
             }

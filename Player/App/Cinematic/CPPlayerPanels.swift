@@ -1,14 +1,13 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 1.23.255 Phase3 面板（PlayerPanelView / EpisodeCarousel / EpisodeCard / 面板组件）
-// 面板外观与组件（panelHeader / selectableRow / valueSlider / optionChips / infoRow / panelStyle）照 Phase3；
-// 内容接 Hark 真实数据。Hark 有、Phase3 没有的功能用同一套行 / 按钮组件放进对应面板或「更多」。
-
-// MARK: - 1.23.261 固定尺寸（所有面板只用这里的常量）
+// MARK: - 917 抽屉面板（只剩更多面板子页三件：播放信息 / 字幕搜索中心 / 画面设置）
+// 900 控制层、908 字幕/弹幕旧侧面板、903 倍速面板、899 选集浮层已由 ATV 套
+// （ATVPlayer917.swift）替代删除；此处只留底部抽屉容器常量、面板骨架行组件、
+// 信息/画面两面板与设置 sheet。字幕搜索中心在 CPWorkspaces.swift。
 
 enum CPLayout {
-    /// 播放页 ZStack 的坐标空间名（菜单锚点用）
+    /// 播放页 ZStack 的坐标空间名
     static let space = "cpScreen"
 
     /// 面板统一内边距 / 标题 / 副标题
@@ -25,15 +24,7 @@ enum CPLayout {
     static let drawerSideInset: CGFloat = 16
     static let drawerCorner: CGFloat = 22
 
-    /// (b) 锚定紧凑菜单
-    static let menuWidth: CGFloat = 280
-    static let menuMaxHeight: CGFloat = 300
-    static let menuMinHeight: CGFloat = 120
-    static let menuCorner: CGFloat = 18
-    static let menuGap: CGFloat = 8
-    static let menuEdge: CGFloat = 12
 
-    // 904 旧选集抽屉卡片尺寸常量删（899 浮层自带 metrics）
 
     static func drawerHeight(_ size: CGSize) -> CGFloat {
         (size.width > size.height ? drawerRatioLandscape : drawerRatioPortrait) * size.height
@@ -46,57 +37,18 @@ enum CPLayout {
     }
 }
 
-/// 触发按钮在播放页里的位置，菜单从这里弹出
-struct CPAnchorKey: PreferenceKey {
-    static let defaultValue: [CPPlayerPanel: CGRect] = [:]
-    static func reduce(value: inout [CPPlayerPanel: CGRect], nextValue: () -> [CPPlayerPanel: CGRect]) {
-        value.merge(nextValue()) { $1 }
-    }
-}
-
-extension View {
-    func cpMenuAnchor(_ panel: CPPlayerPanel) -> some View {
-        background(GeometryReader { g in
-            Color.clear.preference(key: CPAnchorKey.self, value: [panel: g.frame(in: .named(CPLayout.space))])
-        })
-    }
-}
-
-// MARK: Phase3 面板组件（尺寸改用 CPLayout）
-
-
-/// 1.23.261 所有面板（抽屉 / 菜单）共用骨架：标题行固定在上，内容可滚动，可选固定底栏；内边距 16。
-/// 外层容器（CPPlayerScreen）负责固定尺寸、毛玻璃底、圆角与出现方式。
-/// 815 侧边面板内嵌旧面板内容时去掉自带标题行（容器已有标题/关闭），trailing 保留
-private struct CPPanelBare815Key: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var cpPanelBare815: Bool {
-        get { self[CPPanelBare815Key.self] }
-        set { self[CPPanelBare815Key.self] = newValue }
-    }
-}
 
 struct CPPanelPage<Content: View, Trailing: View, Footer: View>: View {
     let title: String
     let subtitle: String
     let onClose: () -> Void
     var spacing: CGFloat = 12
-    @Environment(\.cpPanelBare815) private var bare815
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder var content: () -> Content
     @ViewBuilder var footer: () -> Footer
 
     var body: some View {
         VStack(alignment: .leading, spacing: CPLayout.headerSpacing) {
-            if bare815 {
-                HStack(spacing: 10) {
-                    Spacer(minLength: 8)
-                    trailing()
-                }
-            } else {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: CPLayout.titleSize, weight: .semibold)).lineLimit(1)
@@ -115,7 +67,6 @@ struct CPPanelPage<Content: View, Trailing: View, Footer: View>: View {
                 .accessibilityLabel("关闭面板")
                 .hit44(5)
             }
-            }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: spacing) {
                     content()
@@ -125,7 +76,7 @@ struct CPPanelPage<Content: View, Trailing: View, Footer: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             footer()
         }
-        .padding(bare815 ? 0 : CPLayout.padding)
+        .padding(CPLayout.padding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white)
     }
@@ -138,6 +89,7 @@ extension CPPanelPage where Trailing == EmptyView, Footer == EmptyView {
                   trailing: { EmptyView() }, content: content, footer: { EmptyView() })
     }
 }
+
 
 @MainActor
 func cpSelectableRow(icon: String, title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -168,17 +120,6 @@ func cpSelectableRow(icon: String, title: String, detail: String, selected: Bool
     .buttonStyle(.plain)
 }
 
-@MainActor
-func cpValueSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, valueText: String) -> some View {
-    VStack(spacing: 3) {
-        HStack {
-            Text(title).font(.system(size: CPLayout.subtitleSize, weight: .medium))
-            Spacer()
-            Text(valueText).font(.system(size: CPLayout.subtitleSize, design: .rounded).monospacedDigit()).foregroundStyle(.white.opacity(0.55))
-        }
-        Slider(value: value, in: range).tint(.white)
-    }
-}
 
 @MainActor
 func cpOptionChips(_ options: [String], selection: Binding<String>) -> some View {
@@ -234,32 +175,21 @@ func cpNote(_ text: String) -> some View {
 struct CPPanelView: View {
     @ObservedObject var vm: CPPlayerViewModel
     let panel: CPPlayerPanel
-    /// 820 搜索中心词上提播放页，旋转不丢（906 AI助手草稿随页删）
+    /// 820 搜索中心词上提播放页，旋转不丢
     @Binding var subtitleCenterQuery820: String
     @AppStorage("ctl.rotateButton") private var rotateButton851 = true   // 851 显示转屏按钮开关
-
 
     var body: some View {
         Group {
             switch panel {
-            case .episodes:
-                EmptyView()   // 899 选集走全屏浮层
             case .source:
                 sourcePanel
             case .subtitles:
                 CPSubtitleSearchCenter(vm: vm, onClose: { vm.closePanel() }, query: $subtitleCenterQuery820)
-            case .audio:
-                EmptyView()   // 905 音频栏在三栏浮层
             case .display:
                 displayPanel
             case .more:
-                EmptyView()   // 840 更多走 VideoMorePanel（播放页 overlay），不进锚定菜单
-            case .subtitleSettings:
-                EmptyView()   // 905 三栏浮层在播放页主层呈现
-            case .danmakuSettings:
-                EmptyView()   // 901 弹幕浮层在播放页主层呈现
-            case .speed:
-                EmptyView()   // 903 倍速浮层在播放页主层呈现
+                EmptyView()   // 840 更多走 VideoMorePanel（播放页 overlay）
             }
         }
     }
@@ -323,8 +253,6 @@ struct CPPanelView: View {
         }
     }
 }
-
-// 905 旧字幕面板 CPSubtitleSettingsPanel 删净（功能分挂三栏：副字幕/翻译文件/AI 语言/导入）
 
 // MARK: - Hark 设置页（sheet）
 

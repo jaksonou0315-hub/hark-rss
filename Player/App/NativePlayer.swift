@@ -37,7 +37,7 @@ struct PlayerEntry: View {
         let r = current ?? request
         // every engine (AVPlayer, MPV, VLC) plays inside the same player page; a fallback to another engine
         // re-sends the same request, so the id carries a counter to rebuild the view
-        // 1.23.255：全屏播放页换成 CinematicPlayer Phase3 界面（Cinematic/CPPlayerScreen）；旧 PlayerView 保留不再作入口
+        // 1.23.255：全屏播放页换成 CinematicPlayer Phase3 界面（Cinematic/CPPlayerScreen）；旧 PlayerView 已于913删除
         CPPlayerScreen(request: r, onNext: { current = $0; tick += 1 }).id("\(r.id)-\(tick)")
     }
 }
