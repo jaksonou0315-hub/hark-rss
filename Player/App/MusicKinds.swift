@@ -472,6 +472,17 @@ struct MusicSourcesList: View {
                     Task { await store.scan(f); toast(MusicStore.store(for: f).lastResult ?? "「\(f.title)」刷新已结束") }
                 } label: { Label("刷新此文件夹", systemImage: "arrow.clockwise") }
                 if s.kind != .pan115 {
+                    // 949 有未读完/失败名单时显继续读取入口（自动续读没接上可手动点）
+                    if let job949 = MusicStore.store(for: f).tagJob949(for: f) {
+                        Button {
+                            toast("继续读取 \(f.title) 的标签…")
+                            Task { await MusicStore.store(for: f).resumeTagJob949(manual949: true); toast(MusicStore.store(for: f).lastResult ?? "「\(f.title)」标签读取完成") }
+                        } label: {
+                            Label(job949.finished ? "继续读取标签（重试失败 \(job949.failed.count) 首）"
+                                                  : "继续读取标签（\(job949.done.count)/\(job949.total)）",
+                                  systemImage: "tag")
+                        }
+                    }
                     Button { toast("正在读取 \(f.title) 的标签…"); Task { await store.readTags(f); toast(MusicStore.store(for: f).lastResult ?? "「\(f.title)」标签读取完成") } } label: { Label("重新读取标签", systemImage: "tag") }   // 933 结果也提示
                 }
                 MusicKindPicker(folder: f)

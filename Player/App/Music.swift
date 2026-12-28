@@ -352,6 +352,69 @@ final class MusicStore: ObservableObject {
     }
     @Published var scanning: String?
     @Published var lastResult: String?
+    // 949 断点续读：读标签任务持久化（文件夹/总数/已读 id/失败名单），
+    // 被杀重进自动接着读，不用用户再点；失败先跳过、整批完自动重试，
+    // 还失败保留名单明说，菜单可手动重试。文件在各库 root 下。
+    struct TagJob949: Codable {
+        var folderId: UUID
+        var force: Bool
+        var total: Int
+        var done: [String]
+        var failed: [String: String]
+        var finished: Bool
+    }
+    @Published private(set) var tagJob949: TagJob949?
+    private var pendingResume949 = false
+    private var tagFailureNote949: String?
+    private var lastTagFailures949: [String: String] = [:]
+    private var tagJobFile949: URL { root.appendingPathComponent("tag-job949.json") }
+    func tagJob949(for folder: MusicFolder) -> TagJob949? {
+        guard let j = tagJob949, j.folderId == folder.id else { return nil }
+        return j
+    }
+    private func persistTagJob949() {
+        if let j = tagJob949, let d = try? JSONEncoder().encode(j) {
+            try? d.write(to: tagJobFile949, options: .atomic)
+        } else if tagJob949 == nil {
+            try? FileManager.default.removeItem(at: tagJobFile949)
+        }
+    }
+    private func loadTagJob949() {
+        if let d = try? Data(contentsOf: tagJobFile949),
+           let j = try? JSONDecoder().decode(TagJob949.self, from: d) {
+            tagJob949 = j
+        }
+    }
+    /// 949 自动/手动续读入口：未完成任务接着读；已完成但有失败名单则只重试失败的
+    func resumeTagJob949(manual949: Bool = false) async {
+        guard let job = tagJob949, let folder = folders.first(where: { $0.id == job.folderId }) else {
+            if tagJob949 != nil { tagJob949 = nil; persistTagJob949() }
+            return
+        }
+        if job.finished, !manual949 { return }
+        guard scanning == nil else { pendingResume949 = true; return }
+        guard let src = SourceStore.shared.source(folder.sourceId), src.kind != .pan115 else {
+            if manual949 { lastResult = "文件源不可用，暂时不能继续读取标签" }
+            return
+        }
+        let p = SourceStore.shared.provider(for: src)
+        guard !(p is EmbyProvider) else { return }
+        if job.finished {
+            // 手动重试失败名单：把失败 id 从已读里摘出，任务重新打开
+            var j = job
+            j.done.removeAll { job.failed[$0] != nil }
+            j.finished = false
+            tagJob949 = j; persistTagJob949()
+        }
+        activeKind = folder.k
+        scanning = folder.title
+        let n = await tagPass(folder, provider: p, force: job.force)
+        scanning = nil
+        if !stopped(folder.id) {
+            lastResult = "「\(folder.title)」继续读取标签完成，读到 \(n) 首" + (tagFailureNote949.map { "；" + $0 } ?? "")
+        }
+        drainPendingScans881()
+    }
     /// 1.23.50：扫描 / 提示属于哪一类（音乐的只在音乐页显示，有声书的只在有声书页显示…）；nil = 各页都显示
     @Published var activeKind: MusicKind?
     func showsNote(_ k: MusicKind) -> Bool { activeKind == nil || activeKind == k } // 933 nil=各页都显示（原 ==k 把 nil 的错误提示全吞了）
@@ -663,6 +726,11 @@ final class MusicStore: ObservableObject {
                 if fixed > 0 { me.tracks = all }
                 if r.migrated || regrouped || fixed > 0 { me.save() }
                 if me.isBooks { ChannelSplit.cleanMusicHistory() }
+                // 949 被杀重进自动续读：有未完成读标签任务就接着读，不用用户点
+                me.loadTagJob949()
+                if let j = me.tagJob949, !j.finished {
+                    Task { try? await Task.sleep(nanoseconds: 2_000_000_000); await me.resumeTagJob949() }
+                }
             }
         }
     }
@@ -1102,7 +1170,10 @@ final class MusicStore: ObservableObject {
         }
         // 排队期间文件夹被移除的直接丢弃，不扫回已删文件夹
         pendingFolderScans881 = pendingFolderScans881.filter { pair in folders.contains { $0.id == pair.key } }
-        guard !rescanAllRunning881, let next = pendingFolderScans881.first else { return }
+        guard !rescanAllRunning881, let next = pendingFolderScans881.first else {
+            if pendingResume949 { pendingResume949 = false; Task { await resumeTagJob949() } }
+            return
+        }
         pendingFolderScans881[next.key] = nil
         let item = next.value
         Task { await scan(item.folder, mode: item.mode) }
@@ -1961,10 +2032,25 @@ final class MusicStore: ObservableObject {
         guard !(p is EmbyProvider) else { lastResult = "Emby / Jellyfin 的标签由服务器提供"; return }
         activeKind = folder.k
         scanning = folder.title
-        defer { scanning = nil }
+        defer { scanning = nil; drainPendingScans881() }
         let n = await tagPass(folder, provider: p, force: true)
         guard !stopped(folder.id) else { return }
-        lastResult = n > 0 ? "「\(folder.title)」读到 \(n) 首的标签" : "「\(folder.title)」没读到标签"
+        lastResult = (n > 0 ? "「\(folder.title)」读到 \(n) 首的标签" : "「\(folder.title)」没读到标签")
+            + (tagFailureNote949.map { "；" + $0 } ?? "")
+    }
+
+    /// 951 主页菜单「读取标签」：全部音乐文件夹依次读（与文件源同功能，断点续读）
+    func readAllTags951() async {
+        if tagJob949 != nil { await resumeTagJob949(manual949: true); return }
+        guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
+        var skipped951 = false
+        for f in folders where f.k == .music {
+            guard let s = SourceStore.shared.source(f.sourceId) else { continue }
+            if s.kind == .pan115 { skipped951 = true; continue }
+            if SourceStore.shared.provider(for: s) is EmbyProvider { continue }
+            await readTags(f)
+        }
+        if skipped951 { lastResult = (lastResult ?? "标签读取完成") + "（115 不批量读）" }
     }
 
     /// 有声书首页「继续读取标签」/ 下拉：这个类型的所有文件夹里还没读过标签的文件接着读（115、Emby 跳过）
@@ -2038,6 +2124,7 @@ final class MusicStore: ObservableObject {
             }
             pending935 = []
             mvs = all
+            save()   // 949 MV 标签每批落盘，被杀不丢已读
         }
         var done = 0
         for t in need {
@@ -2052,8 +2139,19 @@ final class MusicStore: ObservableObject {
         save()
     }
 
-    private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool, only: Set<String>? = nil) async -> Int {
-        let need = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) && (only?.contains($0.id) ?? true) }
+    private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool, only: Set<String>? = nil, retry949: Bool = false) async -> Int {
+        // 949 整文件夹读标签建/续任务：已读 id 跳过（断点），失败名单单独记
+        let jobActive949 = only == nil
+        var priorDone949 = Set<String>()
+        var total949 = 0
+        var resumed949 = false
+        if jobActive949 {
+            tagFailureNote949 = nil
+            if let j = tagJob949, j.folderId == folder.id, !j.finished {
+                priorDone949 = Set(j.done); total949 = j.total; resumed949 = !priorDone949.isEmpty
+            }
+        }
+        let need = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) && (only?.contains($0.id) ?? true) && !priorDone949.contains($0.id) }
         // CUE 分轨共用一个整轨文件：每个文件只读一次，结果给同文件的所有分轨
         var sibs: [String: [String]] = [:]
         var todo: [MusicTrack] = []
@@ -2062,8 +2160,20 @@ final class MusicStore: ObservableObject {
             sibs[t.file.id, default: []].append(t.id)
         }
         let idsByFirst = Dictionary(todo.map { ($0.id, sibs[$0.file.id] ?? [$0.id]) }, uniquingKeysWith: { a, _ in a })
-        guard !todo.isEmpty else { return 0 }
+        if jobActive949 {
+            if total949 == 0 { total949 = todo.count }
+            if tagJob949?.folderId != folder.id || tagJob949?.finished == true {
+                tagJob949 = TagJob949(folderId: folder.id, force: force, total: total949, done: [], failed: [:], finished: false)
+            }
+            persistTagJob949()
+        }
+        guard !todo.isEmpty else {
+            if jobActive949, tagJob949?.failed.isEmpty != false { tagJob949 = nil; persistTagJob949() }
+            return 0
+        }
         var done = 0, got = 0
+        var failed949: [String: String] = [:]
+        var doneSet949 = priorDone949
         var pending: [(String, FileTags)] = []
         var committedAny935 = false
         var lastCommit = Date()
@@ -2077,22 +2187,64 @@ final class MusicStore: ObservableObject {
             while let (id, tags) = await g.next() {
                 if stopped(fid) { g.cancelAll(); break }
                 done += 1
+                doneSet949.insert(id)
                 if let tags, !tags.isEmpty {
                     for sid in idsByFirst[id] ?? [id] { pending.append((sid, tags)) }
                     got += 1
+                    failed949[id] = nil
+                } else {
+                    // 949 读失败先记名单跳过，不卡整批；整批完自动重试
+                    let name949 = todo.first(where: { $0.id == id })?.file.name ?? id
+                    failed949[id] = name949
                 }
-                if done % 10 == 0 || done == todo.count { scanning = "\(folder.title)（读取标签 \(done)/\(todo.count)）" }
-                // 每 400 首或 15 秒写回一次
+                if done % 10 == 0 || done == todo.count {
+                    let label949 = retry949 ? "重试失败标签" : (resumed949 ? "继续读取标签" : "读取标签")
+                    let shown949 = jobActive949 ? priorDone949.count + done : done
+                    let totalShown949 = jobActive949 ? max(total949, shown949) : todo.count
+                    scanning = "\(folder.title)（\(label949) \(shown949)/\(totalShown949)）"
+                }
+                // 每 400 首或 15 秒写回一次；949 每批落盘+任务进度落盘，被杀最多丢一批
                 if (pending.count >= 400 || (!pending.isEmpty && Date().timeIntervalSince(lastCommit) > 15)) && !MenuGate.isOpen {
                     commitTags(pending, folder: fid, final935: false); pending = []; committedAny935 = true; lastCommit = Date()
+                    save()
+                    if jobActive949, var j = tagJob949 {
+                        j.done = Array(doneSet949); j.failed = failed949; tagJob949 = j; persistTagJob949()
+                    }
+                } else if jobActive949, done % 100 == 0, var j = tagJob949 {
+                    j.done = Array(doneSet949); j.failed = failed949; tagJob949 = j; persistTagJob949()
                 }
                 if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil || t.coverFolder == true; g.addTask(priority: .utility) { (nid, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
             }
         }
-        guard !stopped(fid) else { lastResult = "「\(folder.title)」已移除，读取标签已停止"; return got }
+        if stopped(fid) {
+            if jobActive949, var j = tagJob949 {
+                j.done = Array(doneSet949); j.failed = failed949; tagJob949 = j; persistTagJob949()
+            }
+            lastResult = "「\(folder.title)」已移除，读取标签已停止"; return got
+        }
         if !pending.isEmpty || committedAny935 { commitTags(pending, folder: fid, final935: true) }
         folderEnc[fid] = nil
         save()
+        if jobActive949 {
+            // 949 整批读完自动重试失败的；还失败保留名单明说，菜单可再重试
+            var still949 = failed949
+            if !failed949.isEmpty, !retry949 {
+                let retryGot949 = await tagPass(folder, provider: p, force: true, only: Set(failed949.keys), retry949: true)
+                got += retryGot949
+                still949 = lastTagFailures949
+            }
+            if still949.isEmpty {
+                tagJob949 = nil; persistTagJob949(); tagFailureNote949 = nil
+            } else {
+                var j = tagJob949 ?? TagJob949(folderId: fid, force: force, total: total949, done: [], failed: [:], finished: false)
+                j.done = Array(doneSet949); j.failed = still949; j.finished = true
+                tagJob949 = j; persistTagJob949()
+                let names949 = still949.values.sorted().prefix(5).joined(separator: "、")
+                tagFailureNote949 = "\(still949.count) 首标签读取失败已重试仍失败：\(names949)\(still949.count > 5 ? " 等" : "")，可在文件源菜单继续读取重试"
+            }
+        } else if retry949 {
+            lastTagFailures949 = failed949
+        }
         return got
     }
 

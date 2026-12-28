@@ -959,6 +959,18 @@ struct MusicHomeView: View {
                     runHome552 { Task { await store.rescanAll(.full) } }
                 }
                 MusicSheetSep552()
+                // 951 主页三点菜单常显「读取标签」：点开始读全部，未完成显继续 x/y，失败显重试
+                MusicSheetRow552(title: store.tagJob949.map { $0.failed.isEmpty ? "继续读取标签" : "重试失败标签" } ?? "读取标签",
+                                 icon: "tag",
+                                 subtitle: store.folders.isEmpty ? "还没有音乐文件夹，先在文件源添加"
+                                     : (store.tagJob949.map { $0.failed.isEmpty
+                                         ? "已读 \($0.done.count)/\($0.total) 首，点后接着读"
+                                         : "有 \($0.failed.count) 首读取失败，点后重试" }
+                                        ?? "读取全部音乐标签，断点续读"),
+                                 disabled: store.folders.isEmpty) {
+                    runHome552 { Task { await store.readAllTags951() } }
+                }
+                MusicSheetSep552()
                 MusicSheetRow552(title: "合并分期专辑", icon: "square.stack.3d.up",
                                  subtitle: "把上下集合成一个系列",
                                  value: seriesOn ? "开" : "关") {
@@ -1238,8 +1250,8 @@ struct MusicHomeView: View {
     private var scanCapsule932: String? {
         if podcast { return podStore553.refreshing ? "正在刷新播客订阅…" : nil }
         if radio { return nil }
-        if kind == .music { return store.scanning.map { "正在扫描 \($0)" } }
-        return bookStore.scanning.map { "正在扫描 \($0)" }
+        if kind == .music { return store.scanning.map { $0.contains("继续读取标签") ? $0 : "正在扫描 \($0)" } }
+        return bookStore.scanning.map { $0.contains("继续读取标签") ? $0 : "正在扫描 \($0)" }
     }
 
     /// 用户左右滑停在某一页：把选中状态改过去
@@ -3312,8 +3324,8 @@ private struct ScanCapsuleLabel935: View {
         if transcript933.running { return "文字稿：\(transcript933.progressText)" }
         if opml933.adding { return "OPML 导入中 \(opml933.progress)/\(max(1, opml933.total881))" }
         if pod933.refreshing { return "正在刷新播客订阅…" }
-        if let s = store933.scanning { return "正在扫描 \(s)" }
-        if let s = bookStore933.scanning { return "正在扫描 \(s)" }
+        if let s = store933.scanning { return s.contains("继续读取标签") ? s : "正在扫描 \(s)" }
+        if let s = bookStore933.scanning { return s.contains("继续读取标签") ? s : "正在扫描 \(s)" }
         return nil
     }
 
