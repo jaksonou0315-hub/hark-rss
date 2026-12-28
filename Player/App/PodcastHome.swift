@@ -322,7 +322,8 @@ struct PodSectionHeader: View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(.title3.bold())
             Spacer()
-            Text(trailing)   // 939 去假箭头（不可点）.font(.footnote.weight(.medium))
+            // 939 去假箭头（不可点）；947 注释曾吞 font 修饰符，移出恢复
+            Text(trailing).font(.footnote.weight(.medium))
                 .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27))
         }
         .padding(.top, 18).padding(.bottom, 10) // 675 节头距

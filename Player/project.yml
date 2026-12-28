@@ -23,8 +23,12 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.23.946"
-    CURRENT_PROJECT_VERSION: "1131"
+    # 1.23.947: 946 twice BUILD FAILED with no error lines after 930-942 batch;
+    # Release whole-module frontend peak memory/timeout is prime suspect.
+    # Per-file compilation keeps -O, drops WMO peak, parallelizes across files.
+    SWIFT_COMPILATION_MODE: incremental
+    MARKETING_VERSION: "1.23.947"
+    CURRENT_PROJECT_VERSION: "1132"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""

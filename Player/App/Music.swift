@@ -370,7 +370,14 @@ final class MusicStore: ObservableObject {
         }) { return f }
         guard inherited else { return nil }
         let seg = "/" + dir.name + "/"
-        if let t = tracks.first(where: { $0.sourceId == s.id && (($0.file.meta["dirPath"] ?? "") + "/").contains(seg) }) ?? mvs.first(where: { $0.sourceId == s.id && (($0.file.meta["dirPath"] ?? "") + "/").contains(seg) }) {
+        // 947: split hot expression for type-checker (logic unchanged)
+        func inSeg947(_ t: MusicTrack) -> Bool {
+            guard t.sourceId == s.id else { return false }
+            let dp: String = (t.file.meta["dirPath"] ?? "") + "/"
+            return dp.contains(seg)
+        }
+        let hit947: MusicTrack? = tracks.first(where: inSeg947) ?? mvs.first(where: inSeg947)
+        if let t = hit947 {
             return folders.first { $0.id == t.folderId }
         }
         return nil

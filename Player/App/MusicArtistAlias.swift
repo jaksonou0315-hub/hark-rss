@@ -486,12 +486,18 @@ final class ArtistAlias: ObservableObject {
             UserDefaults.standard.set(mbids, forKey: Self.mbidKey)
             UserDefaults.standard.set(disambs, forKey: Self.disambKey)
         }
-        let mbTodo = all.filter { Self.isLatin($0) && (mb[$0.lowercased()] == nil || (mb[$0.lowercased()]?.isEmpty == true && negExpired933("mb", $0))) && !block.contains($0.lowercased()) }.sorted()
+        // 947: split hot predicates for type-checker (logic unchanged)
+        func mbMissing947(_ n: String) -> Bool {
+            let v: [String]? = mb[n.lowercased()]
+            if v == nil { return true }
+            return v?.isEmpty == true && negExpired933("mb", n)
+        }
+        let mbTodo = all.filter { Self.isLatin($0) && mbMissing947($0) && !block.contains($0.lowercased()) }.sorted()
         await lookMB(mbTodo, 300)
         applyMB()
         var hitRoots = Set<String>()
         for n in all where mb[n.lowercased()]?.isEmpty == false { hitRoots.insert(find(n)) }
-        let mbTodo2 = all.filter { !Self.isLatin($0) && (mb[$0.lowercased()] == nil || (mb[$0.lowercased()]?.isEmpty == true && negExpired933("mb", $0))) && !block.contains($0.lowercased()) && !hitRoots.contains(find($0)) }.sorted()
+        let mbTodo2 = all.filter { !Self.isLatin($0) && mbMissing947($0) && !block.contains($0.lowercased()) && !hitRoots.contains(find($0)) }.sorted()
         await lookMB(mbTodo2, 200)
         applyMB()
         mergeNicknames(mb)

@@ -1900,3 +1900,5 @@
 - 1.23.945 (1130): 944编译修复（Show errors无error主行只有Providers285/295片段；两行本身无actor/类型/作用域问题，最可能为287/297恒成功cast新工具链诊断。deleteRemote/putFile改走HTTP.request、resp.statusCode直读；同类隐患：MYZ shelfLongMenu/detailMenu加@MainActor消isBridged非隔离调用、播客enqueue939去显式@MainActor嵌套标注、ReadingStore continuation闭包MainActor.assumeIsolated、MusicView artistBgCover加@MainActor。只修编译不改设计）。
 
 - 1.23.946 (1131): 945唯一error编译修复（MusicPodcast.swift:592 refreshCancel939 actor隔离：enqueue939嵌套函数在TaskGroup闭包内丢MainActor隔离，改分批4路、取消检查回refreshAll本体；只修编译不改设计）。
+
+- 1.23.947 (1132): 946两次BUILD FAILED无error行深查只修编译（四路扫930-946：重复符号/actor隔离/Sendable/switch穷尽/泛型/初始化标签/删符号残留/资源链接xcodegen全阴性；唯一真阳性PodcastHome:325注释吞font已移出恢复。最可疑Release整模块编译frontend超时/OOM——943-945逐轮修error时慢文件未编完，946无error后跑满全程被杀无诊断。修：project.yml SWIFT_COMPILATION_MODE incremental单文件编译保-O降WMO内存峰值；拆最热表达式Music owner/Library enrich/MusicArtistAlias mbTodo谓词落命名函数+显式类型，逻辑不变。不改设计。残留：若仍失败需CI日志尾确认失败命令（SwiftCompile/Ld/前置fetch步骤），Show errors grep过滤会漏ld/rsync类。未真机验。）

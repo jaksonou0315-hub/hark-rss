@@ -570,11 +570,16 @@ final class LibraryStore: ObservableObject {
         // 1.23.29/30：TMDB 查不到详情的片子记下来，以后启动不再批量重查（以前每次开 App 都「补全分类 剩余 100 多」）；
         // 进入这部片的详情页时再查一次，只查这一次（enrichOnDetail）
         var failed = (UserDefaults.standard.dictionary(forKey: "enrich.failed") as? [String: Date]) ?? [:]
-        let todo = items.filter { it in
-            failed[it.id] == nil && (it.tmdbId ?? 0) > 0 && (it.certification == nil || it.genres == nil || it.keywords == nil || !(it.keywords ?? []).contains("#v4")
-                || (!it.isTV && Groupings.isBL(it) && !(it.keywords ?? []).contains("#v5")))   // BL films: fetch runtime once for 微电影
-                && !(it.files.allSatisfy { prefetchOff.contains($0.sourceId) })
+        // 947: split hot predicate for type-checker (logic unchanged)
+        func needsEnrich947(_ it: LibraryItem) -> Bool {
+            guard failed[it.id] == nil, (it.tmdbId ?? 0) > 0 else { return false }
+            let kw: [String] = it.keywords ?? []
+            let missing947: Bool = it.certification == nil || it.genres == nil || it.keywords == nil || !kw.contains("#v4")
+            let bl947: Bool = !it.isTV && Groupings.isBL(it) && !kw.contains("#v5")   // BL films: fetch runtime once for 微电影
+            guard missing947 || bl947 else { return false }
+            return !it.files.allSatisfy { prefetchOff.contains($0.sourceId) }
         }
+        let todo = items.filter(needsEnrich947)
         var changed = 0
         var pending: [String: TMDBDetails] = [:]
         var lastFlush = Date()
