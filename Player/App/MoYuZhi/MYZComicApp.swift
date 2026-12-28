@@ -119,17 +119,17 @@ enum ReadMode: String, CaseIterable, Identifiable {
 
 /// 940 删除文案说真话：网盘书删源 = 网盘文件一起删；本机导入只删 App 内副本，
 /// 原文件（「文件」/共享文件夹里那份）App 动不了，不再写「源文件一起删掉」骗人
-private func mangaDeleteSourceLabel940(_ b: Book?) -> String {
+@MainActor private func mangaDeleteSourceLabel940(_ b: Book?) -> String {
     guard let b, MYZBridge.isBridged(b.id) else { return "删除 App 内副本" }
     return "从源文件删除"
 }
-private func mangaDeleteSourceSub940(_ b: Book) -> String {
+@MainActor private func mangaDeleteSourceSub940(_ b: Book) -> String {
     MYZBridge.isBridged(b.id) ? "网盘上的源文件一起删掉" : "只删 App 内副本，原文件保留"
 }
-private func mangaRemoveSub940(_ b: Book) -> String {
+@MainActor private func mangaRemoveSub940(_ b: Book) -> String {
     MYZBridge.isBridged(b.id) ? "源文件保留，漫画页面不再显示" : "删 App 内副本，原文件保留，页面不再显示"
 }
-private func mangaDeleteMessage940(_ b: Book?) -> String {
+@MainActor private func mangaDeleteMessage940(_ b: Book?) -> String {
     guard let b, MYZBridge.isBridged(b.id) else {
         return "只在漫画页面移除：删掉 App 内副本，原文件保留，漫画页面不再显示。删除 App 内副本：副本和阅读进度一起删，原文件不在 App 里、不会被删除。"
     }
@@ -3476,7 +3476,7 @@ struct ReaderView: View {
     @State private var sessionMode940: ReadMode?
     private var mode: ReadMode {
         get { sessionMode940 ?? globalMode940 }
-        set { sessionMode940 = nil; globalMode940 = newValue }
+        nonmutating set { sessionMode940 = nil; globalMode940 = newValue }
     }
     @AppStorage("cruiseSeconds") private var cruiseSeconds = 5
     @AppStorage("translateEngine") private var engine: TranslateMode = .local

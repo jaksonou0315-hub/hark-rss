@@ -199,13 +199,13 @@ struct MusicArtist: Identifiable {
 }
 
 /// 935 派生结果（专辑/歌手分组）快照与结果：纯函数后台算，切页不再主线程同步重建 5000 首分组排序
-private struct MusicDerived935 {
+struct MusicDerived935 {
     var tracks: [MusicTrack]
     var albums: [MusicAlbum]
     var artists: [String: [MusicAlbum]]
     var albumById: [String: MusicAlbum]
 }
-private struct MusicDerivedSnapshot935 {
+struct MusicDerivedSnapshot935 {
     var kind: MusicKind
     var pool: [MusicTrack]
     var owners: [String: UUID]?
@@ -220,7 +220,7 @@ private struct MusicDerivedSnapshot935 {
     var ownTracks: [MusicTrack]
     var isBooks: Bool
 }
-private struct MusicPrewarm935 {
+struct MusicPrewarm935 {
     var owners: [String: UUID]
     var derived: MusicDerived935
     var artists: [MusicArtist]?

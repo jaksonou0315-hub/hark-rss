@@ -798,7 +798,7 @@ struct MusicHomeV2: View {
             func add(_ c: String?) {
                 if let c, !c.isEmpty, !covers.contains(c) { covers.append(c) }
             }
-            add(photo)
+            add(ArtistPhotoStore.cachedPhoto(ArtistAlias.canon(a.name)))
             add(tracks.max { (user.plays[$0.id] ?? 0) < (user.plays[$1.id] ?? 0) }?.cover)
             a.albums.forEach { add($0.cover) }
             tracks.forEach { add($0.cover) }

@@ -128,7 +128,7 @@ enum MenuGate {
 
 extension View {
     /// 和 .contextMenu 一样，只是菜单打开期间锁住后台刷新
-    func lockedContextMenu<M: View>(@ViewBuilder menuItems: () -> M) -> some View {
+    func lockedContextMenu<M: View>(@ViewBuilder menuItems: @escaping () -> M) -> some View {
         // 1.23.47：连「挂菜单的格子」一起冻住。以前只冻菜单内容，格子本身被重绘（音乐进度、片库刷新）时
         // SwiftUI 仍会把菜单整个交给 UIKit 更新一次，菜单就滚回顶部（用户录屏 2026-12-07）。
         MenuFreeze(content: LockedContextMenu941(content: self, menuItems: menuItems))

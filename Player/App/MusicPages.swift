@@ -210,6 +210,7 @@ struct MusicAlbumView: View {
     @Environment(\.horizontalSizeClass) private var hSize
     // 745 专辑页背景改用户 ArtworkBackground 取色（播放/主页/常听二级页仍走引擎）
     private var aid: String { job.moved[albumId] ?? albumId }
+    private var album935: MusicAlbum? { store.album(aid) }
     private func sel(_ t: MusicTrack) -> MusicSelect {
         MusicSelect(on: selecting, picked: picked.contains(t.id),
                     toggle: { if picked.contains(t.id) { picked.remove(t.id) } else { picked.insert(t.id) } },
@@ -687,7 +688,7 @@ struct MusicAlbumMoreSheet: View {
                     }
                 }
                 MusicSheetGroup552 {
-                    MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") { run(onSelect) }
+                    MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") { run { onSelect() } }
                 }
                 if !tracks.isEmpty, !isRadio {
                     MusicSheetGroup552(last: true) {
@@ -1010,21 +1011,7 @@ struct MusicArtistView: View {
                                                .init(color: .clear, location: 1)],
                                        startPoint: .top, endPoint: .bottom)
                     }
-                    .overlay(alignment: .bottom) {
-                        Text(ArtistAlias.display(name))
-                            .font(.system(size: 34, weight: .heavy))
-                            // 818 名字压照片底部渐隐区：按背景明暗翻墨（浅照黑字），影取反色保边缘
-                            .foregroundStyle(ink806)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2).minimumScaleFactor(0.6)
-                            .shadow(color: (darkArt791 ? Color.black : Color.white).opacity(0.55), radius: 12, y: 2)
-                            .shadow(color: (darkArt791 ? Color.black : Color.white).opacity(0.35), radius: 3, y: 1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 16).padding(.bottom, 14)
-                            .modifier(MusicHeaderTitle())
-                            .musicStagger(shown, 0, reduceMotion)
-                            .allowsHitTesting(false)
-                    }
+                    .overlay(alignment: .bottom) { artistHeroName944(name) }
                     .modifier(ArtistParallaxHero(height: heroH))
                 VStack(alignment: .leading, spacing: 0) {   // 889 iPad 窄窗单栏：hero 全宽不变，下方限宽居中；手机 compact 原样
                     artistHead(name: name, all: all)
@@ -1106,11 +1093,7 @@ struct MusicArtistView: View {
                                ink806: ink806)   // 818 选择条 accent 随背景明暗
             }
         }
-        .onAppear { if !shown { shown = true }; ArtworkPrefetch.hero(store.album(aid)?.cover) }   // 935 预取从 init 移到出现时
-        .onChange(of: album935?.id) { _, id in
-            // 935 专辑实体消失（删除/合并/同步）菜单与多选一并清，专辑回来不复活残菜单
-            if id == nil { showMore = false; selecting = false; picked = [] }
-        }
+        .onAppear { if !shown { shown = true } }
         // 781 歌手详情是 ArtworkBackground 取色页（非白页）：根部显式清白页标记，
         // 从白页推入也不串色——背景/文字/⋯菜单/选择条/行菜单保持原样（常听歌曲等白二级页自挂 whitePage758）
         // 785 同专辑页：连浅色环境一起清回深色，免兜底浅灰闪/整页浅灰与顶栏黑字；
@@ -1126,6 +1109,22 @@ struct MusicArtistView: View {
     // 加入歌单/缓存；组卡选择歌曲…/编辑歌手信息›。编辑弹窗（头带返回钮）：
     // 资料组更换照片/修改分类›/重新读取标签，合并组合并/取消合并（白字+右值
     // 「N 个名字」，名字串进确认弹窗），删除全部源文件唯一红字垫底+说明小字。
+    // 944 hero 名字层拆出（原内联链 type-check 超时），数值不变
+    private func artistHeroName944(_ name: String) -> some View {
+        Text(ArtistAlias.display(name))
+            .font(.system(size: 34, weight: .heavy))
+            .foregroundStyle(ink806)
+            .multilineTextAlignment(.center)
+            .lineLimit(2).minimumScaleFactor(0.6)
+            .shadow(color: (darkArt791 ? Color.black : Color.white).opacity(0.55), radius: 12, y: 2)
+            .shadow(color: (darkArt791 ? Color.black : Color.white).opacity(0.35), radius: 3, y: 1)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16).padding(.bottom, 14)
+            .modifier(MusicHeaderTitle())
+            .musicStagger(shown, 0, reduceMotion)
+            .allowsHitTesting(false)
+    }
+
     private func menuSheet552(name: String, all: [MusicTrack], albumCount: Int, cover: String?) -> some View {
         // 745 不再喂共享引擎，菜单 tint 不读引擎主色（会是上一页颜色），改中性深灰
         return MusicSheet552(tint: Color(white: 0.16), glass787: true, onClose: { closeMenu548() }) {

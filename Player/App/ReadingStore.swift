@@ -723,7 +723,7 @@ final class ReadingStore: ObservableObject {
 
     private var queue: [ReadFolder] = []
     private var scanning = false
-    private var waiters933: [UUID: [CheckedContinuation<String, Never>]] = [:]
+    private var waiters933: [String: [CheckedContinuation<String, Never>]] = [:]
 
     func enqueue(_ f: ReadFolder) {
         if !queue.contains(where: { $0.id == f.id }) { queue.append(f); ReadImport.shared.folder(f, .queued) }
@@ -743,7 +743,7 @@ final class ReadingStore: ObservableObject {
             }
         }
     }
-    private func resolveWaiters933(_ id: UUID, _ msg: String) {
+    private func resolveWaiters933(_ id: String, _ msg: String) {
         for c in waiters933.removeValue(forKey: id) ?? [] { c.resume(returning: msg) }
     }
 

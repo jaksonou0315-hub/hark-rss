@@ -254,7 +254,7 @@ final class Library {
     }
 
     /// 去重键：文件 = 文件名小写|字节数（与 sourceKey875 同口径）；文件夹只按名（内容大小要遍历，入库后再按 sourceKey875 精确去重）
-    static func importKey881(_ url: URL) -> String {
+    nonisolated static func importKey881(_ url: URL) -> String {
         if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
             return "folder|" + url.lastPathComponent.lowercased() + "|" + url.deletingLastPathComponent().path
         }
