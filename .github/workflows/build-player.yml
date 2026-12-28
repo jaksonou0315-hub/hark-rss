@@ -67,6 +67,10 @@ jobs:
         run: |
           grep -n "error:" build.log | sort -u | head -80 || true
           grep -E -A3 "duplicate symbol|Undefined symbols" build.log | head -60; grep "ld: " build.log | head || true
+          echo "== failed command =="
+          grep -n -B2 -A10 -E "The following build commands failed|BUILD FAILED|Command .* failed" build.log | head -120 || true
+          echo "== tail -200 build.log =="
+          tail -200 build.log || true
       - name: Package IPA
         run: |
           mkdir -p Payload
