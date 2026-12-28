@@ -46,6 +46,8 @@ enum MusicGrouping {
             s = ns.substring(to: m.range.location).trimmingCharacters(in: CharacterSet(charactersIn: " -_:·"))
         }
         let r = (s, disc)
+        // 935 归一缓存设上限：原只增不减，长期运行/大曲库内存持续涨；满了整表清重算
+        if normCache.count > 8192 { normCache.removeAll() }
         normCache[raw] = r
         return r
     }
@@ -308,9 +310,15 @@ extension MusicStore {
 
     /// 专辑页/OST 页多选「合并为一张」（690）：并到歌最多的那张，记住（重扫、读标签都不拆开）
     func mergeAlbums(_ keys: [String]) {
-        let picked = keys.compactMap { k in tracks.first { $0.albumKey == k } }
+        // 935 一次遍历找每组首曲（原每 key 全表 first 扫 + filter 内 keys.contains 线性查，O(n×k)）
+        let keySet935 = Set(keys)
+        var firstByKey935: [String: MusicTrack] = [:]
+        for t in tracks where keySet935.contains(t.albumKey) && firstByKey935[t.albumKey] == nil {
+            firstByKey935[t.albumKey] = t
+        }
+        let picked = keys.compactMap { firstByKey935[$0] }
         guard picked.count >= 2 else { return }
-        let count = Dictionary(grouping: tracks.filter { keys.contains($0.albumKey) }, by: \.albumKey).mapValues(\.count)
+        let count = Dictionary(grouping: tracks.filter { keySet935.contains($0.albumKey) }, by: \.albumKey).mapValues(\.count)
         guard let target = picked.max(by: { (count[$0.albumKey] ?? 0) < (count[$1.albumKey] ?? 0) }) else { return }
         let targetAuto = target.groupAuto ?? target.albumKey
         var m = MusicGrouping.loadMerges()

@@ -335,8 +335,9 @@ final class PodToast: ObservableObject {
         gen += 1
         let g: Int = gen
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { text = t }
+        let secs939: Double = min(6, max(1.7, Double(t.count) * 0.12))   // 939 长句读得完
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_700_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(secs939 * 1_000_000_000))
             guard g == PodToast.shared.gen else { return }
             withAnimation(.easeOut(duration: 0.25)) { PodToast.shared.text = nil }
         }
@@ -359,7 +360,12 @@ final class PodUnsubscribe660: ObservableObject {
             self.targetID = id
         }
     }
-    func register(_ id: UUID) { if !hosts.contains(id) { hosts.append(id) }; activeHost = hosts.last }
+    func register(_ id: UUID) {
+        // 939 每次出现都移到队尾：确认框只弹在当前可见页，不被隐藏搜索页抢锚点
+        hosts.removeAll { $0 == id }
+        hosts.append(id)
+        activeHost = hosts.last
+    }
     func unregister(_ id: UUID) { hosts.removeAll { $0 == id }; activeHost = hosts.last }
     func clear() { targetID = nil; targetTitle = "" }
 }
@@ -374,6 +380,8 @@ private struct PodToastHost: ViewModifier {
                 Text(t)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(PodTheme.ink)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 340)
                     .padding(.horizontal, 15).padding(.vertical, 8)
                     .podGlassCapsule()
                     .padding(.top, 8)
@@ -490,6 +498,7 @@ struct PodcastSourcesPage: View {
     @State private var newFeed = ""
     @State private var removing: PodcastShow?
     @State private var working: Set<UUID> = []
+    @State private var openShow939: UUID?
 
     private var bad677: Int { store.failedCount }
 
@@ -504,20 +513,28 @@ struct PodcastSourcesPage: View {
                 ForEach(store.shows) { show in row677(show) }
             } header: {
                 HStack {
-                    Text(bad677 == 0 ? "全部正常" : "\(store.shows.count - bad677) 个正常 · \(bad677) 个异常")
+                    Text(bad677 == 0
+                         ? (store.shows.contains { $0.checked == nil } ? "还没检查过，下拉刷新" : "全部正常")
+                         : "\(store.shows.count - bad677) 个正常 · \(bad677) 个异常")
                         .foregroundStyle(bad677 == 0 ? Color(red: 0.42, green: 0.34, blue: 0.27)
                                                      : Color(red: 0.75, green: 0.22, blue: 0.17))
                     Spacer()
-                    Text("下拉刷新全部").foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27).opacity(0.7))
+                    if store.refreshing {
+                        Button("取消刷新") { store.cancelRefreshAll939() }
+                            .foregroundStyle(Color(red: 0.75, green: 0.22, blue: 0.17))
+                    } else {
+                        Text("下拉刷新全部").foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27).opacity(0.7))
+                    }
                 }
                 .font(.footnote).textCase(nil)
             }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .refreshable { await store.refreshAll() }
+        .refreshable { await store.refreshAll(announce933: true) }
         .contentMargins(.bottom, 110, for: .scrollContent)
         .podPage("播客源管理")
+        .navigationDestination(item: $openShow939) { id in MusicRouteView(route: .podcast(id)) }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -546,7 +563,11 @@ struct PodcastSourcesPage: View {
 
     private func row677(_ show: PodcastShow) -> some View {
         let busy677: Bool = working.contains(show.id)
-        return Button { if show.failed != nil && !busy677 { retry(show.id) } } label: {
+        return Button {
+            if busy677 { return }
+            if show.failed != nil { retry(show.id) }
+            else { openShow939 = show.id }   // 939 正常行点按进节目页，不再假箭头
+        } label: {
             HStack(spacing: 12) {
                 MusicCover(cover: show.artwork, size: 46, corner: 10, gen: (show.title, show.author))
                 VStack(alignment: .leading, spacing: 2) {
@@ -559,7 +580,7 @@ struct PodcastSourcesPage: View {
                                                      : Color(red: 0.75, green: 0.22, blue: 0.17))
                             .frame(width: 7, height: 7)
                         Text(show.failed == nil ? "正常 · " + PodText.ago(show.checked ?? show.updated) + "检查"
-                                                : "无法访问 · 点按处理")
+                                                : "无法访问 · 点按重试")
                             .font(.caption)
                             .foregroundStyle(show.failed == nil ? Color(red: 0.42, green: 0.34, blue: 0.27)
                                                                 : Color(red: 0.75, green: 0.22, blue: 0.17))
@@ -581,7 +602,7 @@ struct PodcastSourcesPage: View {
         .listRowBackground(rowBG677)
         .swipeActions(edge: .trailing) {
             Button("移除", role: .destructive) { removing = show }
-            Button("更换地址") { newFeed = show.feed; changing = show }
+            Button("更换地址") { if !busy677 { newFeed = show.feed; changing = show } }
                 .tint(Color(red: 0.42, green: 0.34, blue: 0.27))
         }
     }
@@ -605,7 +626,7 @@ struct PodcastSourcesPage: View {
         working.insert(id)
         Task {
             do { try await store.changeFeed(id, to: feed); PodToast.shared.show("已更换 RSS 地址") }
-            catch { PodToast.shared.show(PodcastStore.mapError(error) == .network ? "网络错误，没有更换" : "这个地址读不出单集，没有更换") }
+            catch { PodToast.shared.show(PodcastStore.mapError(error) == .network ? "网络错误，没有更换" : PodcastStore.failText(error) + "，没有更换") }
             working.remove(id)
         }
     }
@@ -626,7 +647,9 @@ struct PodcastHistoryPage: View {
     }
 
     private var rows: [Row] {
-        var out: [Row] = store.imports.map { r in
+        // 939 同节目多条导入只留最新一条，计数不虚高
+        var seen939 = Set<UUID>()
+        var out: [Row] = store.imports.filter { seen939.insert($0.showId).inserted }.map { r in
             Row(id: r.id.uuidString, showId: store.show(r.showId) != nil ? r.showId : nil, title: r.title, artwork: r.artwork, via: r.via, date: r.date)
         }
         let recorded = Set(store.imports.map(\.showId))
@@ -667,7 +690,17 @@ struct PodcastHistoryPage: View {
         if let id = r.showId {
             NavigationLink(value: MusicRoute.podcast(id)) { rowBody(r, m) }.buttonStyle(PodPressStyle())
         } else {
-            rowBody(r, m).opacity(0.6)
+            HStack(spacing: 8) {
+                rowBody(r, m).opacity(0.6)
+                VStack(spacing: 4) {
+                    Text("已取消订阅").font(.system(size: m.f(11))).foregroundStyle(PodTheme.ink2)
+                    NavigationLink(value: MusicRoute.podcastPage(.add)) {
+                        Text("重新添加").font(.system(size: m.f(12), weight: .semibold))
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 
@@ -703,6 +736,7 @@ struct PodcastHistoryPage: View {
     @Published var result676: PodImportResult676?
     @Published var retrying680: Set<UUID> = []
     @Published var fileError881: String?
+    var task939: Task<Void, Never>?
     private init() {}
 }
 
@@ -731,7 +765,10 @@ struct PodcastOPMLPage: View {
                         Button { picking = true } label: { Text(session881.reading881 ? "读取中…" : "选择文件").fontWeight(.bold) }
                             .buttonStyle(PodSecondaryStyle(height: m.f(52)))
                             .disabled(adding || session881.reading881)
-                        Button { if let s = UIPasteboard.general.string { session881.text = s } } label: { Text("从剪贴板粘贴") }
+                        Button {
+                            if let s = UIPasteboard.general.string, !s.trimmed.isEmpty { session881.text = s; session881.fileError881 = nil }
+                            else { session881.fileError881 = "剪贴板是空的，先复制 OPML 文本再粘贴" }   // 933 空剪贴板明说
+                        } label: { Text("从剪贴板粘贴") }
                             .buttonStyle(PodSecondaryStyle(height: m.f(52)))
                             .disabled(adding || session881.reading881)
                     }
@@ -820,7 +857,14 @@ struct PodcastOPMLPage: View {
 
     private func parse(sourceName881: String? = nil) {
         guard !session881.adding else { return }   // 881 添加中不换批，进度与列表对齐
-        session881.items = PodcastStore.parseOPML(session881.text)
+        let parsed939 = PodcastStore.parseOPML939(session881.text)
+        session881.items = parsed939.items
+        if parsed939.incomplete || parsed939.skippedNoFeed > 0 {
+            var msg939 = ""
+            if parsed939.incomplete { msg939 += "文件可能不完整，只读到 \(parsed939.items.count) 个订阅源。" }
+            if parsed939.skippedNoFeed > 0 { msg939 += "\(parsed939.skippedNoFeed) 个条目没有 RSS 地址，已跳过。" }
+            session881.fileError881 = msg939
+        }
         session881.parsed = true
         session881.done = [:]
         session881.progress = 0
@@ -829,8 +873,6 @@ struct PodcastOPMLPage: View {
             let msg = (sourceName881.map { "\($0)：" } ?? "") + "没有找到订阅源"
             session881.fileError881 = msg
             PodToast.shared.show(msg)
-        } else {
-            session881.fileError881 = nil
         }
     }
 
@@ -852,6 +894,10 @@ struct PodcastOPMLPage: View {
         }
         .buttonStyle(PodPrimaryStyle(height: m.f(52), enabled: fresh > 0 && !adding))
         .disabled(fresh == 0 || adding)
+        if adding {
+            Button("取消导入") { session881.task939?.cancel() }
+                .buttonStyle(PodSecondaryStyle(height: m.f(48)))
+        }
     }
 
     private func itemRow(_ it: PodcastStore.OPMLItem, _ m: PodMetrics) -> some View {
@@ -886,22 +932,30 @@ struct PodcastOPMLPage: View {
         let list: [PodcastStore.OPMLItem] = newItems
         guard !list.isEmpty else { return }
         // 676 批量结果：已订阅的先记重复跳过，成功/失败逐条收集
-        let dup676: [PodImportItem676] = items.compactMap { it in
+        var dup676: [PodImportItem676] = items.compactMap { it in
             guard let exId = store.subscribed(it.feed) else { return nil }
             let ex = store.show(exId)
             return PodImportItem676(title: ex?.title ?? it.title, artwork: ex?.artwork, url: it.feed)
         }
         session881.adding = true; session881.progress = 0; session881.total881 = list.count
-        Task {
+        // 933 离页有进度胶囊、完成有结果提示（原离页无声）
+        MusicToast851.shared.show("开始导入 OPML（\(list.count) 个），可离开本页，进度在底部胶囊", seconds: 3.5)
+        session881.task939 = Task {
             var ok676: [PodImportItem676] = []
             var failed676: [PodImportItem676] = []
             for it in list {
+                if Task.isCancelled { break }   // 939 可取消
                 do {
                     var s = try await PodcastStore.fetch(it.feed)
                     if s.title.isEmpty { s.title = it.title }
-                    store.add(s, via: "OPML", link: nil)
+                    let added939 = store.add939(s, via: "OPML", link: nil)
                     session881.done[it.feed] = true
-                    ok676.append(PodImportItem676(title: s.title, artwork: s.artwork, url: it.feed))
+                    if added939.isNew {
+                        ok676.append(PodImportItem676(title: s.title, artwork: s.artwork, url: it.feed))
+                    } else {
+                        // 939 官网 alternate 解析到已订阅 RSS：计重复不假报成功
+                        dup676.append(PodImportItem676(title: s.title, artwork: s.artwork, url: it.feed))
+                    }
                 } catch {
                     session881.done[it.feed] = false
                     failed676.append(PodImportItem676(title: it.title, artwork: nil, url: it.feed, reason: PodcastStore.failText(error)))
@@ -910,6 +964,9 @@ struct PodcastOPMLPage: View {
             }
             session881.adding = false
             session881.result676 = PodImportResult676(kind: .batch(ok: ok676, dup: dup676, failed: failed676))
+            MusicToast851.shared.show("OPML 导入完成：成功 \(ok676.count) 个"
+                + (dup676.isEmpty ? "" : "，已订阅跳过 \(dup676.count) 个")
+                + (failed676.isEmpty ? "" : "，失败 \(failed676.count) 个（回导入页看原因）"), seconds: 5)
         }
     }
 
@@ -966,11 +1023,11 @@ struct PodcastExportOPMLPage: View {
                         .font(.system(size: m.f(15))).foregroundStyle(PodTheme.ink2)
                         .multilineTextAlignment(.center).frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: m.f(12)) {
-                        Text("共 \(store.shows.count) 个订阅").font(.system(size: m.f(19), weight: .bold))
-                        if store.shows.isEmpty {
+                        Text("共 \(store.shelf.count) 个订阅").font(.system(size: m.f(19), weight: .bold))
+                        if store.shelf.isEmpty {
                             Text("还没有订阅，先添加播客再导出。").font(.system(size: m.f(14))).foregroundStyle(PodTheme.ink2)
                         } else {
-                            ForEach(store.shows) { s in
+                            ForEach(store.shelf) { s in
                                 HStack(spacing: m.f(12)) {
                                     MusicCover(cover: s.artwork, size: m.f(44), corner: m.f(10))
                                     Text(s.title).font(.system(size: m.f(14), weight: .medium))
@@ -986,14 +1043,14 @@ struct PodcastExportOPMLPage: View {
                     ShareLink(item: PodcastOPMLFile(text: store.exportOPML()), preview: SharePreview("拾音订阅.opml")) {
                         Text("导出 OPML")
                             .font(.system(size: m.f(16), weight: .semibold))
-                            .foregroundStyle(store.shows.isEmpty ? PodTheme.ink.opacity(0.55) : Color.white)
+                            .foregroundStyle(store.shelf.isEmpty ? PodTheme.ink.opacity(0.55) : Color.white)
                             .frame(maxWidth: .infinity)
                             .frame(height: max(44, m.f(52)))
-                            .background { Capsule().fill(store.shows.isEmpty ? PodTheme.ink.opacity(0.28) : PodTheme.ink) }
+                            .background { Capsule().fill(store.shelf.isEmpty ? PodTheme.ink.opacity(0.28) : PodTheme.ink) }
                             .contentShape(Capsule())
                     }
                     .buttonStyle(PodPressStyle())
-                    .disabled(store.shows.isEmpty)
+                    .disabled(store.shelf.isEmpty)
                 }
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)

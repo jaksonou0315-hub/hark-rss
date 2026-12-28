@@ -23,17 +23,20 @@ final class MusicEditCenter: ObservableObject {
     @Published var photoFor: String?
     @Published var pickPhoto = false
     /// 785 打开时所在页是否音乐白页（宿主在根部/播放层，入口页环境传不进来，
-    /// 调用方按钮处捕获；白页进编辑/刮削弹窗白底深字，深页进原海军蓝）
+    /// 调用方按钮处捕获；白页进编辑/刮削弹窗白底深字，深页进统一玻璃深底）
     @Published private(set) var white785 = false
 
+    private var gen935 = 0
     func show(_ s: Sheet, white785: Bool = false) {
         self.white785 = white785
-        // 等长按菜单收起再弹
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.sheet = s }
+        gen935 += 1; let g = gen935
+        // 等长按菜单收起再弹；935 代次：连点只弹最后一次，旧延迟不覆盖新弹窗
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if self.gen935 == g { self.sheet = s } }
     }
     func pickCover(_ albumKey: String) {
         photoFor = albumKey
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.pickPhoto = true }
+        gen935 += 1; let g = gen935
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if self.gen935 == g { self.pickPhoto = true } }
     }
 }
 
@@ -84,9 +87,16 @@ struct MusicEditHost: ViewModifier {
             .onChange(of: item) { _, it in
                 guard let it, let key = c.photoFor else { return }
                 Task {
+                    // 933 相册换封面失败明说（原 loadTransferable/setAlbumCover 失败全静默）
                     if let d = try? await it.loadTransferable(type: Data.self) {
-                        _ = MusicStore.shared.setAlbumCover(key, data: d, manual: true)
-                        MusicPlayer.shared.refreshInfo(MusicStore.allTracks.filter { $0.albumKey == key })
+                        if MusicStore.shared.setAlbumCover(key, data: d, manual: true) {
+                            MusicPlayer.shared.refreshInfo(MusicStore.allTracks.filter { $0.albumKey == key })
+                            MusicToast851.shared.show("封面已更换")
+                        } else {
+                            MusicToast851.shared.show("这张图用不了，换一张试试", seconds: 3.5)
+                        }
+                    } else {
+                        MusicToast851.shared.show("没能读取这张照片，封面没换", seconds: 3.5)
                     }
                     item = nil
                     c.photoFor = nil
@@ -138,7 +148,7 @@ struct MusicAlbumEditSheet: View {
                     TextField("专辑艺人", text: $artist).tint(.textSelection833)
                     TextField("年份", text: $year).tint(.textSelection833).keyboardType(.numberPad)
                 } header: { Text("\(album.tracks.count) 首") } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
-            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
             .navigationTitle("编辑专辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -177,7 +187,7 @@ struct MusicTrackEditSheet: View {
 
     private func row(_ label: String, _ text: Binding<String>, num: Bool = false) -> some View {
         HStack {
-            Text(label).foregroundStyle(.secondary).frame(width: 72, alignment: .leading)
+            Text(label).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 72, alignment: .leading)
             TextField(label, text: text).tint(.textSelection833).keyboardType(num ? .numberPad : .default)
         }
     }
@@ -200,7 +210,7 @@ struct MusicTrackEditSheet: View {
                 Section {
                     Button { MusicEditCenter.shared.show(.scrape(track), white785: white785); dismiss() } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                 }
-            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
             .navigationTitle("编辑标签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

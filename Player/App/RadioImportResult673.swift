@@ -51,6 +51,9 @@ struct RadioImportResultView673: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // 938 重试 / 保存中不关页，结果要看得见
+                .disabled(busy)
+                .opacity(busy ? 0.4 : 1)
                 .accessibilityLabel("关闭")
                 Spacer()
             }
@@ -65,12 +68,24 @@ struct RadioImportResultView673: View {
     // MARK: 单个成功
     private func singleOK(_ s: RadioStation) -> some View {
         VStack(spacing: 0) {
+            // 938 MPV 类地址系统没探通：明说未验证，不装已验能播
             header(okGreen, "checkmark", "已添加 1 个电台",
-                   "已放进「\(result.category ?? RadioCategory.of(s))」分类，可以直接播放")
+                   Self.mpvType938(s)
+                   ? "这类地址系统探流不了，已按 MPV 可播保存（未验证），点播放试试"
+                   : "已放进「\(result.category ?? RadioCategory.of(s))」分类，可以直接播放")
             card {
                 row(s, sub: "\(RadioCategory.of(s)) · 刚刚添加") { playButton(s) }
             }.padding(.top, 24)
         }
+    }
+
+    /// 938 与 RadioPreview.mpvOnly938 同口径：非 http(s) 协议或 MPV 格式扩展名
+    private static func mpvType938(_ s: RadioStation) -> Bool {
+        guard let u = URL(string: s.url) else { return false }
+        let scheme: String = u.scheme?.lowercased() ?? ""
+        if scheme != "http" && scheme != "https" { return true }
+        return ["ogg", "oga", "opus", "wma", "ape", "dsf", "dff",
+                "wv", "mka", "dts", "thd", "mlp", "tak"].contains(u.pathExtension.lowercased())
     }
 
     // MARK: 单个失败
@@ -84,7 +99,7 @@ struct RadioImportResultView673: View {
                 label("原因")
                 Text(f.reason.detail).font(.system(size: 14))
                 divider
-                Text("可以试试：换成 https 开头的地址 · 检查网络 · 确认是 MP3、M3U8 或 AAC 直播流")
+                Text("可以试试：检查网络 · 确认地址没过期 · ogg / opus / rtsp 这类地址会按 MPV 可播直接保存")
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).lineSpacing(4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -141,7 +156,13 @@ struct RadioImportResultView673: View {
                     let shown = showAllDup ? result.duplicates : Array(result.duplicates.prefix(2))
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, d in
                         if i > 0 { divider }
-                        row(d.station, sub: "已在\(d.whereIs)里") { EmptyView() }
+                        // 938 重复台整行可点播放（原只有成功行能点）
+                        Button { onPlay(d.station) } label: {
+                            row(d.station, sub: "已在\(d.whereIs)里") { EmptyView() }
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                        .accessibilityLabel("播放 \(d.station.name)")
                     }
                     if result.duplicates.count > 2 && !showAllDup {
                         divider
@@ -162,6 +183,7 @@ struct RadioImportResultView673: View {
                             row(s, sub: RadioCategory.of(s)) { EmptyView() }
                         }
                         .buttonStyle(.plain)
+                        .disabled(busy)
                         .accessibilityLabel("播放 \(s.name)")
                     }
                 }
@@ -176,6 +198,8 @@ struct RadioImportResultView673: View {
             pill(failedSingle ? "修改链接" : "继续添加", primary: false) {
                 if failedSingle, let f = result.failures.first { onEdit(f) } else { onAddMore() }
             }
+            .disabled(busy)
+            .opacity(busy ? 0.55 : 1)
             pill(failedSingle ? "重试" : (result.isSingle ? "完成" : "去看看"), primary: true) {
                 if failedSingle { onRetry(result.failures) } else { onDone() }
             }
@@ -273,6 +297,8 @@ struct RadioImportResultView673: View {
         }
         .buttonStyle(.plain)
         .hit44(2)
+        .disabled(busy)
+        .opacity(busy ? 0.55 : 1)
         .accessibilityLabel("播放 \(s.name)")
     }
 

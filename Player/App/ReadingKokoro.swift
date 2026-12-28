@@ -691,6 +691,22 @@ enum KokoroText {
             carry = ""
         }
         if !carry.isEmpty { if out.isEmpty { out.append(carry) } else { out[out.count - 1] += " " + carry } }
-        return out
+        // 937 超长句硬上限：合并后仍 >160 字的按逗号/顿号再切，合成不超时
+        var capped937: [String] = []
+        for sentence in out {
+            guard sentence.count > 160 else { capped937.append(sentence); continue }
+            var piece = ""
+            for ch in sentence {
+                piece.append(ch)
+                if piece.count >= 90, "，、：:,；;".contains(ch) {
+                    capped937.append(piece.trimmingCharacters(in: .whitespaces)); piece = ""
+                } else if piece.count >= 160 {
+                    capped937.append(piece.trimmingCharacters(in: .whitespaces)); piece = ""
+                }
+            }
+            let rest = piece.trimmingCharacters(in: .whitespaces)
+            if !rest.isEmpty { capped937.append(rest) }
+        }
+        return capped937.filter { !$0.isEmpty }
     }
 }

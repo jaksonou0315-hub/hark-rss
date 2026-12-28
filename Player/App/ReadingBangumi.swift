@@ -471,8 +471,39 @@ final class ReadingMeta: ObservableObject {
     private var queue: [(String, String, Bool)] = []    // (bookId, title, force)
     private var running = false
 
+    /// 940 meta.json 损坏提示；备份失败时暂停写，绝不覆盖原件
+    @Published private(set) var corruptNotice940: String?
+    private var saveBlocked940 = false
+
     private init() {
-        if let d = try? Data(contentsOf: Self.file), let m = try? JSONDecoder().decode([String: ReadMeta].self, from: d) { metas = m }
+        // 940 文件在但解不出 = 损坏：时间戳备份原件+逐条抢救+明说。
+        // 原来静默当空表，手动匹配锁定全丢、自动补全重查，下一次 save 覆盖原件
+        if let d = try? Data(contentsOf: Self.file) {
+            if let m = try? JSONDecoder().decode([String: ReadMeta].self, from: d) {
+                metas = m
+            } else {
+                let dec = JSONDecoder()
+                let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:]
+                for (k, v) in obj {
+                    if let data = try? JSONSerialization.data(withJSONObject: v),
+                       let m = try? dec.decode(ReadMeta.self, from: data) { metas[k] = m }
+                }
+                let locked = metas.values.filter(\.locked).count
+                do {
+                    let bak = try YUECorruptBackup937.backup(Self.file)
+                    corruptNotice940 = "漫画匹配资料损坏，已备份原件（\(bak?.lastPathComponent ?? "备份")），抢救回 \(metas.count) 条（其中手动匹配锁定 \(locked) 条）。备份不会自动删除。"
+                } catch {
+                    saveBlocked940 = true
+                    corruptNotice940 = "漫画匹配资料损坏且备份失败（\(error.localizedDescription)），已暂停写入以免覆盖原件，抢救回 \(metas.count) 条（其中手动匹配锁定 \(locked) 条）。"
+                }
+            }
+        } else if FileManager.default.fileExists(atPath: Self.file.path) {
+            saveBlocked940 = true
+            corruptNotice940 = "漫画匹配资料读不出来，已暂停写入以免覆盖原件，请重启 App 再试。"
+        }
+        if let n = corruptNotice940 {
+            Task { @MainActor in ReadingStore.shared.noteCorrupt940(n) }
+        }
     }
 
     func meta(_ id: String) -> ReadMeta? { metas[id] }
@@ -490,6 +521,11 @@ final class ReadingMeta: ObservableObject {
 
     private var saveTask: Task<Void, Never>?
     private func save() {
+        if saveBlocked940 {
+            // 940 备份此前失败：先重试备份，成功才恢复写入（锁定不被空表覆盖）
+            do { _ = try YUECorruptBackup937.backup(Self.file); saveBlocked940 = false }
+            catch { return }
+        }
         saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
@@ -504,6 +540,10 @@ final class ReadingMeta: ObservableObject {
         for b in books where b.kind == .comic {
             let m = metas[b.id]
             if m == nil || m?.state == ReadMeta.State.none || (m?.state == .failed && (m?.fetched ?? .distantPast) < Date().addingTimeInterval(-6 * 3600)) {
+                // 933 排队就记进扫描详情：离页也能看进度/失败重试（原来 update 只更新已有条目）
+                if !busy.contains(b.id), !queue.contains(where: { $0.0 == b.id }) {
+                    ReadImport.shared.book(b, .queued)
+                }
                 enqueue(b.id, b.title, force: false, front: false)
             }
         }

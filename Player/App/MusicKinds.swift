@@ -223,7 +223,7 @@ struct MusicBookView: View {
                                  onEdit: { edit = a },
                                  onCover: { pickPhoto = true },
                                  onOnlineCover: { onlineCover = true },
-                                 run: { runMenu555($0) })
+                                 run: { _, a in runMenu555(a) }   // 941 本地宿主延迟必执行，不分型吞动作)
                 }
             }
             if let t = episode555, let a = store.album(bid) {
@@ -231,7 +231,7 @@ struct MusicBookView: View {
                               glass787: true, onClose: { closeEpisode555() }) {
                     EpisodeSheet555(track: t, bookTitle: a.title,
                                     onEdit: { editTrack = t },
-                                    run: { runEpisode555($0) })
+                                    run: { _, a in runEpisode555(a) })
                 }
                 .id(t.id)
             }
@@ -467,9 +467,12 @@ struct MusicSourcesList: View {
             }
             .buttonStyle(.plain)
             .lockedContextMenu {
-                Button { Task { await store.scan(f) } ; toast("正在刷新 \(f.title)") } label: { Label("刷新此文件夹", systemImage: "arrow.clockwise") }
+                Button {
+                    toast("正在刷新 \(f.title)…")
+                    Task { await store.scan(f); toast(MusicStore.store(for: f).lastResult ?? "「\(f.title)」刷新已结束") }
+                } label: { Label("刷新此文件夹", systemImage: "arrow.clockwise") }
                 if s.kind != .pan115 {
-                    Button { Task { await store.readTags(f) } ; toast("正在读取 \(f.title) 的标签") } label: { Label("重新读取标签", systemImage: "tag") }
+                    Button { toast("正在读取 \(f.title) 的标签…"); Task { await store.readTags(f); toast(MusicStore.store(for: f).lastResult ?? "「\(f.title)」标签读取完成") } } label: { Label("重新读取标签", systemImage: "tag") }   // 933 结果也提示
                 }
                 MusicKindPicker(folder: f)
                 Button(role: .destructive) { pendingRemove711 = f } label: { Label("从音乐库移除", systemImage: "trash") }

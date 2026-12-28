@@ -84,10 +84,12 @@ struct PodcastPlayerView: View {
         .environment(\.colorScheme, .light)
         .foregroundStyle(PodAddTheme.ink)
         .tint(PodAddTheme.acc)
+        .podToastHost()   // 933 播放页是 fullScreenCover，根部/主页 toast 宿主被盖住看不见，本页自挂
+        .scanCapsule933() // 933 扫描/刷新/导入进度在播放页也看得见
         .sheet(isPresented: $showQueue) { PodQueueSheet() }
         .sheet(isPresented: $showMore724) {
             if let x = store.episode(for: player.current) {
-                PodPlayerMoreSheet724(episode: x.episode, onShow: {
+                PodPlayerMoreSheet724(show939: x.show, episode: x.episode, onShow: {
                     // 先关三点弹窗再推节目页，避免 sheet 叠 sheet 冲突
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showShow678 = true }
                 })
@@ -197,6 +199,18 @@ struct PodcastPlayerView: View {
             Text(x.episode.title).font(.title3.weight(.heavy)).lineLimit(1)
                 .multilineTextAlignment(.center)
             Text(subtitle(x)).font(.footnote).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
+            // 933 播放错误明说+可重试（原 player.error 本页不显，只停转圈像假死）
+            if let e = player.error {
+                Button { player.retryCurrent933() } label: {
+                    Text("\(e) · 点按重试").font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.75, green: 0.15, blue: 0.1))
+                        .lineLimit(2).multilineTextAlignment(.center)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(e)，点按重试")
+            } else if player.loading {
+                Text("正在加载…").font(.system(size: 13)).foregroundStyle(PodAddTheme.ink2)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -224,6 +238,14 @@ struct PodcastPlayerView: View {
             Spacer()
             Image(systemName: "waveform").font(.system(size: 34)).foregroundStyle(PodAddTheme.ink2)
             Text("现在没有在放播客").font(.system(size: m.f(16), weight: .semibold))
+            if player.playing, let cur = player.current {
+                // 939 别的在放时明说并可暂停，不装没声音
+                Text("正在播放：\(cur.title)").font(.system(size: m.f(13)))
+                    .foregroundStyle(PodAddTheme.ink2).lineLimit(2).multilineTextAlignment(.center)
+                Button { player.pause() } label: { Text("暂停") }
+                    .buttonStyle(PodAddSecondaryStyle(height: m.f(48)))
+                    .frame(maxWidth: 220)
+            }
             Button { dismiss() } label: { Text("返回") }
                 .buttonStyle(PodAddSecondaryStyle(height: m.f(48)))
                 .frame(maxWidth: 220)
@@ -315,17 +337,17 @@ struct PodPlayerOptions: View {
     var onQueue: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var store = PodcastStore.shared
-    private let rates: [Float] = [0.8, 1.0, 1.25, 1.5, 2.0]
+    private let rates: [Float] = [0.75, 0.8, 1.0, 1.25, 1.5, 1.75, 2.0]   // 939 与锁屏档位对齐
     private let sleeps: [Int] = [15, 30, 45, 60]
     @State private var sheet724: PodOptionSheet724?   // 724 倍速/定时改底部 fit 奶油弹窗
 
     var body: some View {
         HStack {
-            Button { sheet724 = .rate } label: { item(text: rateText(player.bookRate), "倍速") }
+            Button { sheet724 = .rate } label: { item(text: rateText(player.podRate939), "倍速") }
             .buttonStyle(.plain)
             Spacer()
             Button { sheet724 = .sleep } label: {
-                item(player.sleepAt == nil && !player.sleepChapterEnd ? "moon" : "moon.fill", sleepText)
+                item(player.sleepOwner939 != "podcast" || (player.sleepAt == nil && !player.sleepChapterEnd) ? "moon" : "moon.fill", sleepText)
             }
             .buttonStyle(.plain)
             Spacer()
@@ -373,13 +395,14 @@ struct PodPlayerOptions: View {
     }
 
     private func rateText(_ r: Float) -> String {
-        String(format: "%.2g×", Double(r))
+        String(format: "%g×", Double(r))
     }
 
     private var sleepText: String {
+        if player.sleepOwner939 != "podcast" { return "定时" }
         if player.sleepChapterEnd { return "本期结束" }
-        if let d = player.sleepAt {
-            let mins: Int = max(1, Int(d.timeIntervalSinceNow / 60))
+        if let remain = player.sleepRemaining939 {
+            let mins: Int = max(1, Int((remain / 60).rounded(.up)))   // 939 向上取整+暂停冻结
             return "\(mins) 分"
         }
         return "定时"
@@ -440,7 +463,9 @@ extension View {
 
 /// 724 播放页三点：分享 / 查看节目 / 标为已听（功能同原 Menu）
 struct PodPlayerMoreSheet724: View {
+    var show939: PodcastShow? = nil
     var episode: PodcastEpisode
+    @ObservedObject private var downloads939 = PodcastDownloads939.shared
     var onShow: () -> Void
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -464,6 +489,30 @@ struct PodPlayerMoreSheet724: View {
             }
             PodSheetRow724(title: "查看节目", icon: "rectangle.stack") {
                 dismiss(); onShow()
+            }
+            PodSheetDivider724()
+            if let show939 {
+                let st939 = downloads939.state939(showId: show939.id, episodeId: episode.id)
+                PodSheetDivider724()
+                switch st939 {
+                case .done:
+                    PodSheetRow724(title: "已下载 · 删除下载", icon: "checkmark.circle.fill") {
+                        downloads939.delete939(showId: show939.id, episodeId: episode.id)
+                        PodToast.shared.show("已删除下载")
+                        dismiss()
+                    }
+                case .downloading(let f):
+                    PodSheetRow724(title: f >= 0 ? "下载中 \(Int(f * 100))% · 点按取消" : "下载中… · 点按取消",
+                                   icon: "arrow.down.circle") {
+                        downloads939.cancel939(showId: show939.id, episodeId: episode.id)
+                        dismiss()
+                    }
+                default:
+                    PodSheetRow724(title: "下载这一集（离线听）", icon: "arrow.down.circle") {
+                        downloads939.download939(show: show939, episode: episode)
+                        dismiss()
+                    }
+                }
             }
             PodSheetDivider724()
             PodSheetRow724(title: "标为已听", icon: "checkmark.circle") {
@@ -494,8 +543,8 @@ struct PodOptionSheetView724: View {
                 ForEach(Array(rates.enumerated()), id: \.offset) { i, r in
                     if i > 0 { PodSheetDivider724() }
                     PodSheetRow724(title: rateText724(r),
-                                   selected: abs(player.bookRate - r) < 0.01) {
-                        player.setBookRate(r); dismiss()
+                                   selected: abs(player.podRate939 - r) < 0.01) {
+                        player.setPodRate939(r); dismiss()
                     }
                 }
             } else {
@@ -506,8 +555,8 @@ struct PodOptionSheetView724: View {
                 ForEach(sleeps, id: \.self) { mins in
                     PodSheetDivider724()
                     PodSheetRow724(title: "\(mins) 分钟",
-                                   selected: player.sleepAt != nil && !player.sleepChapterEnd
-                                       && abs((player.sleepAt?.timeIntervalSinceNow ?? 0) - Double(mins * 60)) < 90) {
+                                   selected: player.sleepOwner939 == "podcast" && !player.sleepChapterEnd
+                                       && player.sleepChoice939 == mins) {
                         player.setSleep(minutes: mins); dismiss()
                     }
                 }
@@ -520,7 +569,7 @@ struct PodOptionSheetView724: View {
         .padding(.bottom, 16)
         .podSheet724()
     }
-    private func rateText724(_ r: Float) -> String { String(format: "%.2g×", Double(r)) }
+    private func rateText724(_ r: Float) -> String { String(format: "%g×", Double(r)) }
 }
 
 /// 678 节目简介卡：两行截断，点开全文 sheet

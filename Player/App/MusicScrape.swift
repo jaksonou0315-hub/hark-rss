@@ -141,8 +141,9 @@ enum MusicScrape {
         (s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s).lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber }
     }
 
-    private static func near(_ a: String, _ b: String, full: Int, part: Int) -> Int {
-        let x = norm(a), y = norm(b)
+    /// 935 已归一字符串直接比：原 near 每比一次两边都重跑繁→简 transform + folding，
+    /// score 一首命中比 5 次、整专逐首查时是纯 CPU 浪费
+    private static func nearNorm935(_ x: String, _ y: String, full: Int, part: Int) -> Int {
         guard !x.isEmpty, !y.isEmpty else { return 0 }
         if x == y { return full }
         if x.contains(y) || y.contains(x) { return part }
@@ -151,10 +152,19 @@ enum MusicScrape {
 
     /// 标题 40、歌手 30、专辑 15；时长差 3 秒内 +25、8 秒内 +10、超过 15 秒 −30
     static func score(_ h: MusicSongHit, title: String, artist: String, album: String, duration: Double?) -> MusicSongHit {
+        score935(h, titleNorm: norm(title), artist: artist, artistNorm: norm(artist),
+                 album: album, albumNorm: norm(album), duration: duration)
+    }
+    /// 935 查询侧 norm 由调用方预计算一次，命中侧每字段只归一一次
+    static func score935(_ h: MusicSongHit, titleNorm: String, artist: String, artistNorm: String,
+                         album: String, albumNorm: String, duration: Double?) -> MusicSongHit {
         var h = h
-        var s = near(h.title, title, full: 40, part: 25)
-        if artist != "未知歌手" { s += max(near(h.artist, artist, full: 30, part: 15), near(h.albumArtist, artist, full: 30, part: 15)) }
-        if !album.isEmpty { s += near(h.album, album, full: 15, part: 8) }
+        var s = nearNorm935(norm(h.title), titleNorm, full: 40, part: 25)
+        if artist != "未知歌手" {
+            s += max(nearNorm935(norm(h.artist), artistNorm, full: 30, part: 15),
+                     nearNorm935(norm(h.albumArtist), artistNorm, full: 30, part: 15))
+        }
+        if !album.isEmpty { s += nearNorm935(norm(h.album), albumNorm, full: 15, part: 8) }
         if let d = duration, d > 0, let hd = h.duration, hd > 0 {
             let diff = abs(d - hd)
             h.diff = diff
@@ -180,11 +190,14 @@ enum MusicScrape {
         let names = await MainActor.run { LyricSrc.artistWant(artist) }
         let o = MetaSrc.order(title + " " + artist + " " + album, title: mbTitle ?? title, artist: mbArtist ?? artist)
         let fns = o.main + o.fallback
+        let titleNorm935 = norm(title), artistNorm935 = norm(artist), albumNorm935 = norm(album)
         func rank(_ hs: [MusicSongHit]) -> [MusicSongHit] {
             hs.map { h in
                 // 歌手是别名（含繁简）也算对上
                 let alias = artist != "未知歌手" && (names.contains(LyricSrc.normName(h.artist)) || LyricSrc.split(h.artist).contains { names.contains(LyricSrc.normName($0)) })
-                return score(h, title: title, artist: alias ? h.artist : artist, album: album, duration: duration)
+                return score935(h, titleNorm: titleNorm935, artist: alias ? h.artist : artist,
+                                artistNorm: alias ? norm(h.artist) : artistNorm935,
+                                album: album, albumNorm: albumNorm935, duration: duration)
             }
         }
         var all: [MusicSongHit] = []
@@ -223,12 +236,14 @@ extension MusicStore {
         // 只换封面：不动歌名、歌手、专辑
         if !meta {
             guard let c = coverName else { return false }
+            var touched935: [MusicTrack] = []
             for j in all.indices where j == i || (wholeAlbum && all[j].folderId == old.folderId && all[j].albumKey == old.albumKey) {
                 all[j].cover = c; all[j].coverManual = true
+                touched935.append(all[j])
             }
             tracks = all
             save()
-            MusicPlayer.shared.refreshInfo(all.filter { $0.cover == c })
+            MusicPlayer.shared.refreshInfo(touched935)   // 935 原整表 filter 找刚改的几首
             return true
         }
         func fillAlbum(_ t: inout MusicTrack) {
@@ -258,15 +273,50 @@ extension MusicStore {
         return true
     }
 
+    /// 935 整专刮削批量写入：一次 id 索引 + 一次整表复制/发布/落盘。
+    /// 原逐首 applyScrape 每首整表复制 O(K×N)、每首触发 tracks didSet（派生失效/拼音/别名/地区全重排）。
+    /// 语义与逐首 applyScrape(wholeAlbum: false, withCover: false, meta: true) 一致，返回改到的曲目（picks 顺序）。
+    @discardableResult
+    func applyScrapeBatch935(_ picks: [(String, MusicSongHit)]) -> [MusicTrack] {
+        guard !picks.isEmpty else { return [] }
+        var pos935: [String: Int] = [:]
+        for (i, t) in tracks.enumerated() where pos935[t.id] == nil { pos935[t.id] = i }
+        var all = tracks
+        var touched935: [MusicTrack] = []
+        for (id, h) in picks {
+            guard let i = pos935[id] else { continue }
+            all[i].title = h.title
+            if !h.artist.isEmpty { all[i].artist = h.artist }
+            if let g = h.genre, !g.isEmpty { all[i].genre = g }
+            if let n = h.track, n > 0 { all[i].track = n }
+            if let n = h.disc, n > 0 { all[i].disc = n }
+            if !h.album.isEmpty { all[i].album = h.album }
+            if !h.albumArtist.isEmpty { all[i].albumArtist = h.albumArtist }
+            if let y = h.year { all[i].year = y }
+            all[i].tagged = true
+            all[i].metaManual = true
+            touched935.append(all[i])
+        }
+        guard !touched935.isEmpty else { return [] }
+        tracks = all
+        save()
+        MusicPlayer.shared.refreshInfo(touched935)
+        return touched935
+    }
+
     /// 下载封面缩成 600px 存本机，返回文件名（Cover Art Archive 没图时返回 nil）
     static func downloadArt(_ u: URL, key: String) async -> String? {
         var r = URLRequest(url: u, timeoutInterval: 20)
         r.setValue(MusicScrape.userAgent, forHTTPHeaderField: "User-Agent")
         guard let (d, resp) = try? await URLSession.shared.data(for: r), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        guard let jpg = await Task.detached(priority: .utility, operation: { MusicStore.shrinkArt(d) }).value else { return nil }
         let name = Hash.md5("scrape:" + key) + ".jpg"
-        guard (try? jpg.write(to: coverDir.appendingPathComponent(name))) != nil else { return nil }
-        return name
+        let url935 = coverDir.appendingPathComponent(name)
+        // 935 缩图+写盘都在后台（原写盘在主线程）
+        let ok935 = await Task.detached(priority: .utility, operation: { () -> Bool in
+            guard let jpg = MusicStore.shrinkArt(d) else { return false }
+            return (try? jpg.write(to: url935)) != nil
+        }).value
+        return ok935 ? name : nil
     }
 }
 
@@ -276,20 +326,31 @@ extension MusicStore {
 final class MusicScrapeJob: ObservableObject {
     static let shared = MusicScrapeJob()
     @Published private(set) var albumId: String?
+    /// 933 正在刮的是哪张（别专灰钮/离页胶囊写明原因，不只灰着）
+    @Published private(set) var albumTitle933 = ""
     @Published private(set) var progress = ""
-    @Published var result: String?
     /// 刮削后专辑名变了：旧专辑 id → 新 id（专辑页据此继续显示）
     @Published private(set) var moved: [String: String] = [:]
     private var task: Task<Void, Never>?
 
-    func cancel() { task?.cancel() }
+    func cancel() {
+        guard albumId != nil else { return }
+        task?.cancel()
+        MusicToast851.shared.show("正在停止刮削「\(albumTitle933)」…")   // 933 停止有反馈，结果汇总随后到
+    }
     /// 1.23.226 手动整张专辑套用后专辑名变了
     func noteMoved(_ old: String, _ new: String) { moved[old] = new }
 
     func run(_ a: MusicAlbum, meta: Bool = true, cover: Bool = true, lyrics: Bool = false) {
-        guard albumId == nil else { return }
+        guard albumId == nil else {
+            // 933 别专点刮削不再静默：明说谁在刮
+            MusicToast851.shared.show("「\(albumTitle933)」正在刮削，完成后才能刮另一张", seconds: 3.5)
+            return
+        }
         albumId = a.id
+        albumTitle933 = a.title
         progress = "准备中"
+        MusicToast851.shared.show("开始刮削「\(a.title)」，可离开本页，进度在底部胶囊")   // 933 离页有进度/结果
         let tracks = a.tracks
         task = Task(priority: .utility) { @MainActor in
             var picks: [(String, MusicSongHit)] = []
@@ -313,26 +374,47 @@ final class MusicScrapeJob: ObservableObject {
             let albumArtist = top(picks.map { $0.1.albumArtist }.filter { !$0.isEmpty })
             let year = top(picks.compactMap { $0.1.year })
             let store = MusicStore.store(ofAlbum: a.id) ?? MusicStore.shared
-            for p in picks where meta {
-                var h = p.1
-                if let album { h.album = album }
-                if let albumArtist { h.albumArtist = albumArtist }
-                if let year { h.year = year }
-                _ = await store.applyScrape(p.0, h, wholeAlbum: false, withCover: false)
+            // 935 整专一次批量写入（原逐首整表复制+发布，K 首 × N 全库）
+            var touched935: [MusicTrack] = []
+            if meta {
+                let batch935 = picks.map { p -> (String, MusicSongHit) in
+                    var h = p.1
+                    if let album { h.album = album }
+                    if let albumArtist { h.albumArtist = albumArtist }
+                    if let year { h.year = year }
+                    return (p.0, h)
+                }
+                touched935 = store.applyScrapeBatch935(batch935)
             }
             // 封面：专辑原来没有封面才补（文件自带 / 文件夹里的封面优先）
             let coverSrc = picks.first { $0.1.album == album && $0.1.art != nil }?.1 ?? picks.first { $0.1.art != nil }?.1
-            if let first = picks.first, let t = store.tracks.first(where: { $0.id == first.0 }),
-               !store.tracks.contains(where: { $0.albumKey == t.albumKey && $0.cover != nil }),
-               cover, let h = coverSrc, let u = h.art, let name = await MusicStore.downloadArt(u, key: h.id + ":" + h.album) {
-                var all = store.tracks
-                for j in all.indices where all[j].albumKey == t.albumKey && all[j].cover == nil { all[j].cover = name }
-                store.tracks = all
-                store.save()
+            // 935 单遍扫全库同时定资格与待补下标（原 first+contains+整表三遍）；meta 关时 touched 为空按原口径查首曲
+            let firstTrack935 = picks.first.flatMap { p in
+                meta ? touched935.first(where: { $0.id == p.0 }) : store.tracks.first(where: { $0.id == p.0 })
             }
-            if let first = picks.first, let nk = store.tracks.first(where: { $0.id == first.0 })?.albumKey, nk != a.id { moved[a.id] = nk }
+            if let t = firstTrack935, cover, let h = coverSrc, let u = h.art {
+                var need935: [Int] = []
+                var hasCover935 = false
+                for (j, x) in store.tracks.enumerated() where x.albumKey == t.albumKey {
+                    if x.cover != nil { hasCover935 = true; break }
+                    need935.append(j)
+                }
+                if !hasCover935, let name = await MusicStore.downloadArt(u, key: h.id + ":" + h.album) {
+                    var all = store.tracks
+                    // 下载期间曲库可能变了：下标按 id 复核，不对就整表按 key 补（口径不变）
+                    if need935.allSatisfy({ $0 < all.count && all[$0].albumKey == t.albumKey && all[$0].cover == nil }) {
+                        for j in need935 { all[j].cover = name }
+                    } else {
+                        for j in all.indices where all[j].albumKey == t.albumKey && all[j].cover == nil { all[j].cover = name }
+                    }
+                    store.tracks = all
+                    store.save()
+                }
+            }
+            if let nk = firstTrack935?.albumKey, nk != a.id { moved[a.id] = nk }
             // 1.23.226 歌词开：逐首查（用匹配到的曲名 / 歌手），限速
             var lyr = 0
+            let touchedById935 = Dictionary(touched935.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             if lyrics {
                 for (n, p) in picks.enumerated() {
                     if Task.isCancelled { break }
@@ -341,7 +423,8 @@ final class MusicScrapeJob: ObservableObject {
                         try? await Task.sleep(nanoseconds: 20_000_000_000)
                     }
                     progress = "正在找歌词 \(n + 1)/\(picks.count)"
-                    guard var t = store.tracks.first(where: { $0.id == p.0 }) else { continue }
+                    // 935 按 id 查表（原逐首全库 first 线性扫 O(K×N)）；批量写入结果已含新标题/歌手
+                    guard var t = touchedById935[p.0] ?? store.tracks.first(where: { $0.id == p.0 }) else { continue }
                     if !p.1.title.isEmpty { t.title = p.1.title }
                     if !p.1.artist.isEmpty { t.artist = p.1.artist }
                     if let text = await MusicOnline.lyrics(t), !text.trimmed.isEmpty { MusicPlayer.shared.setLyrics(t.id, text); lyr += 1 }
@@ -352,8 +435,10 @@ final class MusicScrapeJob: ObservableObject {
             if lyrics && (meta || cover) { msg += "，歌词 \(lyr) 首" }
             if !unsure.isEmpty { msg += "；\(unsure.count) 首不确定（时长或名字对不上），没有改，可在播放页「刮削元数据」手动选" }
             if Task.isCancelled { msg = "已停止。" + msg }
-            result = msg
+            // 933 离开专辑页也收到结果（原只在专辑页 alert，离页丢失）
+            MusicToast851.shared.show("刮削「\(a.title)」：\(msg)", seconds: 6)
             albumId = nil
+            albumTitle933 = ""
             progress = ""
         }
     }
@@ -380,12 +465,12 @@ struct MusicScrapeSheet: View {
         NavigationStack {
             List { Group {
                 Section {
-                    HStack(spacing: 14) {
-                        MusicCover(cover: cur.cover, size: 70, corner: 10)
+                    HStack(spacing: 13) {
+                        MusicCover(cover: cur.cover, size: 50, corner: 12)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(cur.title).font(.headline).lineLimit(1)
-                            Text(cur.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                            if let d = cur.duration { Text(MusicScrape.clock(d)).font(.subheadline).foregroundStyle(.tertiary) }
+                            Text(cur.title).font(.system(size: 19, weight: .semibold)).lineLimit(1)
+                            Text(cur.artist).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+                            if let d = cur.duration { Text(MusicScrape.clock(d)).font(.system(size: 14)).foregroundStyle(.tertiary) }
                         }
                     }
                     .padding(.vertical, 4)
@@ -411,7 +496,7 @@ struct MusicScrapeSheet: View {
                 } footer: {
                     if let note { Text(note) }
                 }
-            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
             .navigationTitle("刮削元数据")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { dismiss() } } }
@@ -489,7 +574,7 @@ struct MusicScrapeResults: View {
             }
             if !loading, (meta || cover), !hits.isEmpty, !hits.contains(where: MusicScrape.confident) {
                 Label("时长都对不上，结果不确定，请自己确认是不是同一首", systemImage: "exclamationmark.triangle")
-                    .font(.footnote).foregroundStyle(orange809)
+                    .font(.system(size: 13)).foregroundStyle(orange809)
             }
             ForEach(lyricHits) { h in
                 Button { MusicPlayer.shared.setLyrics(track.id, h.text); applied.insert(h.id); changed = true } label: {
@@ -506,7 +591,7 @@ struct MusicScrapeResults: View {
                 }
                 .buttonStyle(.plain)
             }
-        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
+        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
         .navigationTitle("刮削元数据")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -541,18 +626,18 @@ struct MusicScrapeResults: View {
                     ZStack { Color(white: 0.2); Image(systemName: "music.note").foregroundStyle(.secondary) }
                 }
             }
-            .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
+            .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline).lineLimit(1)
-                Text(sub).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(title).font(.system(size: 16)).lineLimit(1)
+                Text(sub).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: 8) {
                     Text(source).foregroundStyle(green809)
                     if done { Label("已写入", systemImage: "checkmark.circle.fill").foregroundStyle(Color.primary) }   // 785 随弹窗浅/深翻色（原写死白，白底刮削看不见）
                 }
-                .font(.subheadline)
+                .font(.system(size: 14))
             }
             Spacer(minLength: 4)
-            if let time { Text(time).font(.subheadline).monospacedDigit().foregroundStyle(.secondary) }
+            if let time { Text(time).font(.system(size: 14)).monospacedDigit().foregroundStyle(.secondary) }
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())

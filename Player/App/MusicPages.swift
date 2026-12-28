@@ -193,7 +193,7 @@ struct MusicAlbumView: View {
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var job = MusicScrapeJob.shared
-    @State private var pickCover = false
+    // 935 删死呈现器 pickCover（从未置 true，换封面走 MusicEditCenter.pickCover）：死 sheet 占呈现链
     @State private var shown = false
     @State private var darkArt791 = true   // 791 封面背景明暗（顶栏/迷你条跟随，亮封面黑图标）
     private var ink806: Color { darkArt791 ? .white : .black }   // 806 前景墨色随封面明暗
@@ -220,23 +220,24 @@ struct MusicAlbumView: View {
     init(albumId: String, row: String? = nil) {
         self.albumId = albumId
         self.row = row
-        let cover = MusicStore.shared.album(albumId)?.cover
-        ArtworkPrefetch.hero(cover)      // 1.23.252 补 大图也在点的那一刻开始后台解码，zoom 放大途中就能换上
+        // 935 init 不再同步扫专辑+预取（视图 struct 每次父级重绘都 init）：
+        // 大图预取改 onAppear 发起，仍在 zoom 途中后台解码
     }
 
     var body: some View {
         let w = Device.windowSize.width
+        let album935 = album935   // 935 专辑只查一次（原 body 内六处 store.album 全表扫）
         // 606 专辑详情代码包 .cov：封面 250×250 居中圆角 20（窄屏收进页边距 16 内）
         let side: CGFloat = min(250, max(w - 32, 176))
         let top: CGFloat = MusicLG.safeTop + 52
         let heroH: CGFloat = top + side
         ZStack(alignment: .top) {
             // 745 背景由下方 .artworkBackground(封面字符串) 提供（不透明兜底，push/zoom 不透主页）。
-        if wideAlbum, let a = store.album(aid) {
+        if wideAlbum, let a = album935 {
             albumWide(a)
         } else {
         ScrollView {
-            if let a = store.album(aid) {
+            if let a = album935 {
                 VStack(spacing: 0) {
                     albumHero(a, side: side, top: top)
                         .modifier(ArtistParallaxHero(height: heroH))
@@ -271,7 +272,7 @@ struct MusicAlbumView: View {
         // 745 用户接入：一行 artworkBackground(封面字符串)，本地封面走 ArtworkManager 真图；
         // colorScheme 由它覆盖，字色用 .primary。
         .foregroundStyle(.primary)
-        .artworkBackground(store.album(aid)?.cover) { dark in
+        .artworkBackground(album935?.cover) { dark in
             darkArt791 = dark
             MusicPresence.shared.setDetailLight791(light: !dark)   // 791 亮封面迷你条深字
         }
@@ -279,7 +280,7 @@ struct MusicAlbumView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()
         .toolbar {
-            if let a = store.album(aid) {
+            if let a = album935 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMore = true } } label: { Image(systemName: "ellipsis").foregroundStyle(ink806) }.accessibilityLabel("更多")   // 806 顶栏三点随墨色
                 }
@@ -287,7 +288,7 @@ struct MusicAlbumView: View {
         }
         .toolbar {
             // 1.23.252 补 收起后的顶栏：32pt 小封面 + 专辑名，按滚动进度淡入（不加新按钮）
-            if let a = store.album(aid) {
+            if let a = album935 {
                 ToolbarItem(placement: .principal) {
                     ArtistTitleChip(scroll: scroll, name: a.title.isEmpty ? "未知专辑" : ReleaseType886.clean(a.title), cover: a.cover,
                                     tint: .black, canPlay: false, corner: 5) {}
@@ -295,7 +296,7 @@ struct MusicAlbumView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if selecting, let a = store.album(aid) {
+            if selecting, let a = album935 {
                 MusicSelectBar(count: picked.count, busy: del.busy,
                                disabledReason: store.scanning != nil ? "正在扫描或读取标签，完成后才能删除" : nil,
                                onCancel: { selecting = false; picked = [] },
@@ -304,26 +305,16 @@ struct MusicAlbumView: View {
                                ink806: ink806)   // 818 选择条 accent 随封面明暗
             }
         }
-        .overlay(alignment: .bottom) {
-            if job.albumId != nil, job.albumId == aid || job.albumId == albumId {
-                Text(job.progress).font(.system(size: 13)).foregroundStyle(ink806).padding(.horizontal, 12).padding(.vertical, 6)   // 818 刮削胶囊字随封面明暗+字号锁定
-                    .background { MusicGlassSurface(shape: Capsule(), tint: Color.black.opacity(0.35)) }.padding(.bottom, 90)
-            }
-        }
-        .alert("整张专辑刮削", isPresented: Binding(get: { job.result != nil }, set: { if !$0 { job.result = nil } })) {
-            Button("好", role: .cancel) {}
-        } message: { Text(job.result ?? "") }
-        .sheet(isPresented: $pickCover) {
-            if let a = store.album(aid) { CoverPickerView(albumKey: a.id, album: a.title, artist: a.artist).sheetSize623(.fixed, corner787: 38) } // 608 无档位短列表补三分之一可上拉
-        }
+        // 933 刮削进度统一走推入页共享胶囊（原专辑页自带 overlay 会与之双胶囊重叠）；
+        // 结果改全局 toast（离页也收到），不再只在本页 alert 与 toast 重复弹
         .overlay {
             // 1.23.552 专辑页 ⋯ 统一底部弹窗（原系统 sheet）
-            if showMore, let a = store.album(aid) {
+            if showMore, let a = album935 {
                 MusicAlbumMoreSheet(album: a, onSelect: { picked = []; selecting = true },
                                     onClose: { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMore = false } })
             }
         }
-        .onAppear { if !shown { shown = true } }
+        .onAppear { if !shown { shown = true }; ArtworkPrefetch.hero(album935?.cover) }   // 935 预取从 init 移到出现时
         // 1.23.252 补 进页 0.6 秒后（zoom 放大完）预取这一排里的相邻专辑（大图 + 背景素材）；页面离开时任务自动取消
         .task(id: aid) {
             try? await Task.sleep(nanoseconds: 600_000_000)
@@ -376,7 +367,7 @@ struct MusicAlbumView: View {
                         .lineLimit(1)
                     Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.primary)   // 745
                 }
-                .frame(minHeight: 28).contentShape(Rectangle())
+                .frame(minHeight: 28).contentShape(Rectangle()).hit44(8)   // 935 查看全部命中补满 44（视觉/布局不变）
             }
             .buttonStyle(.plain)
             .padding(.top, 2)
@@ -516,7 +507,7 @@ struct MusicAlbumView: View {
             Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
         }
         .font(.system(size: 14)).foregroundStyle(Color.primary.opacity(0.5))   // 745
-        .frame(minHeight: 28).contentShape(Rectangle())
+        .frame(minHeight: 28).contentShape(Rectangle()).hit44(8)   // 935 查看全部命中补满 44（视觉/布局不变）
     }
 
     /// 1.23.354「更多 XX 的作品」：同一歌手的其他专辑（旧「XX 的专辑」小卡 84 改大卡横滚）
@@ -539,7 +530,7 @@ struct MusicAlbumView: View {
     }
 
     private func likeAlbums(_ a: MusicAlbum) -> [MusicAlbum] {
-        let key = MusicLibKey.mix([store.albums.count, store.musicTracks.count, regions.byTrack.count, a.id.hashValue])
+        let key = MusicLibKey.mix([MusicLibKey.albums(store.albums), regions.regionRevision, user.plays.count, a.id.hashValue])   // 935 key 补专辑指纹/地区版本/播放数（原只有计数，内容变了推荐 stale）
         return likeCache.get(key) {
             let mine = ArtistAlias.canon(a.artist)
             let myTag = regions.tag(album: a)
@@ -642,7 +633,7 @@ struct MusicAlbumMoreSheet: View {
                 if !isRadio {
                     MusicSheetGroupTitle552(text: "专辑信息")
                     MusicSheetGroup552 {
-                        MusicSheetRow552(title: "编辑专辑信息", icon: "pencil") { run { MusicEditCenter.shared.show(.album(album)) } }
+                        MusicSheetRow552(title: "编辑专辑信息", icon: "pencil") { run(.present) { MusicEditCenter.shared.show(.album(album)) } }
                         if let f = tracks.first, MusicStore.shared.kind(of: f) == .music {
                             MusicSheetSep552()
                             MusicSheetRow552(title: "修改分类", icon: "globe.asia.australia", chevron: true, open: open == "region") { withAnimation(.easeInOut(duration: 0.2)) { open = open == "region" ? nil : "region" } }
@@ -658,8 +649,9 @@ struct MusicAlbumMoreSheet: View {
                         if job.albumId == album.id {
                             MusicSheetRow552(title: "停止刮削", icon: "stop.circle", red: true) { run { job.cancel() } }
                         } else {
-                            MusicSheetRow552(title: "刮削整张专辑", icon: "wand.and.stars") {
-                                run { MusicEditCenter.shared.show(.scrapeAlbum(album)) }
+                            MusicSheetRow552(title: "刮削整张专辑", icon: "wand.and.stars",
+                                             subtitle: job.albumId != nil ? "「\(job.albumTitle933)」正在刮削，完成后可用" : "") {
+                                run(.present) { MusicEditCenter.shared.show(.scrapeAlbum(album)) }
                             }
                             .disabled(job.albumId != nil)
                             .opacity(job.albumId != nil ? 0.4 : 1)
@@ -667,7 +659,7 @@ struct MusicAlbumMoreSheet: View {
                         if tracks.count == 1, let t = tracks.first {
                             MusicSheetSep552()
                             MusicSheetRow552(title: "逐首刮削…", icon: "magnifyingglass") {
-                                run { MusicEditCenter.shared.show(.scrape(t)) }
+                                run(.present) { MusicEditCenter.shared.show(.scrape(t)) }
                             }
                         } else if !tracks.isEmpty {
                             MusicSheetSep552()
@@ -678,10 +670,10 @@ struct MusicAlbumMoreSheet: View {
                         MusicSheetRow552(title: "更换封面", icon: "photo.on.rectangle", chevron: true, open: open == "cover") { withAnimation(.easeInOut(duration: 0.2)) { open = open == "cover" ? nil : "cover" } }
                         if open == "cover" {
                             MusicSheetSep552()
-                            MusicSheetSubRow552(title: "从相册选择", icon: "photo") { run { MusicEditCenter.shared.pickCover(album.id) } }
+                            MusicSheetSubRow552(title: "从相册选择", icon: "photo") { run(.present) { MusicEditCenter.shared.pickCover(album.id) } }
                             MusicSheetSep552()
                             MusicSheetSubRow552(title: "在线找封面", icon: "photo.on.rectangle") {
-                                run { MusicEditCenter.shared.show(.onlineCover(album)) }
+                                run(.present) { MusicEditCenter.shared.show(.onlineCover(album)) }
                             }
                         }
                         if !tracks.isEmpty {
@@ -689,7 +681,7 @@ struct MusicAlbumMoreSheet: View {
                             MusicSheetRow552(title: "重新读取标签", icon: "tag") {
                                 let list = tracks
                                 let title = "「\(album.title)」"
-                                run { Task { await MusicStore.shared.readTags(tracks: list, title: title) } }
+                                run { readTagsToast933(list, title: title) }
                             }
                         }
                     }
@@ -701,7 +693,7 @@ struct MusicAlbumMoreSheet: View {
                     MusicSheetGroup552(last: true) {
                         MusicSheetRow552(title: "删除 \(tracks.count) 首源文件…", icon: "trash", red: true) {
                             let list = tracks
-                            run { MusicDeleteCenter.shared.request(list) }
+                            run(.present) { MusicDeleteCenter.shared.request(list) }
                         }
                     }
                 }
@@ -806,9 +798,10 @@ struct MusicAlbumMoreSheet: View {
         }
     }
 
-    private func run(_ action: @escaping () -> Void) {
+    private func run(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         onClose()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { action() }
+        // 941 宿主=本专辑弹窗：呈现类同宿主最新胜出，数据类（加歌单/缓存/改地区）必执行不被吞
+        MusicDelayedRun935.schedule(host: "albumMore." + album.id, kind: kind941, delay: 0.35) { action() }
     }
 
 }
@@ -816,10 +809,17 @@ struct MusicAlbumMoreSheet: View {
 // MARK: - 歌手页
 
 enum MusicArtistData {
+    // 935 派生缓存：歌手详情/专辑页 body 每帧调用，原每次全歌手表查找+排序、
+    // collabs 每次全曲库扫+knownNames 重建。按曲库指纹+歌手名缓存，库变自动失效。
+    @MainActor private static var albumsCache935: [String: (key: Int, value: [MusicAlbum])] = [:]
+    @MainActor private static var collabsCache935: [String: (key: Int, value: [MusicTrack])] = [:]
+
     /// 新专辑在前（没年份的放后面）
     @MainActor static func albums(_ raw: String) -> [MusicAlbum] {
         let name = ArtistAlias.canon(raw)
-        return (MusicStore.shared.artists.first { $0.name == name }?.albums ?? []).sorted {
+        let key = MusicLibKey.mix([MusicLibKey.albums(MusicStore.shared.albums), name.hashValue])
+        if let hit = albumsCache935[name], hit.key == key { return hit.value }
+        let value = (MusicStore.shared.artists.first { $0.name == name }?.albums ?? []).sorted {
             switch ($0.year, $1.year) {
             case let (x?, y?) where x != y: return x > y
             case (_?, nil): return true
@@ -827,6 +827,9 @@ enum MusicArtistData {
             default: return $0.title.localizedStandardCompare($1.title) == .orderedAscending
             }
         }
+        if albumsCache935.count > 64 { albumsCache935.removeAll() }
+        albumsCache935[name] = (key, value)
+        return value
     }
     /// 本机播放次数多的在前；都没听过就按专辑顺序
     @MainActor static func songs(_ albums: [MusicAlbum]) -> (list: [MusicTrack], played: Bool) {
@@ -840,6 +843,15 @@ enum MusicArtistData {
     /// 1.23.67 合作：歌手栏里有这位歌手（含别名）又有别人的歌（「A & B」「A feat. B」等），整个曲库里找
     @MainActor static func collabs(_ raw: String) -> [MusicTrack] {
         let name = ArtistAlias.canon(raw)
+        let key935 = MusicLibKey.mix([MusicLibKey.tracks(MusicStore.shared.tracks), name.hashValue,
+                                      ArtistAlias.shared.map.hashValue])
+        if let hit = collabsCache935[name], hit.key == key935 { return hit.value }
+        let value935 = collabsUncached935(name)
+        if collabsCache935.count > 64 { collabsCache935.removeAll() }
+        collabsCache935[name] = (key935, value935)
+        return value935
+    }
+    @MainActor private static func collabsUncached935(_ name: String) -> [MusicTrack] {
         var mine = ArtistAlias.shared.names(of: name)
         mine.insert(name.lowercased())
         var seen = Set<String>()
@@ -916,6 +928,10 @@ struct MusicArtistView: View {
     @State private var confirmUnmerge548 = false
     @ObservedObject private var offline548 = MusicOffline.shared
     @ObservedObject private var regions548 = MusicRegions.shared
+    // 935 歌手详情派生包缓存（原 body 每帧全库扫：专辑/全曲/常听排序/MV/合作/写法）
+    @State private var artistCache935 = MusicDerivedCache<(albums: [MusicAlbum], all: [MusicTrack],
+        songs: (list: [MusicTrack], played: Bool), full: [MusicAlbum], small: [MusicAlbum],
+        videos: [MusicTrack], collabs: [MusicTrack], spellings: [String])>()
     @Environment(\.musicWidth) private var mWidth
     @Environment(\.horizontalSizeClass) private var hSize
     // 745 歌手页背景改用户 ArtworkBackground 取色（播放/主页/常听二级页仍走引擎）
@@ -926,20 +942,27 @@ struct MusicArtistView: View {
         let canon = ArtistAlias.canon(name)
         let p = ArtistPhotoStore.cachedPhoto(canon)
         _photo = State(initialValue: p)
-        let cover = p ?? MusicArtistData.albums(canon).first?.cover
-        ArtworkPrefetch.hero(ArtistPhotoStore.hiRes(cover))       // 歌手照片本体预取
+        // 935 init 不再查专辑表+预取（struct 每次父级重绘都 init）；大图预取改 onAppear
     }
 
     var body: some View {
         let name = ArtistAlias.canon(self.name)
-        let albums = MusicArtistData.albums(name)
-        let all = albums.flatMap(\.tracks)
-        let songs = MusicArtistData.songs(albums)
-        // 6 首及以下算单曲 / EP，其余算专辑
-        let full = albums.filter { $0.tracks.count > 6 }
-        let small = albums.filter { $0.tracks.count <= 6 }
-        let videos = store.mvs(artist: name)
-        let collabs = MusicArtistData.collabs(name)
+        // 935 派生包走缓存：key 覆盖曲库/MV 指纹、播放表、别名表、歌手名
+        let derived935 = artistCache935.get(MusicLibKey.mix([
+            MusicLibKey.albums(store.albums), MusicLibKey.tracks(store.mvs),
+            user.plays.hashValue, alias.map.hashValue, name.hashValue])) {
+            let albums = MusicArtistData.albums(name)
+            return (albums, albums.flatMap(\.tracks), MusicArtistData.songs(albums),
+                    albums.filter { $0.tracks.count > 6 }, albums.filter { $0.tracks.count <= 6 },
+                    store.mvs(artist: name), MusicArtistData.collabs(name), alias.spellings(of: name))
+        }
+        let albums = derived935.albums
+        let all = derived935.all
+        let songs = derived935.songs
+        let full = derived935.full
+        let small = derived935.small
+        let videos = derived935.videos
+        let collabs = derived935.collabs
         let latest = albums.first
         let w = Device.windowSize.width
         // 606 歌手详情代码包 .hero 高 400 全宽；745 背景改 ArtworkBackground 按歌手照取色
@@ -947,7 +970,7 @@ struct MusicArtistView: View {
         let heroCover = photo ?? latest?.cover
         // 1.23.252 补 歌手照用能拿到的最高清版本（Deezer 1800px，拿不到退回原地址）；先显示已缓存的普通版
         let heroHi = ArtistPhotoStore.hiRes(heroCover)
-        let spellings = alias.spellings(of: name)
+        let spellings = derived935.spellings
         ZStack(alignment: .top) {
             // 745 背景由下方 .artworkBackground(歌手照/兜底封面字符串) 提供（不透明兜底）。
         if wideArtist {
@@ -1055,6 +1078,15 @@ struct MusicArtistView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .hideTopEdge()
         .task(id: name) { photo = await ArtistPhotoStore.photo(ArtistAlias.canon(name)) }
+        .onAppear { ArtworkPrefetch.hero(ArtistPhotoStore.hiRes(photo ?? albums.first?.cover)) }   // 935 预取从 init 移到出现时
+        .onChange(of: albums.isEmpty && collabs.isEmpty) { _, gone in
+            // 935 歌手实体消失（合并/删除/同步）菜单与多选一并清，不留残菜单
+            if gone {
+                showMenu548 = false; playlistOpen548 = false; editOpen548 = false
+                regionOpen548 = false; confirmUnmerge548 = false
+                selecting = false; picked = []
+            }
+        }
         .sheet(isPresented: $merging) { ArtistMergeSheet(name: name).sheetSize623(.fixed, corner787: 38) } // 608 无档位短列表补三分之一可上拉
         .sheet(isPresented: $photoPick) { ArtistPhotoSheet(name: ArtistAlias.display(name)) { u in ArtistPhotoStore.set(ArtistAlias.canon(name), u); photo = u }.sheetSize623(.fixed, corner787: 38) }
         // 1.23.548 取消合并确认：名字串放弹窗正文（菜单行只写「取消合并…」白字，不删文件）
@@ -1074,7 +1106,11 @@ struct MusicArtistView: View {
                                ink806: ink806)   // 818 选择条 accent 随背景明暗
             }
         }
-        .onAppear { if !shown { shown = true } }
+        .onAppear { if !shown { shown = true }; ArtworkPrefetch.hero(store.album(aid)?.cover) }   // 935 预取从 init 移到出现时
+        .onChange(of: album935?.id) { _, id in
+            // 935 专辑实体消失（删除/合并/同步）菜单与多选一并清，专辑回来不复活残菜单
+            if id == nil { showMore = false; selecting = false; picked = [] }
+        }
         // 781 歌手详情是 ArtworkBackground 取色页（非白页）：根部显式清白页标记，
         // 从白页推入也不串色——背景/文字/⋯菜单/选择条/行菜单保持原样（常听歌曲等白二级页自挂 whitePage758）
         // 785 同专辑页：连浅色环境一起清回深色，免兜底浅灰闪/整页浅灰与顶栏黑字；
@@ -1111,9 +1147,9 @@ struct MusicArtistView: View {
     }
 
     /// 关弹窗后再执行（删除/取消合并确认、多选栏、sheet 不被弹窗动画盖住）
-    private func run548(_ action: @escaping () -> Void) {
+    private func run548(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         closeMenu548()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        MusicDelayedRun935.schedule(host: "artistMore548", kind: kind941) { action() }   // 623 等系统 sheet 收完再推页/弹呈现；935 只认最新一次
     }
 
     @ViewBuilder private func mainSheet552(name: String, all: [MusicTrack], albumCount: Int, cover: String?) -> some View {
@@ -1165,7 +1201,7 @@ struct MusicArtistView: View {
         MusicSheetGroup552(last: true) {
             if !all.isEmpty {
                 MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") {
-                    run548 { picked = []; selecting = true }
+                    run548(.present) { picked = []; selecting = true }
                 }
                 MusicSheetSep552()
             }
@@ -1194,7 +1230,7 @@ struct MusicArtistView: View {
         MusicSheetGroupTitle552(text: "资料")
         MusicSheetGroup552 {
             MusicSheetRow552(title: "更换歌手照片…", icon: "photo.on.rectangle") {
-                run548 { photoPick = true }
+                run548(.present) { photoPick = true }
             }
             MusicSheetSep552()
             MusicSheetRow552(title: "修改分类", icon: "globe.asia.australia",
@@ -1224,7 +1260,7 @@ struct MusicArtistView: View {
                 MusicSheetSep552()
                 MusicSheetRow552(title: "重新读取标签", icon: "tag") {
                     let list = all
-                    run548 { Task { await MusicStore.shared.readTags(tracks: list, title: "这 \(list.count) 首") } }
+                    run548 { readTagsToast933(list, title: "这 \(list.count) 首") }
                 }
             }
             // 原单曲/单专辑条件项（歌手只有一首/一张专辑时才有，功能不丢）
@@ -1236,11 +1272,11 @@ struct MusicArtistView: View {
                 }
                 MusicSheetSep552()
                 MusicSheetRow552(title: "编辑标签", icon: "pencil") {
-                    run548 { MusicEditCenter.shared.show(.track(t)) }
+                    run548(.present) { MusicEditCenter.shared.show(.track(t)) }
                 }
                 MusicSheetSep552()
                 MusicSheetRow552(title: "刮削元数据", icon: "wand.and.stars") {
-                    run548 { MusicEditCenter.shared.show(.scrape(t)) }
+                    run548(.present) { MusicEditCenter.shared.show(.scrape(t)) }
                 }
             }
             if let t = all.first, !isRadio, Set(all.map(\.albumKey)).count == 1 {
@@ -1261,14 +1297,14 @@ struct MusicArtistView: View {
         MusicSheetGroupTitle552(text: "合并")
         MusicSheetGroup552 {
             MusicSheetRow552(title: "合并到其他歌手…", icon: "person.2") {
-                run548 { merging = true }
+                run548(.present) { merging = true }
             }
             if !al.isEmpty {
                 MusicSheetSep552()
                 // 取消合并白字不红（不删文件）；名字串进确认弹窗正文
                 MusicSheetRow552(title: "取消合并…", icon: "person.2.slash",
                                  value: "\(al.count) 个名字") {
-                    run548 { confirmUnmerge548 = true }
+                    run548(.present) { confirmUnmerge548 = true }
                 }
             }
         }
@@ -1276,7 +1312,7 @@ struct MusicArtistView: View {
             MusicSheetGroup552(last: true) {
                 MusicSheetRow552(title: "删除全部源文件…", icon: "trash", red: true) {
                     let list = all
-                    run548 { MusicDeleteCenter.shared.request(list) }
+                    run548(.present) { MusicDeleteCenter.shared.request(list) }
                 }
             }
             MusicSheetNote552(text: "共 \(all.count) 首，删除前会再次确认")
@@ -1315,7 +1351,7 @@ struct MusicArtistView: View {
                     Text("›").font(.system(size: 18)).lineLimit(1)
                 }
                 .foregroundStyle(Color.primary.opacity(0.55))   // 745
-                .frame(minHeight: 28).contentShape(Rectangle())
+                .frame(minHeight: 28).contentShape(Rectangle()).hit44(8)   // 935 查看全部命中补满 44（视觉/布局不变）
             }
             .buttonStyle(.plain)
         }
@@ -1584,6 +1620,7 @@ struct MusicArtistSongsView: View {
     @State private var showMenu546 = false
     @State private var playlistOpen546 = false
     @ObservedObject private var offline546 = MusicOffline.shared
+    @State private var songsCache935 = MusicDerivedCache<(albums: [MusicAlbum], played: Bool, list: [MusicTrack], topPlays: Double)>()   // 935 常听派生缓存
 
     private enum Sort545: String, CaseIterable {
         case plays = "播放次数"
@@ -1605,10 +1642,19 @@ struct MusicArtistSongsView: View {
 
     var body: some View {
         let canon = ArtistAlias.canon(name)
-        let albums = MusicArtistData.albums(canon)
-        let base = MusicArtistData.songs(albums)
-        let list = sorted545(base.list)
-        let topPlays = Double(list.map { user.plays[$0.id] ?? 0 }.max() ?? 0)
+        // 935 专辑/常听/排序/最高次数走缓存（原 body 每帧全算，播放发布也重排）
+        let derived935 = songsCache935.get(MusicLibKey.mix([
+            MusicLibKey.albums(store.albums), user.plays.hashValue, user.playLog.count,
+            sort545.rawValue.hashValue, canon.hashValue])) {
+            let albums = MusicArtistData.albums(canon)
+            let base = MusicArtistData.songs(albums)
+            let list = sorted545(base.list)
+            return (albums, base.played, list, Double(list.map { user.plays[$0.id] ?? 0 }.max() ?? 0))
+        }
+        let albums = derived935.albums
+        let base = (list: derived935.list, played: derived935.played)
+        let list = derived935.list
+        let topPlays = derived935.topPlays
         let rankTint: Color = (artworkEngine.current?.primary ?? Color.black).mix(with: Color.black, by: 0.65)   // 781 白底前三/正在播放改主色压深；809 压深65%防浅封面主色混完仍是浅灰压浅灰卡
         // 781 常听歌曲二级页白底：545 封面引擎深底撤，不再喂图（歌手详情背景不受影响）
         ScrollView {
@@ -1738,13 +1784,13 @@ struct MusicArtistSongsView: View {
             }
             MusicSheetGroup552(last: true) {
                 MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") {
-                    run546 { picked = []; selecting = true }
+                    run546(.present) { picked = []; selecting = true }
                 }
                 if !isRadio {
                     MusicSheetSep552()
                     MusicSheetRow552(title: "重新读取标签", icon: "tag") {
                         let tracks = list
-                        run546 { Task { await MusicStore.shared.readTags(tracks: tracks, title: "这 \(tracks.count) 首") } }
+                        run546 { readTagsToast933(tracks, title: "这 \(tracks.count) 首") }
                     }
                 }
             }
@@ -1759,9 +1805,9 @@ struct MusicArtistSongsView: View {
     }
 
     /// 关弹窗后再执行（删除确认/多选栏等不被弹窗动画盖住）
-    private func run546(_ action: @escaping () -> Void) {
+    private func run546(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         closeMenu546()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        MusicDelayedRun935.schedule(host: "listMore546", kind: kind941) { action() }   // 623 等系统 sheet 收完再推页/弹呈现；935 只认最新一次
     }
 
     @ViewBuilder private func playlistRows546(_ list: [MusicTrack]) -> some View {
@@ -1920,6 +1966,8 @@ struct MusicArtistSongsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // 935 长按菜单只挂主区：长按 ⋯ 不再触发行菜单；多选不挂空菜单吞触摸
+            .lockedMenu935(enabled: !selecting) { TrackMenu(tracks: [t], onSelect: { picked = [t.id]; selecting = true }) }
             // 最右 ⋯ 真实菜单（点整行播放，无 ▶ 圆钮）
             TrackMenu550Button(track: t, hideArtist: true) {
                 Image(systemName: "ellipsis")
@@ -1928,10 +1976,9 @@ struct MusicArtistSongsView: View {
                     .frame(width: 40, height: 66)
                     .contentShape(Rectangle())
             }
-            .accessibilityLabel("更多")
+            .accessibilityLabel("更多").hit44(2)   // 935 ⋯ 命中 40→44 宽
             .padding(.trailing, 6)
         }
-        .lockedContextMenu { if !selecting { TrackMenu(tracks: [t], onSelect: { picked = [t.id]; selecting = true }) } }
     }
 }
 
@@ -2112,7 +2159,7 @@ struct NowPlayingView: View {
     @Environment(\.nowPlayingInOverlay) private var inOverlay
     @Environment(\.nowPlayingCoverHidden) private var coverHidden
     @State private var goto: MusicGoto?
-    @State private var scrape: MusicTrack?
+    // 935 删死呈现器 scrape（从未赋值，刮削走 MusicEditCenter）：死 sheet 占呈现链
     @State private var cardFrame: CGRect = .zero   // 1.23.151 封面卡在全局坐标的位置
     @State private var rootOrigin: CGPoint = .zero
     @State private var lyricsFrame: CGRect = .zero   // 1.23.252 歌词态左上小封面的位置
@@ -2123,6 +2170,7 @@ struct NowPlayingView: View {
     @State private var pendingDir: CGFloat = 0
     @State private var dragX: CGFloat = 0
     @State private var cardAxis = 0
+    @State private var collapseAxis935 = 0   // 935 拖收起轴锁：1=向下收起 2=其他方向不接管
     /// 1.23.275 iPad：播放页实际大小（分屏 / 台前调度改大小时跟着变）+ 宽度类别，决定是否分两栏
     @State private var box: CGSize = .zero
     /// 890 iPad 横屏歌词栏用户开关（默认开）：有歌词自动左播放右歌词，用户点歌词键/封面可收起居中
@@ -2274,17 +2322,20 @@ struct NowPlayingView: View {
                 if big653 {
                     // 654 下半同页切换：控件 ⇄ 歌词交叉淡入，歌词页点海报退出（coverSlot）
                     // 731 歌词/按钮不互压：按钮先0.14秒消失，歌词延迟0.12秒再出；收起歌词先走
+                    // 935 条件实例化：原控件与歌词同驻 ZStack 只靠 opacity 切，
+                    // 隐藏歌词的逐字 30fps + 隐藏控件的波浪/音量轮询双跑。过渡时序不变。
                     ZStack {
-                        controlsBlock(t, width: box.width > 0 ? box.width : Device.windowSize.width, fg: fg, old727: true)
-                            .opacity(showLyrics ? 0 : 1)
-                            .allowsHitTesting(!showLyrics).accessibilityHidden(showLyrics)
-                            .animation(.easeOut(duration: 0.14), value: showLyrics)
-                        LyricsPane(big: true, full654: true, onActivity: nil, onBlank: { flip(false) })
-                            .padding(.bottom, 8)
-                            .opacity(showLyrics ? 1 : 0)
-                            .offset(y: showLyrics ? 0 : 12)
-                            .allowsHitTesting(showLyrics).accessibilityHidden(!showLyrics)
-                            .animation(showLyrics ? .easeOut(duration: 0.26).delay(0.12) : .easeIn(duration: 0.12), value: showLyrics)
+                        if showLyrics {
+                            LyricsPane(big: true, full654: true, onActivity: nil, onBlank: { flip(false) })
+                                .padding(.bottom, 8)
+                                .transition(.asymmetric(
+                                    insertion: .opacity.combined(with: .offset(y: 12))
+                                        .animation(.easeOut(duration: 0.26).delay(0.12)),
+                                    removal: .opacity.animation(.easeIn(duration: 0.12))))
+                        } else {
+                            controlsBlock(t, width: box.width > 0 ? box.width : Device.windowSize.width, fg: fg, old727: true)
+                                .transition(.opacity.animation(.easeOut(duration: 0.14)))
+                        }
                     }
                     .frame(maxHeight: .infinity)
                     .zIndex(2)   // 730 歌名/歌手/控件/歌词恒在海报渐隐之上，不被遮挡
@@ -2402,9 +2453,9 @@ struct NowPlayingView: View {
         }
         .onDisappear { player.setFluidPageVisible748(false) }
         .onChange(of: player.current?.id) { _, _ in trackChanged() }
-        .fullScreenCover(isPresented: $mvFull914, onDismiss: { mvToken914 += 1 }) {
-            MVFullscreen914 { mvFull914 = false }   // 914 退出回音乐页，进度不断
-        }
+        // 930 MV 全屏呈现改挂 mvSlot914 本体（见下），根部不再挂 fullScreenCover：
+        // 根部同一视图叠 fullScreenCover+前往 sheet+刮削 sheet+队列弹窗四套呈现，
+        // SwiftUI 同一锚点多套呈现互相抢，点 MV 画面 mvFull914 置 true 也不弹。
         .sheet(item: $goto) { g in
             NavigationStack {
                 MusicRouteView(route: g.route)
@@ -2416,7 +2467,6 @@ struct NowPlayingView: View {
             .dynamicTypeSize(.large)   // 889 字号锁定：播放页弹出的前往页同锁
             .sheetSize623(.large, corner787: 38)   // 623 前往页大弹窗
         }
-        .sheet(item: $scrape) { MusicScrapeSheet(track: $0).dynamicTypeSize(.large).sheetSize623(.fixed, corner787: 38) }   // 889 字号锁定同上 // 608 无档位短列表补三分之一可上拉
         // 651 播放队列弹窗按 HTML：623 fixed 62% 贴底盖底栏、底 #1c1c1f，
         // 粉色仅此弹窗（用户 2026-12-21 批准照加，不扩散到其他音乐页）
         .bookSheetGlass787(isPresented: $showQueue, size: .fixed) {   // 787 玻璃底圆角38
@@ -2439,19 +2489,28 @@ struct NowPlayingView: View {
     /// 916 用户：还要再小一点，92% 改 84%，暂停圆角相应加大到至少 20（缩放后视觉约 17）。
     /// 全屏态不走此槽、不缩。布局框不变只缩放视觉，下方控件不跳动。
     private func mvSlot914(width w: CGFloat, corner: CGFloat) -> some View {
-        MVSurface914(token: mvToken914)
-            .frame(width: w, height: w * 9 / 16)
-            .clipShape(RoundedRectangle(cornerRadius: player.playing ? corner : max(corner, 20),
-                                        style: .continuous))
-            .scaleEffect(player.playing ? 1 : 0.84)
-            .animation(.spring(response: 0.42, dampingFraction: 0.82), value: player.playing)
-            .contentShape(Rectangle())
-            .onTapGesture { mvFull914 = true }
-            .accessibilityElement(children: .ignore)
+        // 930 点画面不跳全屏修复：①透明 Button 盖在视频表面上接点按（AV layer/
+        // MPVView/VLC drawable 都是 UIKit 表面，SwiftUI onTapGesture 挂 representable
+        // 上点按可能被表面吞；Button 恒优先于父级歌词头 flip 手势与整页拖收起）；
+        // ②fullScreenCover 挂槽本体做独立呈现锚点，不与根部三套 sheet 抢同一锚点。
+        // 无放大钮定版不变，Button 全透明无视觉；84% 暂停缩放含点按层一起缩。
+        ZStack {
+            MVSurface914(token: mvToken914)
+            Button { mvFull914 = true } label: {
+                Color.clear.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             .accessibilityLabel("MV 画面")
             .accessibilityHint("点按全屏播放")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { mvFull914 = true }
+        }
+        .frame(width: w, height: w * 9 / 16)
+        .clipShape(RoundedRectangle(cornerRadius: player.playing ? corner : max(corner, 20),
+                                    style: .continuous))
+        .scaleEffect(player.playing ? 1 : 0.84)
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: player.playing)
+        .fullScreenCover(isPresented: $mvFull914, onDismiss: { mvToken914 += 1 }) {
+            MVFullscreen914 { mvFull914 = false }   // 914 退出回音乐页，进度不断
+        }
     }
 
     /// 播放队列行：稳定 id（歌曲 id + 同 id 出现序）+ 当前下标（点按跳转用）
@@ -2543,7 +2602,16 @@ struct NowPlayingView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(queueRowLabel(row))
-        .lockedContextMenu { TrackMenu(tracks: [t]) }
+        .lockedContextMenu {
+            // 935 队列长按补前往：队列 sheet 无导航栈标识，原菜单没有前往歌手/专辑；
+            // 先关队列再走播放页同款前往（MusicNav 推栈，推不了退 goto sheet）
+            TrackMenu(tracks: [t], onGoto: { r in
+                showQueue = false
+                MusicDelayedRun935.schedule(host: "queueGoto", kind: .present) {
+                    if !MusicNav.open(r) { goto = MusicGoto(route: r) }
+                }
+            })
+        }
     }
 
     /// 1.23.342 播放页回退以前的样子：顶部小把手（点按/下拖收起），⋯ 菜单回歌名旁
@@ -2854,8 +2922,19 @@ struct NowPlayingView: View {
     /// 播放页往下拖：交给 MusicExpand（手指跟着走，松手过 35% 或快速下划就收起，否则弹回）
     private var collapseDrag: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
-            .onChanged { v in if inOverlay { ex.dragChanged(v.translation) } }
-            .onEnded { v in if inOverlay { ex.dragEnded(v) } }
+            .onChanged { v in
+                // 935 只认向下占优的拖动：按钮上起手横拖/上拖（进度、音量、切歌）
+                // 不再被拖收起接管；首次显著位移定轴，本手势不改判
+                if collapseAxis935 == 0 {
+                    collapseAxis935 = (v.translation.height > 0
+                                       && v.translation.height > abs(v.translation.width)) ? 1 : 2
+                }
+                if collapseAxis935 == 1, inOverlay { ex.dragChanged(v.translation) }
+            }
+            .onEnded { v in
+                defer { collapseAxis935 = 0 }
+                if collapseAxis935 == 1, inOverlay { ex.dragEnded(v) }
+            }
     }
 
     /// 大封面：横向拖 = 封面跟手，松手过 22% 或快速甩 → 下一首 / 上一首；竖向 = 拖动收起
@@ -3421,7 +3500,17 @@ enum ArtistPhotoStore {
         let m = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
         memCache = m; return m
     }
+    // 935 同一歌手并发查询去重：列表多格头像同帧查同一人只发一次联网
+    @MainActor private static var inflight935: [String: Task<String?, Never>] = [:]
     @MainActor static func photo(_ name: String) async -> String? {
+        if let t = inflight935[name] { return await t.value }
+        let t = Task { @MainActor in await fetch935(name) }
+        inflight935[name] = t
+        let v = await t.value
+        inflight935[name] = nil
+        return v
+    }
+    @MainActor private static func fetch935(_ name: String) async -> String? {
         if let m = manualMap()[name] { return m }
         var map = cacheMap()
         // 1.23.349 缓存值带时间戳（地址 + tab + epoch）：查无只记 7 天，旧版查无永久缓存导致顶部永远退封面；旧空值立即重查
@@ -3490,20 +3579,28 @@ struct ArtistPhotoSheet: View {
         NavigationStack {
             ScrollView {
                 if loading { ProgressView().padding(.top, 40) }
-                else if hits.isEmpty { Text("没有找到图片，换个名字试试").font(.footnote).foregroundStyle(.secondary).padding(.top, 40) }
+                else if hits.isEmpty { Text("没有找到图片，换个名字试试").font(.system(size: 13)).foregroundStyle(.secondary).padding(.top, 40) }
                 LazyVGrid(columns: cols, spacing: 14) {
                     ForEach(hits) { h in
                         Button { if let u = h.url { onPick(u.absoluteString); dismiss() } } label: {
                             VStack(spacing: 6) {
                                 MusicCoverFill(cover: h.url?.absoluteString).aspectRatio(1, contentMode: .fill)
                                     .frame(maxWidth: .infinity).clipShape(Circle())
-                                Text(h.artist).font(.caption).lineLimit(1).foregroundStyle(.primary)
+                                Text(h.artist).font(.system(size: 13)).lineLimit(1).foregroundStyle(.primary)
                             }
                         }.buttonStyle(.plain)
                     }
                 }.padding(16)
             }
-            .appBackground()
+            // 934 去海军蓝底，统一播放菜单 glass787 + 字号锁定（原连字号锁定都没有）
+            .scrollContentBackground(.hidden)
+            .environment(\.colorScheme, .dark)
+            .environment(\.isWhitePage758, false)
+            .environment(\.isSheetGlass787, true)
+            .preferredColorScheme(.dark)
+            .tint(.white)
+            .font(.system(size: 16))
+            .dynamicTypeSize(.large)
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索歌手图片")
             .tint(.textSelection833)   // 833 搜索框选区深蓝可见
             .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘

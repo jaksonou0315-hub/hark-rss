@@ -96,7 +96,7 @@ struct MusicSearchView: View {
         // 空搜索页三块原来每次 body 全曲库扫；按曲库+播放次数指纹缓存
         let idleData = idleCache.get(MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks),
                                                       MusicLibKey.tracks(store.mvs),
-                                                      user.plays.count, user.plays.values.reduce(0, +)])) {
+                                                      user.plays.count, user.playLog.count])) {   // 935 key 去 plays 全表求和
             (hot: hotArtists(), recent: recentAlbums(), mvs: Array(store.mvs.prefix(20)))
         }
         let hot = idleData.hot
@@ -200,7 +200,7 @@ struct MusicSearchView: View {
             // 781 推入页自己标白底；先清标记，免得有声书详情（MusicBookView 深色）菜单被搜索页白标记带成白底
             .navigationDestination(for: MusicRoute.self) { MusicRouteView(route: $0).environment(\.isWhitePage758, false) }
             .modifier(MusicNavMark())
-            .searchSwipeBackRootLegacy813()   // 813 音乐暂时不管，原行为隔离
+            .modifier(SearchSwipeGate935())   // 935 iPad 分屏窄窗不挂右滑返回（与分屏拖拽/另一窗手势打架），取消钮仍可退出
             .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
         .environment(\.detailZoomNS, zoomNS)
@@ -397,7 +397,7 @@ struct MusicSearchView: View {
                             .padding(.horizontal, 10)
                             .frame(minWidth: 46).frame(height: 28)
                             .background(Capsule().fill(filter == s ? Color.black : Color.black.opacity(0.06)))
-                            .contentShape(Capsule())
+                            .frame(height: 44).contentShape(Rectangle())   // 935 筛选胶囊命中补满 44（视觉胶囊 28 不变）
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(filter == s ? .isSelected : [])
@@ -427,6 +427,8 @@ struct MusicSearchView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // 935 长按菜单只挂主区：长按播放钮不再触发行菜单
+            .lockedContextMenu { TrackMenu(tracks: [t]) }
             Button(action: action) {
                 Image(systemName: "play.fill")
                     .font(.system(size: MusicLG.rowPlay * 0.38, weight: .semibold))
@@ -442,7 +444,18 @@ struct MusicSearchView: View {
         .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 4)
         .frame(minHeight: MusicLG.rowHeight)
         .card781(16)
-        .lockedContextMenu { TrackMenu(tracks: [t]) }
+    }
+}
+
+/// 935 搜索右滑门控：iPad 分屏/台前小窗（窗宽 <700）不挂根右滑返回，
+/// 免与分屏分隔条拖拽抢手势；手机与 iPad 全屏原行为不变
+private struct SearchSwipeGate935: ViewModifier {
+    func body(content: Content) -> some View {
+        if Device.isPad && Device.windowSize.width < 700 {
+            content
+        } else {
+            content.searchSwipeBackRootLegacy813()   // 813 音乐暂时不管，原行为隔离
+        }
     }
 }
 

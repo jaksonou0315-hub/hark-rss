@@ -1053,6 +1053,8 @@ final class PlayerController: NSObject, ObservableObject {
 
     func loadOnline(_ s: OnlineSubtitle, saveToDrive888: Bool = true, successSuffix888: String = "",
                     auto888: Bool = false) async {
+        // 933 添加字幕后台下载有忙碌提示，不再关了面板无声等
+        if !auto888 { showToast888("正在下载字幕：\(s.title)…", tag: "subLoad888") }
         do {
             let f = try await SubtitleService.fetch(s)
             if auto888, manualSubPick888 { return }   // 888 下载期间手动选了轨，自动结果不覆盖

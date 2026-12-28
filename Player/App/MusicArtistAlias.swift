@@ -13,21 +13,82 @@ final class ArtistAlias: ObservableObject {
     private let manualKey = "music.artistAliasManual" // 手动设的别名小写（自动不碰）
     private let blockKey = "music.artistAliasBlock"   // 手动拆开的别名小写（自动不再合）
     private let lookedKey = "music.artistAliasLooked" // 查过的名字小写
-    @Published private(set) var map: [String: String]
+    // 935 反向索引（主名小写 → 别名集合）+ canon/display 缓存：原 names(of:) 每格全量扫 map、
+    // display 每格重算简繁/语言，歌手列表/地区分类 O(格子×别名表)。map/zh/langs 一变全失效重建。
+    private var byCanon935: [String: Set<String>]?
+    private var canonCache935: [String: String] = [:]
+    private var displayCache935: [String: String] = [:]
+    private var normCache935: [String: String] = [:]
+    @Published private(set) var map: [String: String] {
+        didSet { byCanon935 = nil; canonCache935 = [:]; displayCache935 = [:] }
+    }
+    /// 933 后台整理状态（歌手列表顶部显）：原后台查别名/中文名全无提示，
+    /// 失败还写负缓存永不重试；现在状态可见、失败明说、负缓存 7 天过期重试
+    @Published private(set) var status933: String?
     private var autoTask: Task<Void, Never>?
+
+    // 933 负缓存时间戳：key = "id:/mb:/zh:" + 名字小写 → 查无时刻
+    private let negKey933 = "music.artistAliasNeg933"
+    // 935 负缓存时间戳内存缓存 + 合并落盘：原每查一位歌手整表读+写 UserDefaults（400 位 = 400 次整表）。
+    // 负缓存丢了只是下次重查，不丢用户数据，故防抖 2 秒合并写。
+    private var negCache935: [String: Double]?
+    private var negWriteTask935: Task<Void, Never>?
+    private func negDict935() -> [String: Double] {
+        if let d = negCache935 { return d }
+        let d = (UserDefaults.standard.dictionary(forKey: negKey933) as? [String: Double]) ?? [:]
+        negCache935 = d
+        return d
+    }
+    private func negExpired933(_ kind: String, _ name: String) -> Bool {
+        guard let at = negDict935()[kind + ":" + name.lowercased()] else { return true }   // 旧负缓存无时间戳：过期重查一次
+        return Date().timeIntervalSince1970 - at > 7 * 86400
+    }
+    private func markNeg933(_ kind: String, _ name: String) {
+        var d = negDict935()
+        d[kind + ":" + name.lowercased()] = Date().timeIntervalSince1970
+        negCache935 = d
+        guard negWriteTask935 == nil else { return }
+        negWriteTask935 = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let self else { return }
+            self.negWriteTask935 = nil
+            if let d = self.negCache935 { UserDefaults.standard.set(d, forKey: self.negKey933) }
+        }
+    }
 
     private init() {
         map = (UserDefaults.standard.dictionary(forKey: mapKey) as? [String: String]) ?? [:]
     }
 
-    static func canon(_ name: String) -> String { shared.map[name.trimmed.lowercased()] ?? name }
+    static func canon(_ name: String) -> String {
+        if let c = shared.canonCache935[name] { return c }
+        let c = shared.map[name.trimmed.lowercased()] ?? name
+        if shared.canonCache935.count > 8192 { shared.canonCache935 = [:] }
+        shared.canonCache935[name] = c
+        return c
+    }
+    /// 935 norm 记忆化（繁→简 transform 是 display/lang 的大头）；纯函数，名字集合有界
+    static func normCached935(_ s: String) -> String {
+        if let n = shared.normCache935[s] { return n }
+        let n = norm(s)
+        if shared.normCache935.count > 8192 { shared.normCache935 = [:] }
+        shared.normCache935[s] = n
+        return n
+    }
     /// 1.23.132 显示名（用户：歌手统一显示中文名，没有中文名的用他国家的原文）
     /// 顺序：联网查到的中文名 → 别名里的简体中文 → 繁体中文 → 韩文 / 日文原名 → 主名
     static func display(_ name: String) -> String {
+        if let d = shared.displayCache935[name] { return d }
+        let d = displayUncached935(name)
+        if shared.displayCache935.count > 8192 { shared.displayCache935 = [:] }
+        shared.displayCache935[name] = d
+        return d
+    }
+    private static func displayUncached935(_ name: String) -> String {
         let c = canon(name)
         let all = [c] + Array(shared.names(of: c)).sorted()
         // 1.23.221 中国区中文名如果其实就是标成日文的那个全汉字名（米津玄師 → 米津玄师），不当中文
-        if let z = shared.zh[c.lowercased()], !z.isEmpty, lang(z) != "ja", !all.contains(where: { lang($0) == "ja" && norm($0) == norm(z) }) { return prettyLatin545(z) }
+        if let z = shared.zh[c.lowercased()], !z.isEmpty, lang(z) != "ja", !all.contains(where: { lang($0) == "ja" && normCached935($0) == normCached935(z) }) { return prettyLatin545(z) }
         func rank(_ s: String) -> Int {
             let l = lang(s)
             if l == "ja" || l == "ko" || hasHangul(s) || hasKana(s) { return 2 }
@@ -54,10 +115,12 @@ final class ArtistAlias: ObservableObject {
     }
     // MARK: 1.23.221 别名语言标记（规整后的名字 → zh-Hans / zh-Hant / ja / ko / en）；没标记的按文字猜
     nonisolated static let langKey = "music.artistLang"
-    @Published private(set) var langs: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistLang") as? [String: String]) ?? [:]
+    @Published private(set) var langs: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistLang") as? [String: String]) ?? [:] {
+        didSet { displayCache935 = [:] }
+    }
     /// 标记优先；没有就按假名 / 谚文猜，全汉字不猜（交给 display 的简繁判断）
     static func lang(_ s: String) -> String? {
-        if let l = shared.langs[norm(s)], !l.isEmpty { return l }
+        if let l = shared.langs[normCached935(s)], !l.isEmpty { return l }
         if hasKana(s) { return "ja" }
         if hasHangul(s) { return "ko" }
         return nil
@@ -104,15 +167,25 @@ final class ArtistAlias: ObservableObject {
     }
 
     private let zhKey = "music.artistZh"   // 主名小写 → Apple Music 中国区中文名（"" = 没有）
-    @Published private(set) var zh: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistZh") as? [String: String]) ?? [:]
+    @Published private(set) var zh: [String: String] = (UserDefaults.standard.dictionary(forKey: "music.artistZh") as? [String: String]) ?? [:] {
+        didSet { displayCache935 = [:] }
+    }
+    /// 935 反向索引懒建：主名小写 → 指向它的别名 key 集合（与原 filter 口径一致）
+    private func reverseIndex935() -> [String: Set<String>] {
+        if let r = byCanon935 { return r }
+        var r: [String: Set<String>] = [:]
+        for (k, v) in map { r[v.lowercased(), default: []].insert(k) }
+        byCanon935 = r
+        return r
+    }
     /// 这位歌手的所有名字（主名 + 别名，小写）
     func names(of canonical: String) -> Set<String> {
         let c = canonical.lowercased()
-        return Set(map.filter { $0.value.lowercased() == c }.keys).union([c])
+        return (reverseIndex935()[c] ?? []).union([c])
     }
     func aliases(of canonical: String) -> [String] {
         let c = canonical.lowercased()
-        return map.filter { $0.value.lowercased() == c && $0.key != c }.keys.sorted()
+        return (reverseIndex935()[c] ?? []).filter { $0 != c }.sorted()
     }
 
     /// 1.23.252 补 歌手页「名字写法」：曲库标签里归到这位歌手的原始写法（保留大小写）+ 别名表里的写法 + 查到的中文名，去重
@@ -149,7 +222,7 @@ final class ArtistAlias: ObservableObject {
     func merge(_ from: String, into: String) {
         let f = from.lowercased(), target = Self.canon(into)
         guard f != target.lowercased() else { return }
-        for (k, v) in map where v.lowercased() == f { map[k] = target }
+        for k in reverseIndex935()[f] ?? [] { map[k] = target }
         map[f] = target
         var manual = list(manualKey); manual.insert(f)
         UserDefaults.standard.set(Array(manual), forKey: manualKey)
@@ -166,9 +239,17 @@ final class ArtistAlias: ObservableObject {
         let blocked875 = Set(blocked.map { $0.lowercased() })
         for k in list(manualKey) where manual875[k] == nil { map[k] = nil }
         for k in blocked875 { map[k] = nil }
+        // 935 反向索引随改随更新，避免每条手动合并全量扫 map
+        var rev875 = reverseIndex935()
         for (k, target) in manual875 where k != target.lowercased() {
-            for (k2, v) in map where v.lowercased() == k { map[k2] = target }
+            for k2 in rev875[k] ?? [] {
+                if let old = map[k2] { rev875[old.lowercased()]?.remove(k2) }
+                map[k2] = target
+                rev875[target.lowercased(), default: []].insert(k2)
+            }
+            if let old = map[k] { rev875[old.lowercased()]?.remove(k) }
             map[k] = target
+            rev875[target.lowercased(), default: []].insert(k)
         }
         UserDefaults.standard.set(Array(manual875.keys), forKey: manualKey)
         UserDefaults.standard.set(Array(blocked875), forKey: blockKey)
@@ -177,7 +258,7 @@ final class ArtistAlias: ObservableObject {
     /// 手动：拆开这位歌手的所有别名
     func split(_ canonical: String) {
         let c = canonical.lowercased()
-        let keys = map.filter { $0.value.lowercased() == c }.keys
+        let keys = reverseIndex935()[c] ?? []
         var block = list(blockKey)
         for k in keys { map[k] = nil; block.insert(k) }
         UserDefaults.standard.set(Array(block), forKey: blockKey)
@@ -233,18 +314,30 @@ final class ArtistAlias: ObservableObject {
     /// 合唱名（「HIGH4 & 아이유 (IU)」）：不参与自动合并，也不能当主名（1.24.0，用户 2026-12-08「歌手名字也改错了」）
     static func isCollab(_ s: String) -> Bool { MusicStore.artistNames(s).count >= 3 }
     private func runAuto() async {
+        defer { if Task.isCancelled { status933 = nil } }   // 933 被新一轮取消不留假状态
+        // 935 合唱判定/拆名按名字记忆化：原 all 过滤、purge、mbOf 逐首/逐名重复拆分解析
+        var collabCache935: [String: Bool] = [:]
+        func collab935(_ n: String) -> Bool {
+            if let c = collabCache935[n] { return c }
+            let c = Self.isCollab(n); collabCache935[n] = c; return c
+        }
+        var namesCache935: [String: Set<String>] = [:]
+        func artistNames935(_ n: String) -> Set<String> {
+            if let c = namesCache935[n] { return c }
+            let c = MusicStore.artistNames(n); namesCache935[n] = c; return c
+        }
         let store = MusicStore.shared
         // 库里出现过的歌手名（专辑歌手 + MV 合唱名单里的每个人）
         var all = Set<String>()
         for a in store.artists { all.insert(a.name) }
         for a in store.albums { all.insert(a.artist) }
-        for t in store.mvs { all.formUnion(MusicStore.artistNames(t.artist)) }
+        for t in store.mvs { all.formUnion(artistNames935(t.artist)) }
         all.formUnion(map.values)
-        all = all.filter { $0 != "未知歌手" && !$0.isEmpty && !Self.isCollab($0) }
+        all = all.filter { $0 != "未知歌手" && !$0.isEmpty && !collab935($0) }
         // 以前自动合到合唱名下的，先撤掉（手动的不动）
         let manual0 = list(manualKey)
         var purged = false
-        for (k, v) in map where !manual0.contains(k) && (Self.isCollab(v) || Self.isCollab(k)) { map[k] = nil; purged = true }
+        for (k, v) in map where !manual0.contains(k) && (collab935(v) || collab935(k)) { map[k] = nil; purged = true }
         guard all.count > 1 else { return }
         let block = list(blockKey), manual = list(manualKey)
         let sizes = Dictionary(store.artists.map { ($0.name.lowercased(), $0.albums.count) }, uniquingKeysWith: +)
@@ -255,7 +348,7 @@ final class ArtistAlias: ObservableObject {
         // 1.23.222 两边都有 MusicBrainz ID 且不同：不是同一个人，不合并（标签里的 ID 优先，其次查到的）
         var mbOf: [String: Set<String>] = [:]
         for t in store.musicTracks {
-            if let m = t.mbArtistId { for n in MusicStore.artistNames(t.artist) { mbOf[n, default: []].insert(m) } }
+            if let m = t.mbArtistId { for n in artistNames935(t.artist) { mbOf[n, default: []].insert(m) } }
             if let m = t.mbAlbumArtistId, let aa = t.albumArtist { mbOf[aa.lowercased(), default: []].insert(m) }
         }
         for (k, v) in mbids where mbOf[k] == nil { mbOf[k] = [v] }
@@ -296,20 +389,29 @@ final class ArtistAlias: ObservableObject {
         func commit() {
             var groups: [String: [String]] = [:]
             for n in all { groups[find(n), default: []].append(n) }
+            // 935 反向索引建一次随改随更新（原每改一位全量扫 map）；主名排序键预计算（原比较器里反复 hans 转换）
+            var rev935 = reverseIndex935()
             for g in groups.values where g.count > 1 {
-                let existing = g.map { Self.canon($0) }.first { c in g.contains(c) && map[c.lowercased()] == nil && Self.canon(c) == c }
-                let target = existing ?? g.sorted { a, b in
-                    let ca = Self.hasCJK(a) && !Self.hasKana(a), cb = Self.hasCJK(b) && !Self.hasKana(b)
-                    if ca != cb { return ca }
-                    let sa = Self.hans(a) == a.lowercased(), sb = Self.hans(b) == b.lowercased()
-                    if sa != sb { return sa }
-                    return (sizes[a.lowercased()] ?? 0) > (sizes[b.lowercased()] ?? 0)
-                }[0]
+                let gSet935 = Set(g)
+                let existing = g.map { Self.canon($0) }.first { c in gSet935.contains(c) && map[c.lowercased()] == nil && Self.canon(c) == c }
+                let target = existing ?? g.map { n -> (String, Bool, Bool, Int) in
+                    (n, Self.hasCJK(n) && !Self.hasKana(n), Self.hans(n) == n.lowercased(), sizes[n.lowercased()] ?? 0)
+                }.sorted { a, b in
+                    if a.1 != b.1 { return a.1 }
+                    if a.2 != b.2 { return a.2 }
+                    return a.3 > b.3
+                }[0].0
                 for n in g where n != target {
                     let k = n.lowercased()
                     guard k != target.lowercased(), !block.contains(k), !manual.contains(k), map[k] != target else { continue }
-                    for (k2, v) in map where v.lowercased() == k { map[k2] = target }
+                    for k2 in rev935[k] ?? [] {
+                        if let old = map[k2] { rev935[old.lowercased()]?.remove(k2) }
+                        map[k2] = target
+                        rev935[target.lowercased(), default: []].insert(k2)
+                    }
+                    if let old = map[k] { rev935[old.lowercased()]?.remove(k) }
                     map[k] = target
+                    rev935[target.lowercased(), default: []].insert(k)
                     changed = true
                 }
             }
@@ -320,14 +422,25 @@ final class ArtistAlias: ObservableObject {
         if changed || purged { save(); changed = false; purged = false }
 
         // 2) 联网：按文字去对应地区的 Apple Music 搜歌手，名字完全对得上才记下它的 artistId；同一个 artistId = 同一个人
+        var failed933 = 0
         var ids = (UserDefaults.standard.dictionary(forKey: idKey) as? [String: String]) ?? [:]
-        let todo = all.filter { ids[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
-        for name in todo.prefix(400) {
+        // 933 查无（"") 7 天后重试，网络失败不写负缓存下次再查
+        let todo = all.filter { (ids[$0.lowercased()] == nil || (ids[$0.lowercased()] == "" && negExpired933("id", $0))) && !block.contains($0.lowercased()) }.sorted()
+        if !todo.isEmpty { status933 = "正在整理歌手别名（还剩 \(min(todo.count, 400)) 位）…" }
+        for (i933, name) in todo.prefix(400).enumerated() {
             if Task.isCancelled { break }
-            ids[name.lowercased()] = await Self.artistId(name) ?? ""
-            UserDefaults.standard.set(ids, forKey: idKey)
+            let r933 = await Self.artistId(name)
+            if r933.failed { failed933 += 1 }   // 网络失败：不写负缓存
+            else {
+                ids[name.lowercased()] = r933.id ?? ""
+                if r933.id == nil { markNeg933("id", name) }
+                // 935 每 20 位合并落盘一次（原每位整表写）；循环后统一补写，取消也不丢已查结果
+                if i933 % 20 == 19 { UserDefaults.standard.set(ids, forKey: idKey) }
+            }
+            if i933 % 10 == 9 { status933 = "正在整理歌手别名（还剩 \(max(0, min(todo.count, 400) - i933 - 1)) 位）…" }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
+        UserDefaults.standard.set(ids, forKey: idKey)   // 935 合并落盘收尾
         var apple = (UserDefaults.standard.dictionary(forKey: Self.appleIdKey) as? [String: String]) ?? [:]
         for n in all { if let id = ids[n.lowercased()], !id.isEmpty, apple[Self.canon(n).lowercased()] == nil { apple[Self.canon(n).lowercased()] = id } }
         UserDefaults.standard.set(apple, forKey: Self.appleIdKey)
@@ -347,68 +460,95 @@ final class ArtistAlias: ObservableObject {
             }
         }
         func lookMB(_ todo: [String], _ cap: Int) async {
+            var sinceWrite935 = 0
             for name in todo.prefix(cap) {
                 if Task.isCancelled { break }
-                let (al, tags, mid, dis) = await Self.mbAliases(name)
+                let (al, tags, mid, dis, failedMB933) = await Self.mbAliases(name)
+                if failedMB933 { failed933 += 1; try? await Task.sleep(nanoseconds: 1_100_000_000); continue }   // 933 网络失败不写负缓存
                 mb[name.lowercased()] = al
+                if al.isEmpty { markNeg933("mb", name) }
                 tag(tags)
                 if let mid {
                     mbids[Self.canon(name).lowercased()] = mid
                     if let dis, !dis.isEmpty { disambs[mid] = dis }
+                }
+                // 935 每 20 位合并落盘（原每位三张表整表写）；函数尾统一补写
+                sinceWrite935 += 1
+                if sinceWrite935 >= 20 {
+                    sinceWrite935 = 0
+                    UserDefaults.standard.set(mb, forKey: mbKey)
                     UserDefaults.standard.set(mbids, forKey: Self.mbidKey)
                     UserDefaults.standard.set(disambs, forKey: Self.disambKey)
                 }
-                UserDefaults.standard.set(mb, forKey: mbKey)
                 try? await Task.sleep(nanoseconds: 1_100_000_000)
             }
+            UserDefaults.standard.set(mb, forKey: mbKey)
+            UserDefaults.standard.set(mbids, forKey: Self.mbidKey)
+            UserDefaults.standard.set(disambs, forKey: Self.disambKey)
         }
-        let mbTodo = all.filter { Self.isLatin($0) && mb[$0.lowercased()] == nil && !block.contains($0.lowercased()) }.sorted()
+        let mbTodo = all.filter { Self.isLatin($0) && (mb[$0.lowercased()] == nil || (mb[$0.lowercased()]?.isEmpty == true && negExpired933("mb", $0))) && !block.contains($0.lowercased()) }.sorted()
         await lookMB(mbTodo, 300)
         applyMB()
         var hitRoots = Set<String>()
         for n in all where mb[n.lowercased()]?.isEmpty == false { hitRoots.insert(find(n)) }
-        let mbTodo2 = all.filter { !Self.isLatin($0) && mb[$0.lowercased()] == nil && !block.contains($0.lowercased()) && !hitRoots.contains(find($0)) }.sorted()
+        let mbTodo2 = all.filter { !Self.isLatin($0) && (mb[$0.lowercased()] == nil || (mb[$0.lowercased()]?.isEmpty == true && negExpired933("mb", $0))) && !block.contains($0.lowercased()) && !hitRoots.contains(find($0)) }.sorted()
         await lookMB(mbTodo2, 200)
         applyMB()
         mergeNicknames(mb)
 
         // 4) 1.23.132 没有中文名的歌手：用同一个 Apple Music artistId 去中国区取它的中文名，只用来显示
         let canons = Set(all.map { Self.canon($0) })
-        for c in canons.sorted().prefix(200) where zh[c.lowercased()] == nil {
+        var zhSinceWrite935 = 0
+        for c in canons.sorted().prefix(200) where zh[c.lowercased()] == nil || (zh[c.lowercased()] == "" && negExpired933("zh", c)) {
             if Task.isCancelled { break }
             let nm = [c] + Array(self.names(of: c))
             if nm.contains(where: { Self.hasCJK($0) && !Self.hasKana($0) }) { continue }
             guard let id = nm.compactMap({ ids[$0.lowercased()] }).first(where: { !$0.isEmpty }) else { continue }
-            let z = await Self.zhName(id: id) ?? ""
-            zh[c.lowercased()] = z
-            if !z.isEmpty { tag([Self.norm(z): "zh-Hans"]) }
-            UserDefaults.standard.set(zh, forKey: zhKey)
+            let r933 = await Self.zhName(id: id)
+            if r933.failed { failed933 += 1 }   // 933 网络失败不写负缓存
+            else {
+                let z = r933.name ?? ""
+                zh[c.lowercased()] = z
+                if z.isEmpty { markNeg933("zh", c) } else { tag([Self.norm(z): "zh-Hans"]) }
+                zhSinceWrite935 += 1   // 935 合并落盘，循环后补写
+                if zhSinceWrite935 >= 20 { zhSinceWrite935 = 0; UserDefaults.standard.set(zh, forKey: zhKey) }
+            }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
+        UserDefaults.standard.set(zh, forKey: zhKey)
 
         commit()
         if changed || purged { save() }
+        status933 = nil
+        // 933 后台失败明说（原全静默+负缓存永不重试）
+        if failed933 > 0, !Task.isCancelled {
+            MusicToast851.shared.show("歌手别名整理：\(failed933) 位没查成（网络问题），下次打开自动重试", seconds: 4)
+        }
     }
     private let idKey = "music.artistAliasIds"
     /// 1.23.132 Apple Music 中国区按 artistId 查歌手名，含汉字（不含假名）才算中文名
-    private static func zhName(id: String) async -> String? {
-        guard let u = URL(string: "https://itunes.apple.com/lookup?id=\(id)&country=cn"),
-              let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
-              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["results"] as? [[String: Any]],
-              let n = rs.first?["artistName"] as? String else { return nil }
+    /// 933 failed = 网络/服务失败（不写负缓存）；name nil 且不 failed = 确实没有中文名
+    private static func zhName(id: String) async -> (name: String?, failed: Bool) {
+        guard let u = URL(string: "https://itunes.apple.com/lookup?id=\(id)&country=cn") else { return (nil, true) }
+        guard let (d, r) = try? await URLSession.shared.data(from: u),
+              (r as? HTTPURLResponse)?.statusCode == 200,
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let rs = o["results"] as? [[String: Any]] else { return (nil, true) }
+        guard let n = rs.first?["artistName"] as? String else { return (nil, false) }
         let p = parts(n).first { hasCJK($0) && !hasKana($0) && !hasHangul($0) }
-        return p.map { $0.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? $0 }
+        return (p.map { $0.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? $0 }, false)
     }
     private let mbKey = "music.artistAliasMB"   // 名字小写 → MusicBrainz 名字+别名（已规范化）；[] = 没对上
     /// 只认 score 100 且名字或别名和查询完全一致的那一位
-    private static func mbAliases(_ name: String) async -> ([String], [String: String], String?, String?) {
+    /// 933 末位 failed = 网络/服务失败（不写负缓存）；空数组且不 failed = 确实没对上
+    private static func mbAliases(_ name: String) async -> ([String], [String: String], String?, String?, Bool) {
         var c = URLComponents(string: "https://musicbrainz.org/ws/2/artist/")!
         c.queryItems = [.init(name: "query", value: "artist:\"\(name)\" OR alias:\"\(name)\""), .init(name: "fmt", value: "json"), .init(name: "limit", value: "3")]
-        guard let u = c.url else { return ([], [:], nil, nil) }
+        guard let u = c.url else { return ([], [:], nil, nil, true) }
         var req = URLRequest(url: u, timeoutInterval: 15)
         req.setValue("HarkPlayer/1.23 ( jaksonou0315@gmail.com )", forHTTPHeaderField: "User-Agent")
         guard let (d, r) = try? await URLSession.shared.data(for: req), (r as? HTTPURLResponse)?.statusCode == 200,
-              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["artists"] as? [[String: Any]] else { return ([], [:], nil, nil) }
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["artists"] as? [[String: Any]] else { return ([], [:], nil, nil, true) }
         let want = norm(name)
         for x in rs {
             guard (x["score"] as? Int ?? 0) >= 100, let an = x["name"] as? String else { continue }
@@ -432,23 +572,25 @@ final class ArtistAlias: ObservableObject {
             }
             if tags[norm(an)] == nil, let l = guess(an) { tags[norm(an)] = l }
             MusicBio.saveInfo(x)   // 1.23.223 出生 / 国家 / 流派，顺带存
-            return (Array(ns), tags, x["id"] as? String, x["disambiguation"] as? String)
+            return (Array(ns), tags, x["id"] as? String, x["disambiguation"] as? String, false)
         }
-        return ([], [:], nil, nil)
+        return ([], [:], nil, nil, false)
     }
     /// 1.23.62：查 artistId 时顺带记下 Apple Music 的流派（名字小写 → primaryGenreName），地区分类用，不额外联网
     nonisolated static let genreKey = "music.artistGenre"   // 名字小写 → Apple Music artistId（"" = 查过没对上）
 
     /// 按名字的文字选地区（韩文→韩区、日文→日区、中文→中国区再台湾区、拉丁→美区再中国区），名字对得上才算
-    private static func artistId(_ name: String) async -> String? {
+    /// 933 failed = 任一区网络/服务失败（不写负缓存）；id nil 且不 failed = 确实没对上
+    private static func artistId(_ name: String) async -> (id: String?, failed: Bool) {
         let stores: [String] = hasHangul(name) ? ["kr"] : hasKana(name) ? ["jp"] : hasCJK(name) ? ["cn", "tw"] : ["us", "cn"]
         let want = Set(parts(name).map(norm))
+        var anyFail933 = false
         for cc in stores {
             var c = URLComponents(string: "https://itunes.apple.com/search")!
             c.queryItems = [.init(name: "term", value: name), .init(name: "entity", value: "musicArtist"),
                             .init(name: "attribute", value: "artistTerm"), .init(name: "limit", value: "5"), .init(name: "country", value: cc)]
             guard let u = c.url, let (d, r) = try? await URLSession.shared.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200,
-                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["results"] as? [[String: Any]] else { continue }
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let rs = o["results"] as? [[String: Any]] else { anyFail933 = true; continue }
             for x in rs {
                 guard let an = x["artistName"] as? String, let id = x["artistId"] else { continue }
                 if !want.isDisjoint(with: parts(an).map(norm)) {
@@ -457,12 +599,12 @@ final class ArtistAlias: ObservableObject {
                         d[name.lowercased()] = g
                         UserDefaults.standard.set(d, forKey: genreKey)
                     }
-                    return "\(id)"
+                    return ("\(id)", false)
                 }
             }
             if cc != stores.last { try? await Task.sleep(nanoseconds: 3_000_000_000) }
         }
-        return nil
+        return (nil, anyFail933)
     }
 }
 
@@ -477,7 +619,7 @@ struct ArtistMergeSheet: View {
             List { Group {
                 Section {
                     Text("把「\(name)」并到选中的歌手名下（例如 Jay Chou 并到 周杰伦）。只改归类，不改歌曲标签；可以在歌手页 ⋯ 里拆开。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
                 }
                 ForEach(store.artists.filter { $0.name != name && (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q)) }) { a in
                     Button {
@@ -487,11 +629,11 @@ struct ArtistMergeSheet: View {
                         HStack {
                             Text(a.name).foregroundStyle(.primary)
                             Spacer()
-                            Text("\(a.albums.count) 张").font(.caption).foregroundStyle(.secondary)
+                            Text("\(a.albums.count) 张").font(.system(size: 12)).foregroundStyle(.secondary)
                         }
                     }
                 }
-            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
             .searchable(text: $q, placement: Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "搜索歌手")
             .tint(.textSelection833)   // 833 搜索框选区深蓝可见
             .tapBlankDismissKeyboard801()   // 801 点空白收键盘

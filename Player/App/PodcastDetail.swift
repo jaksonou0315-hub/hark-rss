@@ -221,6 +221,8 @@ struct PodcastShowView: View {
             Image(systemName: "antenna.radiowaves.left.and.right")
                 .font(.system(size: 32)).foregroundStyle(PodDetailTheme.ink2)
             Text("已取消订阅").font(.system(size: 15, weight: .semibold))
+            Button { dismiss() } label: { Text("返回") }
+                .buttonStyle(PodDetailSecondaryStyle(height: 48)).frame(maxWidth: 220)
         }
     }
 
@@ -279,15 +281,16 @@ struct PodcastShowView: View {
     }
 
     private func playAll(_ s: PodcastShow) {
-        let ts: [MusicTrack] = store.tracks(s)
-        guard !ts.isEmpty else { return }
+        // 939 播放全部从最旧一集顺着听
+        let ts: [MusicTrack] = s.episodes.reversed().map { store.track($0, show: s) }
+        guard !ts.isEmpty else { PodToast.shared.show("还没有单集，下拉刷新试试"); return }
         MusicPlayer.shared.play(ts, start: 0)
     }
 
     /// 最近有进度、还没听完的那集；没有就放最新一集
     private func resume(_ s: PodcastShow) {
         let ts: [MusicTrack] = store.tracks(s)
-        guard !ts.isEmpty else { return }
+        guard !ts.isEmpty else { PodToast.shared.show("还没有单集，下拉刷新试试"); return }
         let r = MusicResume.podcasts
         let i: Int = ts.firstIndex { r.position($0.id) != nil } ?? ts.firstIndex { !r.finished($0.id) } ?? 0
         MusicPlayer.shared.play(ts, start: i)
@@ -406,7 +409,7 @@ struct PodDetailHeader: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("继续收听 ›").font(.system(size: m.f(13), weight: .semibold))
                     .foregroundStyle(PodDetailTheme.ink).lineLimit(1)
-                Text(e?.title ?? "最新一集").font(.system(size: m.f(11))).foregroundStyle(PodDetailTheme.ink2)
+                Text(e?.title ?? "还没有单集").font(.system(size: m.f(11))).foregroundStyle(PodDetailTheme.ink2)
                     .lineLimit(1).minimumScaleFactor(0.85)
                 HStack(spacing: 8) {
                     PodBar(frac: frac, dark: true)
@@ -495,7 +498,7 @@ struct PodEpisodeList: View {
             }
             LazyVStack(alignment: .leading, spacing: m.f(10)) {
                 ForEach(list) { e in
-                    PodcastEpisodeRow(show: show, episode: e, m: m, openPlayer: openPlayer)
+                    PodcastEpisodeRow(show: show, episode: e, m: m, openPlayer: openPlayer, queue939: list)
                 }
             }
         }
@@ -504,7 +507,16 @@ struct PodEpisodeList: View {
     private var sorted: [PodcastEpisode] {
         switch sort {
         case .newest: return show.episodes
-        case .oldest: return show.episodes.reversed()
+        case .oldest:
+            // 939 按日期真排序，无日期沉底
+            return show.episodes.sorted {
+                switch ($0.date, $1.date) {
+                case let (a?, b?): return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil): return false
+                }
+            }
         case .unplayed:
             let r = MusicResume.podcasts
             return show.episodes.filter { !r.finished(PodcastStore.trackId($0, show)) }
@@ -517,8 +529,10 @@ struct PodcastEpisodeRow: View {
     var episode: PodcastEpisode
     var m: PodMetrics
     var openPlayer: () -> Void
+    var queue939: [PodcastEpisode] = []
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var resume = MusicResume.podcasts
+    @ObservedObject private var downloads939 = PodcastDownloads939.shared
 
     var body: some View {
         let tid: String = PodcastStore.trackId(episode, show)
@@ -537,6 +551,20 @@ struct PodcastEpisodeRow: View {
                 .buttonStyle(PodPressStyle())
                 .hit44(2)
                 .accessibilityLabel(now && player.playing ? "暂停" : "播放")
+                if let dst = downloads939.state939(showId: show.id, episodeId: episode.id) {
+                    switch dst {
+                    case .done:
+                        Text("已下载").font(.system(size: m.f(10), weight: .medium))
+                            .foregroundStyle(PodDetailTheme.good).lineLimit(1)
+                    case .downloading(let f):
+                        Text(f >= 0 ? "下载 \(Int(f * 100))%" : "下载中")
+                            .font(.system(size: m.f(10), weight: .medium))
+                            .foregroundStyle(PodDetailTheme.acc).lineLimit(1)
+                    case .failed:
+                        Text("下载失败").font(.system(size: m.f(10), weight: .medium))
+                            .foregroundStyle(Color(red: 0.85, green: 0.3, blue: 0.25)).lineLimit(1)
+                    }
+                }
                 if resume.finished(tid) {
                     Text("已听").font(.system(size: m.f(10), weight: .medium))
                         .foregroundStyle(PodDetailTheme.good)
@@ -602,12 +630,33 @@ struct PodcastEpisodeRow: View {
             } label: { Label("标记为已听完", systemImage: "checkmark.circle") }
         }
         Button { MusicPlayer.shared.playNext(t) } label: { Label("下一个播放", systemImage: "text.insert") }
-        Button { UIPasteboard.general.string = episode.url } label: { Label("拷贝音频地址", systemImage: "doc.on.doc") }
+        // 939 下载离线入口
+        switch downloads939.state939(showId: show.id, episodeId: episode.id) {
+        case .done:
+            Button(role: .destructive) {
+                downloads939.delete939(showId: show.id, episodeId: episode.id)
+                PodToast.shared.show("已删除下载")
+            } label: { Label("删除下载", systemImage: "trash") }
+        case .downloading:
+            Button { downloads939.cancel939(showId: show.id, episodeId: episode.id) } label: {
+                Label("取消下载", systemImage: "xmark.circle")
+            }
+        default:
+            Button { downloads939.download939(show: show, episode: episode) } label: {
+                Label("下载这一集（离线听）", systemImage: "arrow.down.circle")
+            }
+        }
+        Button {
+            UIPasteboard.general.string = episode.url
+            PodToast.shared.show("已拷贝音频地址")
+        } label: { Label("拷贝音频地址", systemImage: "doc.on.doc") }
     }
 
     private func start() {
-        let i: Int = show.episodes.firstIndex(of: episode) ?? 0
-        player.play(PodcastStore.shared.tracks(show), start: i)
+        // 939 队列跟随当前排序（最旧在前/未听），不再倒序连播
+        let eps: [PodcastEpisode] = queue939.isEmpty ? show.episodes : queue939
+        let i: Int = eps.firstIndex(of: episode) ?? 0
+        player.play(eps.map { PodcastStore.shared.track($0, show: show) }, start: i)
     }
 
     private func open(_ now: Bool) {
@@ -751,8 +800,12 @@ struct PodDetailMoreSheet: View {
                 row("编辑分类、备注与收藏", "pencil", trailing: nil, action: onEdit)
                 divider
                 row("拷贝 RSS 地址", "link", trailing: nil) {
-                    UIPasteboard.general.string = store.show(id)?.feed
-                    PodToast.shared.show("已拷贝 RSS 地址")
+                    if let feed = store.show(id)?.feed, !feed.isEmpty {
+                        UIPasteboard.general.string = feed
+                        PodToast.shared.show("已拷贝 RSS 地址")
+                    } else {
+                        PodToast.shared.show("这个节目已不在书架，没有地址可拷贝")
+                    }
                 }
                 divider
                 row("取消订阅", "trash", trailing: nil, red: true, action: onRemove)
@@ -840,8 +893,15 @@ struct PodEditSheet: View {
     }
 
     private func save() {
+        guard store.show(id) != nil else {
+            PodToast.shared.show("节目已不在书架，没有保存")
+            return
+        }
         let o: PodOptions = opts
-        store.update(id) { o.apply(to: &$0) }
-        PodToast.shared.show("已保存")
+        if store.update(id, { o.apply(to: &$0) }) {
+            PodToast.shared.show(store.saveError939 == nil ? "已保存" : "已改，但保存到文件失败")
+        } else {
+            PodToast.shared.show("节目已不在书架，没有保存")
+        }
     }
 }

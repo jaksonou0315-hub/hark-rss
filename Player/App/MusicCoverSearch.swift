@@ -277,18 +277,18 @@ struct CoverPickerView: View {
                     searchBar
                     HStack(spacing: 10) {
                         PhotosPicker(selection: $photo, matching: .images) {
-                            Label("从相册选", systemImage: "photo.on.rectangle").frame(maxWidth: .infinity).frame(height: 40)
-                                .background { MusicGlassSurface(shape: Capsule(), interactive: true) }
+                            Label("从相册选", systemImage: "photo.on.rectangle").frame(maxWidth: .infinity).frame(height: 48)
+                                .sheetGroupGlass()
                         }
                         Button { Task { await loadFolder() } } label: {
-                            Label("同文件夹图片", systemImage: "folder").frame(maxWidth: .infinity).frame(height: 40)
-                                .background { MusicGlassSurface(shape: Capsule(), interactive: true) }
+                            Label("同文件夹图片", systemImage: "folder").frame(maxWidth: .infinity).frame(height: 48)
+                                .sheetGroupGlass()
                         }
                         .disabled(loadingFolder)
                     }
                     .buttonStyle(.plain)
-                    .font(.subheadline.weight(.semibold))
-                    if let folderNote { Text(folderNote).font(.footnote).foregroundStyle(.secondary) }
+                    .font(.system(size: 16))   // 934 同播放菜单主字 16/行高 48
+                    if let folderNote { Text(folderNote).font(.system(size: 13)).foregroundStyle(.secondary) }
                     if loading {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     } else {
@@ -304,11 +304,14 @@ struct CoverPickerView: View {
                 }
                 .padding(16)
             }
-            // 791 表单弹窗不透明底：787 起不设 presentationBackground 露系统玻璃，
-            // 本页原无任何背景、内容浮在玻璃上透出下层；补海军蓝不透明底（恒深色原口径）+字号锁定
-            .glassPage(music: true)
+            // 934 去海军蓝底，统一播放菜单 glass787：露系统玻璃 sheet 底+字号锁定
+            .scrollContentBackground(.hidden)
             .environment(\.colorScheme, .dark)
+            .environment(\.isWhitePage758, false)
+            .environment(\.isSheetGlass787, true)
+            .preferredColorScheme(.dark)
             .tint(.white)
+            .font(.system(size: 16))
             .dynamicTypeSize(.large)
             .navigationTitle("选择封面")
             .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
@@ -331,19 +334,22 @@ struct CoverPickerView: View {
     }
 
     private var searchBar: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Image(systemName: "person").foregroundStyle(.secondary).frame(width: 20)
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                Image(systemName: "person").font(.system(size: 19)).foregroundStyle(.secondary).frame(width: 24)
                 TextField("歌手", text: $qArtist).tint(.textSelection833).textInputAutocapitalization(.never)
             }
-            HStack {
-                Image(systemName: "square.stack").foregroundStyle(.secondary).frame(width: 20)
+            .frame(height: 48)
+            SheetDivider()
+            HStack(spacing: 14) {
+                Image(systemName: "square.stack").font(.system(size: 19)).foregroundStyle(.secondary).frame(width: 24)
                 TextField("专辑（可留空，只按歌手找）", text: $qAlbum).tint(.textSelection833).textInputAutocapitalization(.never)
-                Button("重搜") { Task { await search() } }.glassButton(prominent: true).tint(.white).controlSize(.small)
+                Button("重搜") { Task { await search() } }.tint(.white)
             }
+            .frame(height: 48)
         }
-        .padding(12)
-        .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous), clear: true) }
+        .padding(.horizontal, 16)
+        .sheetGroupGlass()   // 934 白 7.5% 圆角 22 同播放菜单分组卡
     }
 
     private func search() async {
@@ -423,12 +429,12 @@ struct CoverPickerView: View {
                     }
                 }
                 .frame(minWidth: 0, maxWidth: .infinity).aspectRatio(1, contentMode: .fit).clipped()
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay { if saving == h.id { ProgressView() } }
-                Text(h.source).font(.caption.weight(.semibold)).lineLimit(1)
-                Text(h.size).font(.caption2).foregroundStyle(.secondary)
+                Text(h.source).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(h.size).font(.system(size: 12)).foregroundStyle(.secondary)
                 if !h.album.isEmpty || !h.artist.isEmpty {
-                    Text([h.album, h.artist].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    Text([h.album, h.artist].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
         }
@@ -443,9 +449,9 @@ struct CoverPickerView: View {
             if let d = MusicCoverSearch.generated(title: title, artist: who), MusicStore.shared.setAlbumCover(albumKey, data: d, manual: true) { dismiss() } else { failed = true }
         } label: {
             VStack(alignment: .leading, spacing: 3) {
-                GenCoverArt(title: title, artist: who).aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 8))
-                Text("生成封面").font(.caption.weight(.semibold))
-                Text("歌手 + 专辑名").font(.caption2).foregroundStyle(.secondary)
+                GenCoverArt(title: title, artist: who).aspectRatio(1, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
+                Text("生成封面").font(.system(size: 13, weight: .semibold))
+                Text("歌手 + 专辑名").font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
         .buttonStyle(.plain)

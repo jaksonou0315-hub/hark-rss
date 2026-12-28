@@ -212,12 +212,12 @@ struct MusicAlbumScrapeSheet: View {
         NavigationStack {
             List { Group {
                 Section {
-                    HStack(spacing: 14) {
-                        MusicCover(cover: album.cover, size: 70, corner: 10)
+                    HStack(spacing: 13) {
+                        MusicCover(cover: album.cover, size: 50, corner: 12)
                         VStack(alignment: .leading, spacing: 3) {
-                            AlbumTitle886(rawTitle: album.title, size: 17, weight: .semibold)   // 886 headline 锁定等值
-                            Text(album.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                            Text("\(album.tracks.count) 首 · \(Int((album.duration / 60).rounded())) 分钟").font(.subheadline).foregroundStyle(.tertiary)
+                            AlbumTitle886(rawTitle: album.title, size: 19, weight: .semibold)   // 886 headline 锁定等值
+                            Text(album.artist).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+                            Text("\(album.tracks.count) 首 · \(Int((album.duration / 60).rounded())) 分钟").font(.system(size: 14)).foregroundStyle(.tertiary)
                         }
                     }
                     .padding(.vertical, 4)
@@ -230,7 +230,7 @@ struct MusicAlbumScrapeSheet: View {
                 Section {
                     if job.albumId == album.id {
                         Button(role: .destructive) { job.cancel() } label: {
-                            HStack { Label("停止刮削", systemImage: "stop.circle"); Spacer(); Text(job.progress).font(.footnote).foregroundStyle(.secondary) }
+                            HStack { Label("停止刮削", systemImage: "stop.circle"); Spacer(); Text(job.progress).font(.system(size: 13)).foregroundStyle(.secondary) }
                         }
                     } else {
                         Button {
@@ -245,9 +245,16 @@ struct MusicAlbumScrapeSheet: View {
                         ForEach([5, 10, 20, 30, 50], id: \.self) { Text("\($0)").tag($0) }
                     } label: { Label("每个源结果上限", systemImage: "list.number") }
                 } footer: {
-                    Text("自动刮削逐首匹配，时长对不上的不改，封面只补缺；手动选专辑后可逐首调整配对，封面会替换。")
+                    // 933 禁用写因：没勾内容 / 别专正在刮削都明说，不只灰钮
+                    if nothing {
+                        Text("先在上面勾选至少一项刮削内容，才能开始。")
+                    } else if let other = job.albumId, other != album.id {
+                        Text("「\(job.albumTitle933)」正在刮削，完成后才能刮这张；进度在底部胶囊，可先离开本页。")
+                    } else {
+                        Text("自动刮削逐首匹配，时长对不上的不改，封面只补缺；手动选专辑后可逐首调整配对，封面会替换。开始后可离开本页，进度在底部胶囊、结果会提示。")
+                    }
                 }
-            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
+            }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
             .navigationTitle("刮削整张专辑")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(changed ? "完成" : "取消") { dismiss() } } }
@@ -284,7 +291,7 @@ struct AlbumScrapeResults: View {
                 } label: { row(h) }
                 .task(id: h.id) { await count(h) }
             }
-        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
+        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
         .navigationTitle("搜索专辑")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $q, placement: Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "专辑名、歌手")
@@ -304,16 +311,16 @@ struct AlbumScrapeResults: View {
             AsyncImage(url: h.art) { $0.resizable().scaledToFill() } placeholder: {
                 ZStack { Color(white: 0.2); Image(systemName: "square.stack").foregroundStyle(.secondary) }
             }
-            .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 8))
+            .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 3) {
-                Text(h.title).font(.headline).lineLimit(1)
+                Text(h.title).font(.system(size: 16)).lineLimit(1)
                 Text(([h.artist] + [h.year.map { "\($0)" }, h.count.map { "\($0) 首" }].compactMap { $0 }).joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                Text(h.source).font(.caption).foregroundStyle(green809)
+                    .font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+                Text(h.source).font(.system(size: 12)).foregroundStyle(green809)
             }
             Spacer(minLength: 6)
             if let m = match[h.id] {
-                Text("\(m.0)/\(m.1) 首对上").font(.caption.weight(.semibold))
+                Text("\(m.0)/\(m.1) 首对上").font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(m.0 == m.1 && m.1 == album.tracks.count ? green809 : orange809)
             }
         }
@@ -360,7 +367,7 @@ struct AlbumPairView: View {
         List { Group {
             Section {
                 Text([hit.source, hit.title, hit.year.map { "\($0)" }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.system(size: 14)).foregroundStyle(.secondary)
             }
             if loading { HStack { Spacer(); ProgressView(); Spacer() } }
             else if pairs.isEmpty { Text("取不到这张专辑的曲目，换一个结果试试").foregroundStyle(.secondary) }
@@ -373,7 +380,7 @@ struct AlbumPairView: View {
                 } label: { pairRow(pairs[i]) }
                 .buttonStyle(.plain)
             }
-        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/深页进原海军蓝（原 glassPage 写死深底漏网）
+        }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
         .navigationTitle("配对曲目")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -397,13 +404,13 @@ struct AlbumPairView: View {
         let t = local(p.local)
         let warn = p.local != nil && !p.ok
         return HStack(spacing: 10) {
-            Text("\(p.song.track)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).frame(width: 24)
+            Text("\(p.song.track)").font(.system(size: 14).monospacedDigit()).foregroundStyle(.secondary).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(p.song.title).font(.body).lineLimit(1)
-                    if let d = p.song.duration { Text(MusicScrape.clock(d)).font(.caption).foregroundStyle(.secondary) }
+                    Text(p.song.title).font(.system(size: 16)).lineLimit(1)
+                    if let d = p.song.duration { Text(MusicScrape.clock(d)).font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
-                Text(t.map { "← " + fileName($0) } ?? "没有对应文件").font(.caption)
+                Text(t.map { "← " + fileName($0) } ?? "没有对应文件").font(.system(size: 12))
                     .foregroundStyle(warn ? warn809 : Color.secondary).lineLimit(1)
             }
             Spacer()

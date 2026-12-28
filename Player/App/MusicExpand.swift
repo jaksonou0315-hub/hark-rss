@@ -54,8 +54,26 @@ final class MusicExpand {
     @ObservationIgnored private var dragFrom: CGFloat = 0
     /// 0 未定，1 横向（不管），2 竖向（拖展开 / 收起）
     @ObservationIgnored private var axis = 0
+    /// 935 手势取消兜底：SwiftUI DragGesture 被系统打断（来电/切后台/
+    /// 弹窗抢手势/视图被移除）时 onEnded 可能不来，dragging/axis 卡住、
+    /// 进度停在半路、下一拖方向误判。记录上次位移与时刻：长时间无
+    /// 变化由看门狗落定；被外部打断后本指剩余位移忽略（ignoreDrag935），
+    /// 下一指位移从小重新开始时按不连续识别为新拖、自动恢复。
+    @ObservationIgnored private var lastDragTranslation935: CGSize = .zero
+    @ObservationIgnored private var ignoreDrag935 = false
+    @ObservationIgnored private var dragWatch935: Task<Void, Never>?
+    @ObservationIgnored private var dragGen935 = 0
+    @ObservationIgnored private var dragWatchArmedAt935 = Date.distantPast
 
     var isOpen: Bool { presented }
+
+    /// 935 全屏呈现仲裁：radioOpen/podcastOpen 是「想要打开」（desired），
+    /// 真正呈现由 Radio/PodcastPlayerPresenter 内部态驱动并确认。
+    /// 菜单 sheet 开着时自动切电台/播客，旧版直接置 true 被系统吞、
+    /// 状态卡 true，之后点迷你条置 true 无变化、永远打不开。现在
+    /// presenter 等菜单关了再呈现、被吞自动重试；重复点迷你条
+    /// （openRadio/openPodcast 再调）递增 retryGen935 立刻再试。
+    var retryGen935 = 0
 
     /// 1.23.279 电台在放时，迷你条点开 / 上拖打开的是电台播放页（RadioPlayerView，根视图上的全屏页），不是这个覆盖层
     var radioOpen = false
@@ -67,8 +85,12 @@ final class MusicExpand {
     }
 
     func openRadio() {
+        MusicNav.cancelPending935()
+        interruptDrag935()
         if presented { dismissNow() }
-        if !radioOpen { radioOpen = true }
+        podcastOpen = false   // 935 两全屏互斥，不叠呈现
+        radioOpen = true
+        retryGen935 += 1      // 935 已是 true 时也触发 presenter 重试
     }
 
     /// 播客在放时，迷你条点开 / 上拖打开的是奶油播客播放页（PodcastPlayerView，根视图上的全屏页），不是这个覆盖层
@@ -81,8 +103,19 @@ final class MusicExpand {
     }
 
     func openPodcast() {
+        MusicNav.cancelPending935()
+        interruptDrag935()
         if presented { dismissNow() }
-        if !podcastOpen { podcastOpen = true }
+        radioOpen = false   // 935 两全屏互斥
+        podcastOpen = true
+        retryGen935 += 1
+    }
+
+    /// 935 外部呈现（影视全屏/分类面板）抢占时关掉电台/播客全屏意图，
+    /// presenter 随之收起，不与新呈现叠抢被吞
+    func closeFullscreen935() {
+        radioOpen = false
+        podcastOpen = false
     }
 
     static func isBook(_ t: MusicTrack) -> Bool {
@@ -108,21 +141,51 @@ final class MusicExpand {
     func expand() {
         if currentIsRadio { openRadio(); return }
         if currentIsPodcast { openPodcast(); return }
+        MusicNav.cancelPending935()   // 935 用户又展开播放页，待推入的「前往」作废
+        interruptDrag935()
+        closeFullscreen935()          // 935 音乐覆盖层与电台/播客全屏互斥，旧意图不清会迟到弹出
         presented = true
         animate(to: 1, velocity: 0)
     }
 
     func collapse() {
         guard presented else { return }
+        interruptDrag935()
         animate(to: 0, velocity: 0)
     }
 
     /// 不要动画直接收掉
     func dismissNow() {
         stopLink()
-        dragging = false; axis = 0
+        interruptDrag935()
         progress = 0; target = 0; velocity = 0
         presented = false
+    }
+
+    /// 935 外部动作打断拖动：清拖动态，本指剩余位移忽略到松手，
+    /// 不与展开/收起动画抢进度；松手（dragEnded）清忽略标记。
+    private func interruptDrag935() {
+        if dragging || radioDrag || podcastDrag || axis != 0 { ignoreDrag935 = true }
+        dragging = false; radioDrag = false; podcastDrag = false; axis = 0
+        dragGen935 += 1
+        dragWatch935?.cancel(); dragWatch935 = nil
+    }
+
+    /// 935 手势被取消（GestureState 复位但 onEnded 没来 / 切后台）：
+    /// 按当前进度就近落定（同 dragEnded 无速度口径），状态全清，
+    /// 不停在半路、不卡方向。电台/播客上拖取消则不开页。
+    func dragCancelled935() {
+        let wasDragging = dragging
+        interruptDrag935()
+        if wasDragging {
+            animate(to: progress > 0.5 ? 1 : 0, velocity: 0)
+        }
+    }
+
+    /// 935 GestureState 复位后延迟检查：正常松手 onEnded 先清状态，
+    /// 这里无事；取消（onEnded 没来）才落定，不抢正常松手的甩动判定
+    func dragCancelledIfStuck935() {
+        if dragging || radioDrag || podcastDrag || axis != 0 { dragCancelled935() }
     }
 
     // MARK: 手指拖动（迷你条往上拖展开；播放页往下拖收起；动画途中按住可打断）
@@ -130,6 +193,21 @@ final class MusicExpand {
     private var travel: CGFloat { max(320, Device.windowSize.height * 0.72) }
 
     func dragChanged(_ translation: CGSize) {
+        // 935 被打断的本指剩余位移忽略；位移突然回到小量（新一指从头
+        // 开始，上一指的 onEnded 被系统吞了）识别为新拖、解除忽略，
+        // 不让忽略标记把后续所有拖动都吞掉。
+        if ignoreDrag935 {
+            let last935 = max(abs(lastDragTranslation935.width), abs(lastDragTranslation935.height))
+            let now935 = max(abs(translation.width), abs(translation.height))
+            if now935 < 24, last935 > 48 {
+                ignoreDrag935 = false
+            } else {
+                lastDragTranslation935 = translation
+                return
+            }
+        }
+        lastDragTranslation935 = translation
+        armDragWatch935()
         if axis == 0 {
             guard abs(translation.width) > 4 || abs(translation.height) > 4 else { return }
             axis = abs(translation.width) > abs(translation.height) ? 1 : 2
@@ -149,6 +227,7 @@ final class MusicExpand {
         }
         if !dragging {
             dragging = true
+            MusicNav.cancelPending935()   // 935 用户接手拖播放页，待推入的「前往」作废
             stopLink()
             presented = true
             dragFrom = progress
@@ -159,8 +238,34 @@ final class MusicExpand {
         progress = max(0, p)
     }
 
+    /// 935 拖动看门狗：位移 4 秒无变化且 onEnded 没来（手势被取消/
+    /// 视图被移除），按取消落定。正常拖动每次位移都重新计时；
+    /// 按住不动超过 4 秒也会就近落定，剩余位移忽略到松手。
+    private func armDragWatch935() {
+        // 935 节流：位移事件很密，0.5 秒内不重复建任务（落定时机差 <0.5 秒无碍）
+        let now935 = Date()
+        if dragWatch935 != nil, now935.timeIntervalSince(dragWatchArmedAt935) < 0.5 { return }
+        dragWatchArmedAt935 = now935
+        dragGen935 += 1
+        let gen = dragGen935
+        dragWatch935?.cancel()
+        dragWatch935 = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self, !Task.isCancelled, gen == self.dragGen935 else { return }
+            if self.dragging || self.radioDrag || self.podcastDrag || self.axis != 0 {
+                self.dragCancelled935()
+            }
+        }
+    }
+
     func dragEnded(_ v: DragGesture.Value) {
-        defer { axis = 0 }
+        dragGen935 += 1
+        dragWatch935?.cancel(); dragWatch935 = nil
+        ignoreDrag935 = false   // 935 本指已松手，忽略标记清掉，下一拖照常
+        lastDragTranslation935 = .zero
+        // 935 defer 再清一次：dragEnded 内 openRadio/openPodcast 的
+        // interruptDrag935 会因 axis 未复位又置忽略，不清会吞掉下一整拖
+        defer { axis = 0; ignoreDrag935 = false; lastDragTranslation935 = .zero }
         if radioDrag {
             radioDrag = false
             if v.translation.height < -60 || v.predictedEndTranslation.height < -180 { openRadio() }
@@ -256,19 +361,116 @@ extension EnvironmentValues {
 
 // MARK: - 覆盖层
 
+/// 935 根部全屏呈现仲裁（电台/播客共用）：desired（radioOpen/
+/// podcastOpen）与实际呈现分开。菜单 sheet 开着、影视全屏占着或
+/// 另一全屏意图在时先等，不抢呈现被系统吞；呈现后以内容 onAppear
+/// 确认，1.2 秒没确认（被吞）自动关开重试；desired 期间持续驱动，
+/// 菜单关掉后自动呈现，不再状态卡 true 点迷你条也不重试。
+private struct RootFullscreen935<Cover: View>: ViewModifier {
+    let desired935: Bool
+    let retryGen935: Int
+    let otherDesired935: Bool
+    var name941: String = "播放页"   // 941 等待超时提示里点名哪个页
+    let onUserDismiss935: () -> Void
+    @State private var presented935 = false
+    @State private var confirmed935 = false
+    @State private var lastAttempt935 = Date.distantPast
+    @ViewBuilder var cover935: () -> Cover
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(isPresented: Binding(
+                get: { presented935 },
+                set: { v in
+                    if !v {
+                        presented935 = false
+                        confirmed935 = false
+                        onUserDismiss935()
+                    }
+                })) {
+                cover935()
+                    .onAppear { confirmed935 = true }
+                    .onDisappear { confirmed935 = false }
+            }
+            .onChange(of: desired935) { _, v in
+                if !v { presented935 = false; confirmed935 = false }
+            }
+            .task(id: "\(desired935)-\(retryGen935)") { await drive935() }
+    }
+
+    @MainActor private var canPresent935: Bool {
+        !MenuGate.isOpen && !otherDesired935 && PlaybackRouter.shared.request == nil
+    }
+
+    /// 941 当前挡住呈现的原因（明说用）：菜单/另一全屏意图/影视全屏
+    @MainActor private var blocker941: String? {
+        if MenuGate.isOpen { return "菜单还开着" }
+        if otherDesired935 { return "另一个播放页正在打开" }
+        if PlaybackRouter.shared.request != nil { return "影视播放页还开着" }
+        return nil
+    }
+
+    @MainActor private func drive935() async {
+        guard desired935 else { return }
+        lastAttempt935 = .distantPast   // 935 新意图/点迷你条重试：立刻试，不等上一轮计时
+        // 941 等待超阈值明说不静默卡：被挡满 6 秒提示一次原因（挡因
+        // 变了再提示），呈现被吞重试满 4 次提示一次；期间照常自恢复
+        // （挡因消失自动呈现、被吞自动关开重试），不放弃意图。
+        let waitStart941 = Date()
+        var notifiedBlocker941: String? = nil
+        var swallowRetries941 = 0
+        var notifiedSwallow941 = false
+        while desired935, !confirmed935, !Task.isCancelled {
+            if canPresent935 {
+                if !presented935 {
+                    presented935 = true
+                    lastAttempt935 = Date()
+                } else if Date().timeIntervalSince(lastAttempt935) > 1.2 {
+                    // 935 已置呈现但内容没出现 = 被系统吞：关开重试
+                    swallowRetries941 += 1
+                    if swallowRetries941 >= 4, !notifiedSwallow941 {
+                        notifiedSwallow941 = true
+                        MusicToast851.shared.show("\(name941)打开被系统拦截，正在重试；也可以再点一次迷你条", seconds: 4)
+                    }
+                    presented935 = false
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+                    if desired935, !confirmed935, canPresent935 {
+                        presented935 = true
+                        lastAttempt935 = Date()
+                    }
+                }
+            } else if Date().timeIntervalSince(waitStart941) > 6,
+                      let blocker941, blocker941 != notifiedBlocker941 {
+                notifiedBlocker941 = blocker941
+                MusicToast851.shared.show("\(name941)等\(blocker941)，关掉后自动打开", seconds: 4)
+            }
+            try? await Task.sleep(nanoseconds: 550_000_000)
+        }
+    }
+}
+
 /// 1.23.279 电台播放页的全屏入口（迷你条点开 / 上拖电台时）：挂在根视图背景里的透明层上
 struct RadioPlayerPresenter: View {
     private let ex = MusicExpand.shared
+    @ObservedObject private var player = MusicPlayer.shared
 
     var body: some View {
-        let open: Bool = ex.radioOpen
-        let binding: Binding<Bool> = Binding<Bool>(
-            get: { open },
-            set: { (v: Bool) in if MusicExpand.shared.radioOpen != v { MusicExpand.shared.radioOpen = v } })
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .fullScreenCover(isPresented: binding) { RadioPlayerView() }
+            .modifier(RootFullscreen935(desired935: ex.radioOpen,
+                                        retryGen935: ex.retryGen935,
+                                        otherDesired935: ex.podcastOpen, name941: "电台播放页",
+                                        onUserDismiss935: { MusicExpand.shared.radioOpen = false }) {
+                RadioPlayerView()
+            })
+            // 935 开着时队列换成了非电台（混合队列自动下一首等）：收掉
+            // 本页，同播客口径，不停在电台页放音乐（原只有播客有此路）
+            .onChange(of: player.current?.id) { _, _ in
+                if ex.radioOpen, let t = player.current, !RadioStore.isRadio(t) {
+                    ex.radioOpen = false
+                }
+            }
     }
 }
 
@@ -280,14 +482,15 @@ struct PodcastPlayerPresenter: View {
     @ObservedObject private var player = MusicPlayer.shared
 
     var body: some View {
-        let open: Bool = ex.podcastOpen
-        let binding: Binding<Bool> = Binding<Bool>(
-            get: { open },
-            set: { (v: Bool) in if MusicExpand.shared.podcastOpen != v { MusicExpand.shared.podcastOpen = v } })
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .fullScreenCover(isPresented: binding) { PodcastPlayerView() }
+            .modifier(RootFullscreen935(desired935: ex.podcastOpen,
+                                        retryGen935: ex.retryGen935,
+                                        otherDesired935: ex.radioOpen, name941: "播客播放页",
+                                        onUserDismiss935: { MusicExpand.shared.podcastOpen = false }) {
+                PodcastPlayerView()
+            })
             // 开着时队列换成了音乐 / 有声书 / 电台（混合队列自动下一首等）：收掉本页，
             // 回迷你条点开就是对应播放页，不停在「现在没有在放播客」空页
             .onChange(of: player.current?.id) { _, _ in
@@ -301,10 +504,12 @@ struct PodcastPlayerPresenter: View {
 /// 放在 RootView 的 TabView 上面（.overlay），收起时什么都不画，不挡任何点击
 struct MusicExpandHost: View {
     private let ex = MusicExpand.shared
+    @Environment(\.scenePhase) private var scenePhase935
     static var windowInsets: UIEdgeInsets {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets ?? .zero
     }
     var body: some View {
+        Group {
         if ex.presented {
             GeometryReader { outer in
                 // 覆盖层可能整个落在安全区里（量出来是 0），所以和窗口的安全区取大的
@@ -315,12 +520,22 @@ struct MusicExpandHost: View {
                     .ignoresSafeArea()
             }
         }
+        }
+        // 935 切后台/来电打断拖动：手势取消不回调 onEnded 时就近落定，
+        // 回前台不停在半展开、方向不卡
+        .onChange(of: scenePhase935) { _, v in
+            if v != .active { ex.dragCancelledIfStuck935() }
+        }
     }
 }
 
 private struct MusicExpandStage: View {
     var insets: EdgeInsets
     private let ex = MusicExpand.shared
+    /// 935 拖动 GestureState 兜底：手势被取消时系统自动复位，
+    /// onEnded 却可能不来；复位后延迟检查仍卡着才按取消落定
+    @GestureState private var stageDrag935 = false
+    @State private var cancelCheck935: Task<Void, Never>?
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var presence = MusicPresence.shared
 
@@ -378,9 +593,20 @@ private struct MusicExpandStage: View {
             }
             // 展开 / 收起途中按住容器可以打断接着拖；停稳后交给播放页自己的手势
             .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                        .updating($stageDrag935) { _, state, _ in state = true }
                         .onChanged { ex.dragChanged($0.translation) }
                         .onEnded { ex.dragEnded($0) },
                      including: settled ? .subviews : .all)
+            .onChange(of: stageDrag935) { _, v in
+                cancelCheck935?.cancel(); cancelCheck935 = nil
+                if !v {
+                    cancelCheck935 = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        guard !Task.isCancelled else { return }
+                        ex.dragCancelledIfStuck935()
+                    }
+                }
+            }
         }
         .onChange(of: presence.active) { _, v in if !v { ex.collapse() } }
         // 1.23.279 覆盖层不给电台用：展开着时换成了电台，就收掉换电台播放页

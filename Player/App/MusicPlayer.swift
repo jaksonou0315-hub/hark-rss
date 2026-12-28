@@ -45,6 +45,9 @@ final class MusicPlayer: ObservableObject {
     @Published private(set) var qualityPending = true
     @Published private(set) var playing = false
     @Published private(set) var loading = false
+    /// 933 电台断流重连中（第几次，0 = 没在重连）：重连期间不许亮 LIVE，
+    /// 界面据此显「重连中」；真连上（引擎 ready/起播）才清零
+    @Published private(set) var radioReconnect933 = 0
     /// 748 流动背景律动：系统解码（AVQueuePlayer）经 MTAudioProcessingTap 喂真实 PCM；
     /// MPV/VLC 兜底没有 PCM 出口，analyzer 不 live、背景只流动不律动，不造假数据。
     let fluidAnalyzer748 = FluidAudioAnalyzer()
@@ -63,7 +66,14 @@ final class MusicPlayer: ObservableObject {
     }
     @Published private(set) var duration: Double = 0
     @Published private(set) var engine = ""          // 系统解码 / MPV 解码 / VLC 解码；换曲先清空，不陈旧
-    @Published var error: String?
+    @Published var error: String? {
+        didSet {
+            // 939 列表入口播放失败也明说（原只有播放页显错误，列表像假钮）
+            if let e = error, e != oldValue, let c = current, PodcastStore.isPodcast(c) {
+                PodToast.shared.show(e)
+            }
+        }
+    }
     @Published var mode: Mode = Mode(rawValue: UserDefaults.standard.integer(forKey: "music.mode")) ?? .order {
         didSet { if musicMode == nil { UserDefaults.standard.set(mode.rawValue, forKey: "music.mode") } }
     }
@@ -80,6 +90,20 @@ final class MusicPlayer: ObservableObject {
     }()
     /// 睡眠定时：到点暂停；chapterEnd = 本章 / 这首放完就停
     @Published private(set) var sleepAt: Date?
+    /// 939 播客独立倍速（不与有声书串）
+    @Published private(set) var podRate939: Float = {
+        let v = UserDefaults.standard.float(forKey: "podcast.rate939"); return v > 0 ? v : 1
+    }()
+    /// 939 睡眠定时归属（播客设的不停有声书，反之亦然）
+    private(set) var sleepOwner939: String?
+    private(set) var sleepChoice939: Int?
+    /// 939 睡眠真剩余（暂停冻结）
+    var sleepRemaining939: TimeInterval? {
+        if let pending = sleepPending851 { return pending }
+        guard let d = sleepAt else { return nil }
+        if let p = pausedAt { return max(0, d.timeIntervalSince(p)) }
+        return max(0, d.timeIntervalSinceNow)
+    }
     @Published private(set) var sleepChapterEnd = false
     /// 1.23.555 睡眠「播完 N 集停止」还剩几集（含正在放的这集）
     @Published private(set) var sleepChaptersLeft = 1
@@ -342,44 +366,50 @@ final class MusicPlayer: ObservableObject {
 
     /// 插到当前这首后面
     func playNext(_ t: MusicTrack) {
-        guard !queue.isEmpty else { play([t]); return }
+        // 933 只选当前曲不再假钮/重复插：明说正在放这首
+        if current?.id == t.id { MusicToast851.shared.show("正在播放这首"); return }
+        guard !queue.isEmpty else { play([t]); MusicToast851.shared.show("已开始播放「\(t.title)」"); return }
         if let i = queue.firstIndex(where: { $0.id == t.id }), i != index {
             queue.remove(at: i)
             if i < index { index -= 1 }
         }
         queue.insert(t, at: index + 1)
         dropPreload()
+        MusicToast851.shared.show("下一首播放「\(t.title)」")   // 933 队列动作有反馈
     }
 
     /// 1.23.547 整列插到当前这首后面（常听歌曲页菜单）：保持列表顺序，
     /// 队列里已有的同曲先移走（正在放的这首不动、不重复插），预加载作废重排；
     /// 没有正在播放（队列空）时等同播放整列第一首并建队列。
     func playNext(_ tracks: [MusicTrack]) {
-        guard !tracks.isEmpty else { return }
-        guard let curID = current?.id else { play(tracks); return }
+        guard !tracks.isEmpty else { MusicToast851.shared.show("没有可加入队列的内容"); return }
+        guard let curID = current?.id else { play(tracks); MusicToast851.shared.show("已开始播放"); return }
         var seen = Set<String>()
         let add = tracks.filter { $0.id != curID && seen.insert($0.id).inserted }
-        guard !add.isEmpty else { return }
+        // 933 整列只剩当前曲：原来静默返回像假钮，明说
+        guard !add.isEmpty else { MusicToast851.shared.show("选的正是正在播放的这首"); return }
         let ids = Set(add.map(\.id))
         queue = queue.filter { $0.id == curID || !ids.contains($0.id) }
         index = queue.firstIndex { $0.id == curID } ?? 0
         queue.insert(contentsOf: add, at: index + 1)
         dropPreload()
+        MusicToast851.shared.show(add.count == 1 ? "下一首播放「\(add[0].title)」" : "已排到下一首（\(add.count) 首）")
     }
 
     /// 1.23.547 整列追加到队尾（常听歌曲页菜单）：保持列表顺序，
     /// 队列里已有的同曲先移走再追加（正在放的这首不动）；队列空时等同播放整列。
     func addToQueue(_ tracks: [MusicTrack]) {
-        guard !tracks.isEmpty else { return }
-        guard let curID = current?.id else { play(tracks); return }
+        guard !tracks.isEmpty else { MusicToast851.shared.show("没有可加入队列的内容"); return }
+        guard let curID = current?.id else { play(tracks); MusicToast851.shared.show("已开始播放"); return }
         var seen = Set<String>()
         let add = tracks.filter { $0.id != curID && seen.insert($0.id).inserted }
-        guard !add.isEmpty else { return }
+        guard !add.isEmpty else { MusicToast851.shared.show("选的正是正在播放的这首"); return }
         let ids = Set(add.map(\.id))
         queue = queue.filter { $0.id == curID || !ids.contains($0.id) }
         index = queue.firstIndex { $0.id == curID } ?? 0
         queue.append(contentsOf: add)
         dropPreload()
+        MusicToast851.shared.show(add.count == 1 ? "已加入队列「\(add[0].title)」" : "已加入队列 \(add.count) 首")
     }
 
     /// 曲库里的信息改了（刮削）：队列里的同一首跟着换
@@ -468,12 +498,17 @@ final class MusicPlayer: ObservableObject {
         guard !queue.isEmpty else { return }
         // A11 电台断流 / 结束：退避重连同一个台，不跳台
         if auto, isLive, !sleepChapterEnd { reconnectRadio(); return }
+        // 941 「本章结束」只管设定它的类别：切到别类后曲终不误停，定时作废
+        if auto, sleepChapterEnd, let owner = sleepOwner939, owner != sleepCategory941(current) {
+            sleepChapterEnd = false; sleepChaptersLeft = 1; sleepOwner939 = nil; sleepChoice939 = nil
+        }
         // A9 睡眠「本章结束」：先停，指到下一章但不加载（继续播放时才 load，不会先响一下）
         if auto && sleepChapterEnd && sleepChaptersLeft > 1 {
             // 1.23.555 播完 2 集：这集结束只扣一集，照常进下一集
             sleepChaptersLeft -= 1
         } else if auto && sleepChapterEnd {
             sleepChapterEnd = false; sleepAt = nil; sleepChaptersLeft = 1
+            sleepOwner939 = nil; sleepChoice939 = nil
             if let tr = current, MusicStore.shared.kind(of: tr).spoken { MusicResume.shared.save(tr, pos: duration, dur: duration) }
             stopEngines()
             playing = false
@@ -510,9 +545,20 @@ final class MusicPlayer: ObservableObject {
     }
 
     /// 现在实际用的速度
-    private var effRate: Float { current.map { MusicStore.shared.kind(of: $0).spoken } == true ? bookRate : 1 }
+    private var effRate: Float {
+        guard let c = current else { return 1 }
+        if PodcastStore.isPodcast(c) { return podRate939 }
+        return MusicStore.shared.kind(of: c).spoken ? bookRate : 1
+    }
+    func setPodRate939(_ r: Float) {
+        podRate939 = r
+        UserDefaults.standard.set(r, forKey: "podcast.rate939")
+        applyRate()
+        updateNowPlaying()
+    }
 
     func setBookRate(_ r: Float) {
+        if let c = current, PodcastStore.isPodcast(c) { setPodRate939(r); return }
         bookRate = r
         UserDefaults.standard.set(r, forKey: "music.bookRate")
         applyRate()
@@ -532,10 +578,27 @@ final class MusicPlayer: ObservableObject {
     /// 851 暂停状态下设的睡眠时长（秒）：恢复播放时才起算，不在暂停里过期
     private var sleepPending851: TimeInterval?
 
+    /// 941 睡眠归属真实类别：radio/music/podcast/book（环境音归 music）。
+    /// 939 只分 podcast/book，电台/音乐里设的定时记成 book，
+    /// 切到有声书会被误停、切回电台/音乐又永不触发。
+    private func sleepCategory941(_ t: MusicTrack?) -> String? {
+        guard let t else { return nil }
+        if RadioStore.isRadio(t) { return "radio" }
+        if PodcastStore.isPodcast(t) { return "podcast" }
+        switch MusicStore.shared.kind(of: t) {
+        case .audiobook: return "book"
+        case .podcast: return "podcast"
+        case .music, .ambient: return "music"
+        }
+    }
+
     /// minutes = nil 关闭；chapterEnd = 本章放完停
     func setSleep(minutes: Int?, chapterEnd: Bool = false, chapters: Int = 1) {
+        let closing941 = minutes == nil && !chapterEnd
+        sleepOwner939 = closing941 ? nil : sleepCategory941(current)
         sleepChapterEnd = chapterEnd
         sleepChaptersLeft = max(1, chapters)
+        sleepChoice939 = closing941 ? nil : minutes
         if let m = minutes, m > 0 {
             sleepAt = Date().addingTimeInterval(Double(m) * 60)
             // 851 暂停时设定：记下时长，resume 时重置到期时间从恢复播放起算
@@ -554,14 +617,28 @@ final class MusicPlayer: ObservableObject {
         // 851 只在播放中触发且只触发一次（先清再停）；暂停期间到期不算数，
         // resume 时按暂停时长顺延（见 resume），不会一按播放立刻被暂停
         guard playing, let d = sleepAt, Date() >= d else { return }
+        // 941 睡眠只停设定它的那类（radio/music/podcast/book 不串）；
+        // 到期时正放别的类别：定时作废清掉，不停别类、也不留着
+        // 等切回原类别时立刻误停
+        if let owner = sleepOwner939, owner != sleepCategory941(current) {
+            sleepAt = nil
+            sleepPending851 = nil
+            sleepOwner939 = nil
+            sleepChoice939 = nil
+            return
+        }
         sleepAt = nil
         sleepPending851 = nil
+        sleepOwner939 = nil
+        sleepChoice939 = nil
         pause()
     }
 
     /// 有声书：每本书设置的跳过片尾
     private func outroTick() {
-        guard let tr = current, playing, !loading, duration > 30, MusicStore.shared.kind(of: tr).spoken else { return }
+        // 939 跳过片尾只管有声书，播客不串
+        guard let tr = current, playing, !loading, duration > 30,
+              MusicStore.shared.kind(of: tr).spoken, !PodcastStore.isPodcast(tr) else { return }
         let out = BookPrefs.shared.outro(for: tr.albumKey)   // 1.23.555 没单独设用首页默认
         guard out > 0, duration > out + 10, elapsed >= duration - out else { return }
         MusicResume.shared.save(tr, pos: duration, dur: duration)
@@ -579,6 +656,18 @@ final class MusicPlayer: ObservableObject {
 
     func toggle() { playing ? pause() : resume() }
 
+    /// 933 播放失败后重试当前这首/这集/这个台（错误行「重试」钮）：清错误重新加载，
+    /// 电台重连计数归零；播客/有声书续播位置由 load 里的 pendingSeek 接回
+    func retryCurrent933() {
+        guard current != nil else { return }
+        error = nil
+        reloadOnce941 = nil   // 941 用户手动重试 = 新意图，同集同位可再自动重连一次
+        radioRetries = 0; radioReconnect933 = 0
+        radioRetryTask?.cancel(); radioRetryTask = nil
+        playing = true
+        load(reload: true)
+    }
+
     func pause() {
         if pendingSeek == nil { saveResume() }
         pausedAt = Date()
@@ -586,12 +675,22 @@ final class MusicPlayer: ObservableObject {
         if vlc?.isPlaying == true { vlc?.pause() }
         if mpvActive { mpvCore914?.setFlag("pause", true) }
         playing = false
+        loading = false   // 939 加载中暂停不再永久转圈
+        radioRetryTask?.cancel(); radioRetryTask = nil; radioReconnect933 = 0   // 933 暂停即停重连，不再显重连中
         timer?.invalidate(); timer = nil          // A20 暂停时停掉 0.1–0.5 秒的刷新计时器（省电）
         updateNowPlaying()
     }
 
     func resume() {
         guard let cur851 = current else { return }
+        // 941 电台 resume 统一仅 Wi-Fi 检查（源头拦，不再靠监督事后暂停）：
+        // 不设 error，免得监督当引擎失败退避重连；说明走 hostError + toast
+        if isLive, RadioSupervisor938.wifiBlocked938 {
+            RadioSupervisor938.shared.noteWifiBlocked941()
+            return
+        }
+        // 933 出错后按播放 = 重新加载（原 resume 对失败的 AV item 再 play 只会原地不动）
+        if error != nil { retryCurrent933(); return }
         // 851 睡眠定时按播放时长算：暂停期间不走表。
         // 暂停时设定的从恢复播放起算；播放中设定后手动暂停的，按暂停时长顺延到期。
         if let pending = sleepPending851 {
@@ -615,7 +714,7 @@ final class MusicPlayer: ObservableObject {
         // A3 暂停很久（签名链接多半已过期）：重新取地址再接着放
         if let p = pausedAt, Date().timeIntervalSince(p) > 1200, elapsed > 1 {
             pausedAt = nil
-            reloadTries = 0
+            reloadOnce941 = nil   // 941 用户手动恢复播放 = 新意图，同位可再重连一次
             let pos = elapsed
             playing = true
             if reloadAt(pos) { return }
@@ -644,9 +743,19 @@ final class MusicPlayer: ObservableObject {
     private var pathMonitor: NWPathMonitor?
     private func reconnectRadio() {
         guard let tr = current else { return }
+        // 941 仅 Wi-Fi 时不进退避重连（不假显重连中），回 Wi-Fi 后用户按播放/监督重试
+        if RadioSupervisor938.wifiBlocked938 {
+            radioRetryTask?.cancel(); radioRetryTask = nil; radioReconnect933 = 0
+            loading = false; playing = false
+            RadioSupervisor938.shared.noteWifiBlocked941()
+            updateNowPlaying()
+            return
+        }
         radioRetryTask?.cancel()
         radioRetries += 1
-        guard radioRetries <= 8 else { radioRetries = 0; loading = false; playing = false; error = "电台连不上，稍后再试"; updateNowPlaying(); return }
+        radioReconnect933 = radioRetries   // 933 界面显重连中，不亮 LIVE
+        error = nil
+        guard radioRetries <= 8 else { radioRetries = 0; radioReconnect933 = 0; loading = false; playing = false; error = "电台连不上，稍后再试（已重连 8 次）"; updateNowPlaying(); return }
         let delay = min(30.0, pow(2.0, Double(radioRetries - 1)))
         if pathMonitor == nil {                    // A11 网络恢复时立刻重连，不等退避
             let m = NWPathMonitor()
@@ -710,7 +819,35 @@ final class MusicPlayer: ObservableObject {
         if let vlc { vlc.time = VLCTime(int: Int32(pos * 1000)) }
         if mpvActive { mpvCore914?.command(["seek", String(format: "%.2f", pos), "absolute+exact"]) }
         elapsed = s
+        // 939 拖动立刻落进度（拖回开头也更新）；加载中拖动覆盖续播点不被拉回
+        if loading { pendingSeek = s }
+        if let tr = current, MusicStore.shared.kind(of: tr).spoken {
+            MusicResume.shared.save(tr, pos: s, dur: duration, force939: true)
+        }
         updateNowPlaying()
+    }
+
+    /// 939 取消订阅正在播的节目：停声、清队列里该节目、界面不幽灵
+    func stopPodcast939(showId: UUID) {
+        let mine = queue.filter { PodcastStore.isPodcast($0) && $0.folderId == showId }
+        guard !mine.isEmpty else { return }
+        if let c = current, PodcastStore.isPodcast(c), c.folderId == showId {
+            saveResume()
+            stopEngines()
+            playing = false
+            loading = false
+            error = nil
+            queue.removeAll { PodcastStore.isPodcast($0) && $0.folderId == showId }
+            index = min(index, max(0, queue.count - 1))
+            elapsed = 0
+            duration = current?.duration ?? 0
+            timer?.invalidate(); timer = nil
+            updateNowPlaying()
+        } else {
+            let curId = current?.id
+            queue.removeAll { PodcastStore.isPodcast($0) && $0.folderId == showId }
+            if let curId, let i = queue.firstIndex(where: { $0.id == curId }) { index = i }
+        }
     }
 
     /// The video player is taking over.
@@ -757,15 +894,18 @@ final class MusicPlayer: ObservableObject {
 
     /// A3 网盘链接过期 / 播放中断：重新要播放地址（不走预加载缓存）后跳回的位置
     private var reseekAt: Double?
-    private var reloadTries = 0
+    /// 941 断流重连只重试一次（同一集同一位置）：记上次重连的集+位置，
+    /// 同集 ±2 秒内再断不再重连、明说失败；播过新位置再断可再重试一次。
+    /// 939 是计数 <2 且 stall 标志一动就清，同一位置能反复重连打转，
+    /// 且成功播过后计数不回落、后面的断流又没得重试。
+    private var reloadOnce941: (id: String, pos: Double)?
     private var pausedAt: Date?
-    /// A3 播放中途出错：有限次重新取地址，从出错处接着放
+    /// A3 播放中途出错：重新取地址，从出错处接着放（941 同集同位只一次）
     private func reloadAt(_ pos: Double) -> Bool {
-        guard let tr = current, !RadioStore.isRadio(tr), MusicOffline.shared.localURL(tr) == nil, reloadTries < 2 else { return false }
-        reloadTries += 1
-        let n = reloadTries
+        guard let tr = current, !RadioStore.isRadio(tr), MusicOffline.shared.localURL(tr) == nil else { return false }
+        if let prev = reloadOnce941, prev.id == tr.id, abs(prev.pos - pos) <= 2 { return false }
+        reloadOnce941 = (tr.id, pos)
         load(reload: true)
-        reloadTries = n
         pendingSeek = nil
         reseekAt = pos
         return true
@@ -786,7 +926,7 @@ final class MusicPlayer: ObservableObject {
             pausedAt = nil
         }
         mvTriedVLC914 = false
-        if !reload { reloadTries = 0; reseekAt = nil; radioRetries = 0; radioRetryTask?.cancel(); radioRetryTask = nil; radioNowTitle = nil }
+        if !reload { reloadOnce941 = nil; reseekAt = nil; radioRetries = 0; radioReconnect933 = 0; radioRetryTask?.cancel(); radioRetryTask = nil; radioNowTitle = nil }
         fluidAnalyzer748.reset()   // 748 切歌清律动，上一首尾音不串新歌
         stopEngines()
         let t = UUID()
@@ -837,6 +977,15 @@ final class MusicPlayer: ObservableObject {
 
     /// 电台：直接放直播地址（系统放不了的自动换 MPV），不记播放次数、不找歌词
     private func loadRadio(_ tr: MusicTrack, token t: UUID) {
+        RadioSupervisor938.shared.start938()   // 941 首次起播即启动断流监督，不只播放页
+        // 941 仅 Wi-Fi 源头统一拦：起播/切台/重试/自动重连都经这里，不出声不转圈
+        if RadioSupervisor938.wifiBlocked938 {
+            playing = false; loading = false; error = nil
+            radioRetryTask?.cancel(); radioRetryTask = nil; radioReconnect933 = 0
+            RadioSupervisor938.shared.noteWifiBlocked941()
+            updateNowPlaying()
+            return
+        }
         guard let u = URL(string: tr.file.path) else { playing = false; error = "电台地址无效"; return }
         loading = true
         playing = true
@@ -851,7 +1000,15 @@ final class MusicPlayer: ObservableObject {
 
     /// 1.23.36 播客单集：直接放 RSS 里的音频地址，接着上次听到的位置
     private func loadPodcast(_ tr: MusicTrack) {
-        guard let u = PodcastStore.url(tr.file.path) else { playing = false; error = "单集地址无效"; return }
+        // 939 已下载走本机文件（track 已把 path 换成本机路径）；队列里旧轨也现查下载
+        var path939 = tr.file.path
+        if !path939.hasPrefix("/"), let epId = tr.id.split(separator: ":", maxSplits: 2).last.map(String.init),
+           let local = PodcastDownloads939.shared.localURL939(showId: tr.folderId, episodeId: epId) {
+            path939 = local.path
+        }
+        let u: URL?
+        if path939.hasPrefix("/") { u = URL(fileURLWithPath: path939) } else { u = PodcastStore.url(path939) }
+        guard let u else { playing = false; loading = false; error = "单集地址无效"; return }
         pendingSeek = MusicResume.shared.position(tr.id)
         MusicResume.shared.touch(tr)
         loading = true
@@ -924,6 +1081,7 @@ final class MusicPlayer: ObservableObject {
                     me.startMPV(m)
                 } else if st == .readyToPlay {
                     me.loading = false
+                    me.radioReconnect933 = 0; me.radioRetries = 0   // 933 真连上才清重连态
                     if secs.isFinite, secs > 0 { me.duration = (me.cueEndAt ?? secs) - me.cueOffset }
                     me.updateNowPlaying()
                     me.schedulePreload()
@@ -1503,6 +1661,7 @@ final class MusicPlayer: ObservableObject {
         if c.loaded && !mpvStarted {
             mpvStarted = true
             loading = false
+            radioReconnect933 = 0; radioRetries = 0
             readMPVQuality(c)
             updateNowPlaying()
         } else if mpvStarted, quality.isEmpty, qualityPending {
@@ -1528,9 +1687,13 @@ final class MusicPlayer: ObservableObject {
                 mpvActive = false; mpvStarted = false; mvMPVActive914 = false
                 if elapsed > 1 { reseekAt = elapsed }
                 startVLC(m)
+            } else if let tr = current, PodcastStore.isPodcast(tr), elapsed > 3, reloadAt(elapsed) {
+                // 941 播客 MPV 中途断流：同集同位重连一次（reloadAt 把关），再错才明说
             } else {
                 loading = false; playing = false; mpvActive = false; mpvStarted = false
-                error = err
+                radioReconnect933 = 0
+                // 933 电台/播客失败明说对象，不拿引擎原话糊弄
+                error = isLive ? "电台连不上：\(err)" : (current.map { PodcastStore.isPodcast($0) } == true ? "这一集播放失败：\(err)" : err)
             }
             return
         }
@@ -1619,10 +1782,57 @@ final class MusicPlayer: ObservableObject {
         return elapsed + min(0.6, max(0, now.timeIntervalSince(elapsedAt)))
     }
 
+    /// 939 起播后断流检测：播放中进度 12 秒不动（非暂停/非直播）先重连一次，
+    /// 再不动明说失败，不冻结装播放。941 重连次数由 reloadAt 按同集同位
+    /// 只一次把关（939 的 stallRetried 一动就清，同位能反复重连）。
+    private var stallElapsed939: Double = -1
+    private var stallSince939: Date?
+    private func stallTick939() {
+        guard playing, !loading, !isLive, current != nil, error == nil else {
+            stallSince939 = nil; stallElapsed939 = elapsed; return
+        }
+        if abs(elapsed - stallElapsed939) > 0.4 {
+            stallElapsed939 = elapsed
+            stallSince939 = nil
+            return
+        }
+        if stallSince939 == nil { stallSince939 = Date(); return }
+        guard let since = stallSince939, Date().timeIntervalSince(since) > 12 else { return }
+        stallSince939 = nil
+        if reloadAt(elapsed) { return }
+        loading = false
+        playing = false
+        error = current.map { PodcastStore.isPodcast($0) } == true
+            ? "这一集播放中断，检查网络后重试" : "播放中断，检查网络后重试"
+        updateNowPlaying()
+    }
+
+    /// 933 加载看门狗：引擎一直 loading 不 ready 也不报错时（断流挂起），
+    /// 45 秒后电台走重连、其余明说加载超时，不无限转圈装播放
+    private var loadWatch933: Date?
     private func tick() {
         elapsedAt = Date()
-        if radioRetries > 0, isLive, playing, !loading, elapsed > 20 { radioRetries = 0 }   // A11 连上稳定后清零退避
-        defer { resumeTick(); sleepTick(); outroTick() }
+        if loading && playing {
+            if let since = loadWatch933 {
+                if Date().timeIntervalSince(since) > 45 {
+                    loadWatch933 = nil
+                    if isLive { reconnectRadio() }
+                    // 941 播客加载挂起先同集同位重连一次（reloadAt 把关只一次），再超时才明说；
+                    // 位置取续播位（loading 时 elapsed 是 0，拿它重连会从头播）
+                    else if let c = current, PodcastStore.isPodcast(c), reloadAt(pendingSeek ?? elapsed) {
+                        // 已重连，看门狗重新计时
+                    } else {
+                        loading = false; playing = false
+                        error = current.map { PodcastStore.isPodcast($0) } == true
+                            ? "这一集加载超时，检查网络后重试" : "加载超时，检查网络后重试"
+                        updateNowPlaying()
+                    }
+                    return
+                }
+            } else { loadWatch933 = Date() }
+        } else { loadWatch933 = nil }
+        if radioRetries > 0, isLive, playing, !loading, elapsed > 20 { radioRetries = 0; radioReconnect933 = 0 }   // A11 连上稳定后清零退避
+        defer { resumeTick(); sleepTick(); outroTick(); stallTick939() }
         if let av, let item = av.currentItem {
             let e = item.currentTime().seconds
             if e.isFinite { reportElapsed(max(0, e - cueOffset)) }
@@ -1643,7 +1853,7 @@ final class MusicPlayer: ObservableObject {
                     if qualityTries > 20 { qualityPending = false } else { readVLCQuality(v) }
                 }
                 vlcStarted = true
-                if loading { loading = false; updateNowPlaying() }
+                if loading { loading = false; radioReconnect933 = 0; radioRetries = 0; updateNowPlaying() }
             }
             if ms > 0 { reportElapsed(max(0, ms / 1000 - cueOffset)) }
             if len > 0 {
@@ -1659,7 +1869,11 @@ final class MusicPlayer: ObservableObject {
                 let endMs = cueEndAt.map { $0 * 1000 } ?? len
                 if vlcStarted, endMs > 0, endMs - ms < 3000 { vlcStarted = false; next(auto: true) }
             case .error:
-                if playing { loading = false; playing = false; error = "这个文件 VLC 也解不了" }
+                // 941 播客 VLC 中途断流：同集同位重连一次（reloadAt 把关），再错才明说
+                if playing, let tr = current, PodcastStore.isPodcast(tr), elapsed > 3, reloadAt(elapsed) {
+                    // 已重连
+                } else if playing { loading = false; playing = false; radioReconnect933 = 0
+                    error = isLive ? "电台连不上，稍后再试" : (current.map { PodcastStore.isPodcast($0) } == true ? "这一集播放失败，检查网络后重试" : "这个文件 VLC 也解不了") }
             default: break
             }
         } else if !playing {

@@ -144,7 +144,10 @@ struct RadioPlayerSheet556: View {
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture().onEnded { onClose() })
+            // 938 分享时不关父弹窗：原 simultaneousGesture 先关父 sheet，
+            // 系统分享面板还没开就被连带关掉，点了像没反应。
+            // 分享面板盖在弹窗上，分享完回到弹窗，用户再下滑关。
+            .accessibilityLabel("分享")
         } else {
             MusicSheetQuick552(title: "分享", icon: "square.and.arrow.up") {
                 RadioToast.shared.show("这个电台的链接无效，无法分享")

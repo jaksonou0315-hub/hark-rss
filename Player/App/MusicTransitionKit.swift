@@ -467,18 +467,88 @@ extension EnvironmentValues {
 
 @MainActor
 enum MusicNav {
-    /// 正在显示的音乐页面 → 所在栈
-    private static var visible: [UUID: String] = [:]
-    static func enter(_ id: UUID, _ stack: String?) { if let stack { visible[id] = stack } }
-    static func leave(_ id: UUID) { visible[id] = nil }
+    /// 935 正在登记的音乐页面（按进入顺序排，末尾最新）。
+    /// 注意保活的隐藏搜索页（593 hidden854 只降透明度）不会 onDisappear，
+    /// 登记表里同时有 home 与 search 两栈，不能任取一个推——会推到隐藏栈，
+    /// 收起播放页后用户看不见推入的页（点不开）。推哪栈由根层当前归属定。
+    private static var visible935: [(id: UUID, stack: String)] = []
+    /// 935 根层当前归属对应的栈：外层 nil = 根层还没报过（启动初期），
+    /// .some(nil) = 当前 tab 没有音乐栈（直播/来源/设置/非音乐搜索），
+    /// .some("home"/"search") = 当前正显示的音乐栈。RootView 同步。
+    private static var activeStack935: String?? = nil
+    /// 935 待推入任务 + 代次：连点前往只推最后一次；延迟期间用户重新
+    /// 展开播放页 / 切 tab / 开始拖动即取消，不在背后偷偷推页。
+    private static var pending935: Task<Void, Never>?
+    private static var pendingGen935 = 0
+
+    static func enter(_ id: UUID, _ stack: String?) {
+        guard let stack else { return }
+        visible935.removeAll { $0.id == id }
+        visible935.append((id, stack))
+    }
+    static func leave(_ id: UUID) { visible935.removeAll { $0.id == id } }
+
+    /// 935 根层归属同步（HarkPlayerApp.RootView 按 tab + 搜索模式调）
+    static func setActiveStack935(_ stack: String?) {
+        if let cur = activeStack935, cur == stack { return }
+        activeStack935 = .some(stack)
+        cancelPending935()   // 切 tab 后旧的待推入作废，不推到已隐藏的栈
+    }
+
+    /// 935 取消待推入（重新展开播放页 / 打开电台播客全屏 / 开始拖动时调）
+    static func cancelPending935() {
+        pendingGen935 += 1
+        pending935?.cancel()
+        pending935 = nil
+    }
+
+    /// 当前真正显示着的音乐栈：根层报过归属就只认归属栈（且该栈确有
+    /// 音乐页登记）；没报过（启动初期）退回最新登记的栈。
+    private static func currentStack935() -> String? {
+        if let active = activeStack935 {
+            guard let active, visible935.contains(where: { $0.stack == active }) else { return nil }
+            return active
+        }
+        return visible935.last?.stack
+    }
 
     /// 有音乐页面正显示着的栈：收起播放页（共享封面反向缩回迷你条），等收起动画走完再推入；没有就返回 false（调用方退回原来的 sheet）
     static func open(_ route: MusicRoute) -> Bool {
-        // 播放页不在覆盖层（有声书 sheet 里中途换成音乐的情况）或当前没有音乐页面：退回原来的 sheet
-        guard MusicExpand.shared.isOpen, let stack = visible.values.first else { return false }
+        // 播放页不在覆盖层（有声书 sheet 里中途换成音乐的情况）或当前 tab 没有正显示的音乐栈：退回原来的 sheet
+        guard MusicExpand.shared.isOpen, let stack = currentStack935() else { return false }
+        cancelPending935()
+        let gen = pendingGen935
         MusicExpand.shared.collapse()
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 380_000_000)
+        pending935 = Task { @MainActor in
+            // 941 收起弹簧（omega 2π/0.42、zeta 0.86）落定常超 380ms，
+            // 935 固定等 380ms 复检 !isOpen 几乎必失败、前往被丢弃点不开。
+            // 改轮询等 presented 真落下（上限 2.5 秒），期间代次/归属栈
+            // 变了或用户重新展开（expand 会 cancelPending）即作废不推。
+            for _ in 0..<50 {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                guard !Task.isCancelled, gen == pendingGen935 else { return }   // 用户重展开/切 tab 主动作废，不提示
+                guard currentStack935() == stack else {
+                    // 941 归属栈没了（页面被移除等）不是用户作废：明说，不静默丢弃
+                    if gen == pendingGen935 { pending935 = nil }
+                    MusicToast851.shared.show("前往已取消：当前页面已切换，请再点一次", seconds: 3.5)
+                    return
+                }
+                if !MusicExpand.shared.isOpen { break }
+            }
+            guard !Task.isCancelled, gen == pendingGen935 else { return }
+            if MusicExpand.shared.isOpen {
+                // 941 2.5 秒收起动画还没落定（弹簧被打断/显示链停摆）：
+                // 原直接 return 静默丢弃、pending 还留着。兜底强制收掉
+                // 覆盖层再推入——能走到这里说明期间用户没重展开（那会
+                // cancelPending），强制收起不违背用户意图。
+                MusicExpand.shared.dismissNow()
+            }
+            guard currentStack935() == stack else {
+                if gen == pendingGen935 { pending935 = nil }
+                MusicToast851.shared.show("前往已取消：当前页面已切换，请再点一次", seconds: 3.5)
+                return
+            }
+            pending935 = nil
             NotificationCenter.default.post(name: .musicOpenRoute, object: nil, userInfo: ["stack": stack, "route": route])
         }
         return true
@@ -489,11 +559,18 @@ enum MusicNav {
 struct MusicStackRoot: ViewModifier {
     let id: String
     @Binding var path: NavigationPath
+    /// 935 同一路由 1 秒内重复到达只推一次（菜单延迟动作 + 前往通知
+    /// 双路到达时不叠推两页同页，返回要退两次）
+    @State private var lastRoute935: MusicRoute?
+    @State private var lastAt935 = Date.distantPast
     func body(content: Content) -> some View {
         content
             .environment(\.musicStackID, id)
             .onReceive(NotificationCenter.default.publisher(for: .musicOpenRoute)) { n in
                 guard n.userInfo?["stack"] as? String == id, let r = n.userInfo?["route"] as? MusicRoute else { return }
+                let now = Date()
+                if lastRoute935 == r, now.timeIntervalSince(lastAt935) < 1 { return }
+                lastRoute935 = r; lastAt935 = now
                 path.append(r)
             }
     }

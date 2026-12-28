@@ -1,5 +1,71 @@
 import SwiftUI
 
+// MARK: - 935 音乐 Medium/Low 共用小件（只在本批七个文件内用）
+
+/// 935 菜单/弹窗收起后延迟执行的动作只认最新一次：旧回调（如先点编辑、
+/// 又重开菜单点刮削）不再在新动作之后补弹，编辑转刮削不被旧回调抢呈现。
+/// 941 原全局单代次：任意宿主的任意延迟动作都会吞掉先前动作——先点
+/// 「加入歌单/下载/扫描」等数据动作，0.45 秒内又在别处点开一页，数据
+/// 动作静默丢弃。改按宿主+动作类型分代次：呈现类（推页/弹 sheet/
+/// 确认框）只在同一宿主内最新胜出；数据类（扫描/下载/加歌单/播放/
+/// 改分类等）不参与胜出、到时必执行，任何延迟动作都吞不掉它。
+@MainActor
+enum MusicDelayedRun935 {
+    enum Kind941 { case present, data }
+    private static var seq941: [String: Int] = [:]
+    static func schedule(host: String, kind: Kind941 = .data, delay: Double = 0.45,
+                         _ action: @escaping @MainActor () -> Void) {
+        var mine941: Int? = nil
+        if kind == .present {
+            let next941 = (seq941[host] ?? 0) + 1
+            seq941[host] = next941
+            mine941 = next941
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            MainActor.assumeIsolated {
+                if let mine941, seq941[host] != mine941 { return }   // 同宿主呈现类只认最新
+                action()
+            }
+        }
+    }
+}
+
+extension View {
+    /// 935 多选态不挂空 contextMenu：空菜单长按会吞触摸/弹空菜单，
+    /// 多选时整行只走勾选，退出多选才恢复长按菜单。
+    @ViewBuilder func lockedMenu935<M: View>(enabled: Bool, @ViewBuilder menu: () -> M) -> some View {
+        if enabled {
+            lockedContextMenu { menu() }
+        } else {
+            self
+        }
+    }
+}
+
+/// 935 封面解码并发上限：长列表一屏几十格同时 .task 解码会抢满后台线程，
+/// 缩略图档最多 6 张并行，其余排队；格子滑走任务取消后排队自动放弃。
+actor MusicCoverGate935 {
+    static let shared = MusicCoverGate935()
+    private var running = 0
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private let limit = 6
+    func acquire() async {
+        if running < limit {
+            running += 1
+            return
+        }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    func release() {
+        if waiters.isEmpty {
+            running = max(0, running - 1)
+        } else {
+            // 名额直接转交队首，running 不变
+            waiters.removeFirst().resume()
+        }
+    }
+}
+
 // 889 音乐主页 / 分类页 iPad 适配（分区 B）：列数与宽屏判定只看实际量到的内容宽，
 // 不再被 horizontalSizeClass 门控——分屏 / 台前调度把窗口拖过 sizeClass 边界时，
 // 旧版会在同一宽度附近整页跳变（专辑 2↔4 列、歌手 4↔7 列、主页单↔双栏），
@@ -71,6 +137,8 @@ struct MusicRowStaticSurface<S: Shape>: View {
                                     : (on || tint != nil ? MusicGlassTone.rimOn : MusicGlassTone.rim), lineWidth: 0.8) }
             .shadow(color: glow ? (white781 ? Color.black.opacity(0.10) : Color.white.opacity(0.30)) : Color.clear,
                     radius: glow ? 12 : 0)
+            // 935 玻璃面/描边只做背景，恒不吃触摸（描边压在行尾 ⋯/心上时长按被玻璃吞）
+            .allowsHitTesting(false)
     }
 
     private static var rim781: LinearGradient {
@@ -365,7 +433,14 @@ struct MusicCover: View {
             if loadedKey == c, loaded != nil { return }
             if let m = memory(c) { loaded = m; loadedKey = c; return }
             let t = tier
+            // 935 缩略图档限并发（hero/flow 大图不排队，免详情/中心卡等小图）
+            if t == .thumb { await MusicCoverGate935.shared.acquire() }
+            if Task.isCancelled {
+                if t == .thumb { await MusicCoverGate935.shared.release() }
+                return
+            }
             let got = await ArtworkManager.shared.image(c, t)
+            if t == .thumb { await MusicCoverGate935.shared.release() }
             guard !Task.isCancelled, cover == c else { return }
             if let got {
                 withAnimation(.easeOut(duration: 0.18)) { loaded = got; loadedKey = c }
@@ -455,7 +530,8 @@ struct MusicHomeView: View {
     // 595 歌手列表取消国家/地区分类平铺，不再观察地区分类
     // 派生结果缓存（歌曲页 filter+sort+字母索引 / 专辑页 / 歌手列表 / MV / 文件夹计数 / 标题计数）
     @State private var songCache = MusicDerivedCache<(list: [MusicTrack], first: [String: String])>()
-    @State private var albumCache = MusicDerivedCache<(list: [MusicAlbum], items: [MusicGridItem])>()
+    @State private var albumCache = MusicDerivedCache<(list: [MusicAlbum], items: [MusicGridItem], tracks: [MusicTrack])>()
+    @State private var ostCache935 = MusicDerivedCache<(list: [MusicAlbum], tracks: [MusicTrack])>()   // 935 OST 页同专辑页缓存，不再 body 里过滤排序
     @State private var artistCache = MusicDerivedCache<[MusicArtist]>()
     /// 1.23.390 歌手页背景歌手图（曲目最多歌手的候选图首张，人物照优先）
     @State private var artistBgCache = MusicDerivedCache<String?>()
@@ -526,7 +602,18 @@ struct MusicHomeView: View {
         } message: {
             Text(deleteResult ?? "")
         }
-        .onChange(of: tab) { _, _ in if !deleting { picked = []; artistPick = nil } }   // 1.23.345 切子页清歌手合并选择态
+        .onChange(of: tab) { _, _ in
+            // 1.23.345 切子页清歌手合并选择态；935 多选态一并结束（原只清 picked，
+            // 选择条挂到新页成空多选吞触摸），主页/文件夹菜单不残留到新页
+            if !deleting { endSelect(); artistPick = nil }
+            showHomeMenu552 = false; homeExpand552 = nil; folderMenu554 = nil
+        }
+        .onChange(of: q) { _, v in if !v.isEmpty, !deleting { endSelect() } }   // 935 进搜索结束多选，空选择条不压搜索结果
+        .onChange(of: MusicStore.allFolders.map(\.id)) { _, ids in
+            // 935 文件夹实体消失（移除/同步删）菜单与移除确认一并清，不留残菜单操作已删文件夹
+            if let f = folderMenu554, !ids.contains(f.id) { folderMenu554 = nil }
+            if let f = folderRemove554, !ids.contains(f.id) { folderRemove554 = nil }
+        }
         .onChange(of: radio) { _, r in
             MusicPresence.shared.setRadio(r)     // 1.23.399 电台通道时下方搜索只搜电台
             if !r { MusicPresence.shared.radioMenuOpen = false }   // 1.23.408 离开电台收起主页菜单
@@ -657,10 +744,7 @@ struct MusicHomeView: View {
         .fullScreenCover(isPresented: $showRadioImport556) {
             RadioImportSheet(onOpen: { _ in
                 showRadioImport556 = false
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 450_000_000)
-                    showRadioPlayer556 = true
-                }
+                MusicDelayedRun935.schedule(host: "radioImport556", kind: .present) { showRadioPlayer556 = true }   // 935 导入关后旧回调不补弹播放页
             })
         }
         .sheet(isPresented: $showRadioSort556) { RadioSortSheet() }
@@ -694,7 +778,7 @@ struct MusicHomeView: View {
     private func podMoreRow675(_ icon: String, _ title: String, _ route: MusicRoute) -> some View {
         Button {
             showPodMore675 = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { podRoute675 = route }
+            MusicDelayedRun935.schedule(host: "podMore675", kind: .present) { podRoute675 = route }   // 935 旧前往回调不补推
         } label: { Label(title, systemImage: icon) }
             .tint(Color(red: 0.78, green: 0.41, blue: 0.16))
             .foregroundStyle(.primary)
@@ -703,8 +787,8 @@ struct MusicHomeView: View {
     // MARK: 1.23.556 电台首页 ⋯ 底部弹窗（HTML 1_电台首页，深棕琥珀）
     private var radioHomeSheet556: some View {
         RadioHomeSheet556(
-            onImport: { runRadioHome556 { showRadioImport556 = true } },
-            onSort: { runRadioHome556 { showRadioSort556 = true } },
+            onImport: { runRadioHome556(.present) { showRadioImport556 = true } },
+            onSort: { runRadioHome556(.present) { showRadioSort556 = true } },
             onClose: { closeRadioHome556() })
     }
 
@@ -714,9 +798,9 @@ struct MusicHomeView: View {
         }
     }
 
-    private func runRadioHome556(_ action: @escaping () -> Void) {
+    private func runRadioHome556(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         closeRadioHome556()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        MusicDelayedRun935.schedule(host: "radioHome556", kind: kind941) { action() }   // 623 等系统 sheet 收完再推页/弹呈现；935 只认最新一次
     }
 
     // MARK: 1.23.555 有声书首页 ⋯ 底部弹窗（HTML 1_有声书首页）
@@ -743,17 +827,17 @@ struct MusicHomeView: View {
             MusicSheetGroupTitle552(text: "书库")
             MusicSheetGroup552 {
                 MusicSheetRow552(title: "扫描新文件", icon: "arrow.clockwise",
-                                 disabled: bookStore.scanning != nil) {
+                                 subtitle: bookStore.scanning.map { "正在扫描 \($0)，点后扫完自动接着扫" } ?? "") {
                     runBookHome555 { Task { await bookStore.rescanAll(.newOnly) } }
                 }
                 MusicSheetSep552()
                 MusicSheetRow552(title: "重新扫描有声书文件夹", icon: "arrow.triangle.2.circlepath",
-                                 disabled: bookStore.scanning != nil) {
+                                 subtitle: bookStore.scanning.map { "正在扫描 \($0)，点后扫完自动接着扫" } ?? "") {
                     runBookHome555 { Task { await bookStore.rescan(kind: .audiobook) } }
                 }
                 MusicSheetSep552()
                 MusicSheetRow552(title: "继续读取标签", icon: "tag",
-                                 subtitle: "接着上次没读完的继续",
+                                 subtitle: bookStore.scanning.map { "正在扫描 \($0)，完成后可用" } ?? "接着上次没读完的继续",
                                  disabled: bookStore.scanning != nil) {
                     runBookHome555 { Task { await bookStore.continueTags(.audiobook) } }
                 }
@@ -784,7 +868,7 @@ struct MusicHomeView: View {
             }
             MusicSheetGroup552(last: true) {
                 MusicSheetRow552(title: "封面来源", icon: "link", chevron: true) {
-                    runBookHome555 { showAPI = true }
+                    runBookHome555(.present) { showAPI = true }
                 }
             }
         }
@@ -836,9 +920,9 @@ struct MusicHomeView: View {
         }
     }
 
-    private func runBookHome555(_ action: @escaping () -> Void) {
+    private func runBookHome555(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         closeBookHome555()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        MusicDelayedRun935.schedule(host: "bookHome555", kind: kind941) { action() }   // 623 等系统 sheet 收完再推页/弹呈现；935 只认最新一次
     }
 
     // MARK: 1.23.552 音乐首页 ⋯ 底部弹窗（用户代码包 1_音乐首页）
@@ -862,13 +946,16 @@ struct MusicHomeView: View {
             MusicSheetGroupTitle552(text: "曲库")
             MusicSheetGroup552 {
                 MusicSheetRow552(title: "扫描新歌", icon: "arrow.clockwise",
-                                 disabled: store.scanning != nil || store.folders.isEmpty) {
+                                 subtitle: store.folders.isEmpty ? "还没有音乐文件夹，先在文件源添加"
+                                     : (store.scanning.map { "正在扫描 \($0)，点后扫完自动接着扫" } ?? ""),
+                                 disabled: store.folders.isEmpty) {
                     runHome552 { Task { await store.rescanAll(.newOnly) } }
                 }
                 MusicSheetSep552()
                 MusicSheetRow552(title: "完整重扫", icon: "arrow.triangle.2.circlepath",
-                                 subtitle: "重新读取全部标签，耗时较长",
-                                 disabled: store.scanning != nil || store.folders.isEmpty) {
+                                 subtitle: store.folders.isEmpty ? "还没有音乐文件夹，先在文件源添加"
+                                     : (store.scanning != nil ? "正在扫描，点后扫完自动完整重扫" : "重新读取全部标签，耗时较长"),
+                                 disabled: store.folders.isEmpty) {
                     runHome552 { Task { await store.rescanAll(.full) } }
                 }
                 MusicSheetSep552()
@@ -932,13 +1019,13 @@ struct MusicHomeView: View {
             }
             MusicSheetGroup552 {
                 MusicSheetRow552(title: "歌词与封面来源", icon: "link", chevron: true) {
-                    runHome552 { showAPI = true }
+                    runHome552(.present) { showAPI = true }
                 }
             }
             if canSelect {
                 MusicSheetGroup552(last: true) {
                     MusicSheetRow552(title: "选择歌曲…", icon: "checkmark.circle") {
-                        runHome552 { picked = []; selecting = true }
+                        runHome552(.present) { picked = []; selecting = true }
                     }
                 }
             }
@@ -958,9 +1045,9 @@ struct MusicHomeView: View {
         }
     }
 
-    private func runHome552(_ action: @escaping () -> Void) {
+    private func runHome552(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         closeHomeMenu552()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        MusicDelayedRun935.schedule(host: "homeMenu552", kind: kind941) { action() }   // 623 等系统 sheet 收完再推页/弹呈现；935 只认最新一次
     }
 
     // MARK: 1.23.554 文件夹卡 ⋯ 底部弹窗（552 漏网补齐）
@@ -998,7 +1085,7 @@ struct MusicHomeView: View {
             }
             MusicSheetGroup552(last: true) {
                 MusicSheetRow552(title: "从音乐库移除", icon: "trash", red: true) {
-                    runFolder554 { folderRemove554 = folder }
+                    runFolder554(.present) { folderRemove554 = folder }
                 }
             }
             MusicSheetNote552(text: "只从音乐库移除，不删除源文件，移除前会再次确认")
@@ -1010,18 +1097,18 @@ struct MusicHomeView: View {
     }
 
     /// 关弹窗后再执行（移除确认不被弹窗动画盖住）
-    private func runFolder554(_ action: @escaping () -> Void) {
+    private func runFolder554(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         closeFolderMenu554()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        MusicDelayedRun935.schedule(host: "folderMenu554", kind: kind941) { action() }   // 623 等系统 sheet 收完再推页/弹呈现；935 只认最新一次
     }
 
     /// 1.23.286 音乐通道导航栏右上 ⋯ 菜单的选项（内容 / 功能不变）
     @ViewBuilder private var musicMenuItems: some View {
                     // 1.23.65：增量扫描为默认
-                    Button { Task { await store.rescanAll(.newOnly) } } label: { Label("扫描新歌", systemImage: "arrow.clockwise") }
-                        .disabled(store.scanning != nil || store.folders.isEmpty)
-                    Button { Task { await store.rescanAll(.full) } } label: { Label("完整重扫（重读全部标签）", systemImage: "arrow.triangle.2.circlepath") }
-                        .disabled(store.scanning != nil || store.folders.isEmpty)
+                    Button { Task { await store.rescanAll(.newOnly) } } label: { Label(store.scanning != nil ? "扫描新歌（正在扫描，点后排队）" : "扫描新歌", systemImage: "arrow.clockwise") }
+                        .disabled(store.folders.isEmpty)
+                    Button { Task { await store.rescanAll(.full) } } label: { Label(store.scanning != nil ? "完整重扫（正在扫描，点后排队）" : "完整重扫（重读全部标签）", systemImage: "arrow.triangle.2.circlepath") }
+                        .disabled(store.folders.isEmpty)
                     if !store.musicTracks.isEmpty {
                         Button { player.play(store.musicTracks, shuffled: true) } label: { Label("随机播放全部音乐", systemImage: "shuffle") }
                     }
@@ -1125,6 +1212,34 @@ struct MusicHomeView: View {
         }
         .onChange(of: pageID) { _, id in pageSettled(id) }
         .onChange(of: cur) { _, new in selectionChanged(new) }
+        // 932 扫描提示浮动胶囊：原音乐主页只有内容区顶部一行 12pt 小字，
+        // 压在频道胶囊下/滚出屏就看不见，用户以为没在扫。改底部浮胶囊
+        // （同阅读924口径，底距96在迷你条底栏上方，不挡内容不吃点按），
+        // 按当前频道只报自己的：音乐/有声书报文件夹+已看数，播客报刷新订阅；
+        // 电台无文件夹扫描不显。扫完 scanning 置空自动消失。
+        .overlay(alignment: .bottom) {
+            if let t = scanCapsule932, !selecting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(t).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.horizontal, 16).padding(.bottom, 96)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: scanCapsule932)
+    }
+
+    /// 932 当前频道扫描胶囊文案（nil 不显）；不依赖 activeKind 判定，
+    /// 所在频道对应的库在扫就显，防 activeKind 对不上时整页无提示
+    private var scanCapsule932: String? {
+        if podcast { return podStore553.refreshing ? "正在刷新播客订阅…" : nil }
+        if radio { return nil }
+        if kind == .music { return store.scanning.map { "正在扫描 \($0)" } }
+        return bookStore.scanning.map { "正在扫描 \($0)" }
     }
 
     /// 用户左右滑停在某一页：把选中状态改过去
@@ -1311,9 +1426,8 @@ struct MusicHomeView: View {
     }
 
     @ViewBuilder private var musicScanNote: some View {
-        if let s = store.scanning, store.showsNote(.music) {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.system(size: 12)).lineLimit(1) }
-        } else if let r = store.lastResult, store.showsNote(.music) {
+        // 932 扫描中改底部浮胶囊显（scanCapsule932），这里只留结果提示防重复
+        if let r = store.lastResult, store.showsNote(.music) {
             Text(r).font(.system(size: 12)).foregroundStyle(.secondary).onTapGesture { store.lastResult = nil }
         }
     }
@@ -1334,9 +1448,8 @@ struct MusicHomeView: View {
     /// 有声书 / 其他书类：扫描提示 + 有声书首页或书格子
     @ViewBuilder private func bookPageContent(_ k: MusicKind) -> some View {
         let ks: MusicStore = MusicStore.store(forKind: k)
-        if let s = ks.scanning, ks.showsNote(k) {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("正在扫描 \(s)").font(.system(size: 12)).lineLimit(1) }
-        } else if let r = ks.lastResult, ks.showsNote(k) {
+        // 932 扫描中改底部浮胶囊显（scanCapsule932），这里只留结果提示防重复
+        if let r = ks.lastResult, ks.showsNote(k) {
             Text(r).font(.system(size: 12)).foregroundStyle(.secondary).onTapGesture { ks.lastResult = nil }
         }
         if k == .audiobook && q.isEmpty {
@@ -1417,7 +1530,7 @@ struct MusicHomeView: View {
     @ViewBuilder private var albumPage: some View {
         // 597 按代码包 4_专辑：排序胶囊下距 16 → 两列封面网格
         // 603 按代码包 专辑.html：播放对下距 14 → 排序胶囊下距 16 → 两列网格
-        let tracks603 = cachedAlbums.list.flatMap(\.tracks)
+        let tracks603 = cachedAlbums.tracks   // 935 缓存内预拼，body 不再 flatMap 全专辑
         return VStack(alignment: .leading, spacing: 0) {
             // 638 专辑页/639 OST 页 .btn-play-all 实心白16%（复用 solidPlay630，随机播放白色不变）
             MusicSubPlayPair597(disabled: tracks603.isEmpty, solidPlay630: true,
@@ -1455,12 +1568,18 @@ struct MusicHomeView: View {
     /// 1.23.585 OST 页：全部音乐专辑里只显示 OST（判定见 MusicAlbum.isOST585），
     /// 排序胶囊/网格/点按进专辑/长按菜单与专辑页同一套
     @ViewBuilder private var ostPage585: some View {
-        let list = filtered(store.ostAlbums585)
-        let sorted: [MusicAlbum] = ostSort818?.apply(list, ascending: ostSortAsc) ?? list   // 818 OST 独立排序/方向
+        // 935 OST 过滤+排序+拼曲目走派生缓存（原 body 每次全量跑，搜索时逐键卡）
+        let ost935 = ostCache935.get(MusicLibKey.mix([MusicLibKey.albums(store.ostAlbums585), q.hashValue,
+                                                      ostSortRaw.hashValue, ostSortAsc ? 1 : 0])) {
+            let list = filtered(store.ostAlbums585)
+            let sorted: [MusicAlbum] = ostSort818?.apply(list, ascending: ostSortAsc) ?? list   // 818 OST 独立排序/方向
+            return (sorted, sorted.flatMap(\.tracks))
+        }
+        let sorted: [MusicAlbum] = ost935.list
         // 603 按代码包 OST.html：与专辑页同款播放对 + 排序胶囊 + 两列网格
         // 639 OST 页与专辑页统一：播放全部实心白16%（solidPlay630，随机白不变）、
         // 排序未选白10%无亮边（flat638→flat637）；间距 .play-btns 下14/.sort-chips 下16
-        let tracks603 = sorted.flatMap(\.tracks)
+        let tracks603 = ost935.tracks
         MusicSubPlayPair597(disabled: tracks603.isEmpty, solidPlay630: true,
                             onPlay: { player.play(tracks603) },
                             onShuffle: { player.play(tracks603, shuffled: true) })
@@ -1484,7 +1603,7 @@ struct MusicHomeView: View {
     }
 
     /// 专辑页派生：filter + 排序 + 系列合并，曲库/搜索词/排序/系列开关/多选任一变化才重算
-    private var cachedAlbums: (list: [MusicAlbum], items: [MusicGridItem]) {
+    private var cachedAlbums: (list: [MusicAlbum], items: [MusicGridItem], tracks: [MusicTrack]) {
         let key = MusicLibKey.mix([MusicLibKey.albums(store.nonOSTAlbums643), q.hashValue, albumSortRaw.hashValue,   // 643
                                    seriesOn ? 1 : 0, selecting ? 1 : 0, albumSortAsc ? 1 : 0])   // 812 方向进缓存键
         return albumCache.get(key) {
@@ -1492,7 +1611,7 @@ struct MusicHomeView: View {
             let sorted: [MusicAlbum] = albumSort?.apply(list, ascending: albumSortAsc) ?? list
             // 1.23.53：Pt./Vol./第N期 这种分期专辑合成「系列」卡；搜索和多选时不合并
             let items: [MusicGridItem] = (selecting || !q.isEmpty || !seriesOn) ? sorted.map { .album($0) } : MusicSeriesIndex.items(sorted)
-            return (sorted, items)
+            return (sorted, items, sorted.flatMap(\.tracks))
         }
     }
 
@@ -1622,6 +1741,14 @@ struct MusicHomeView: View {
         let cols811 = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top),
                             count: g.count)
         return VStack(alignment: .leading, spacing: 0) {
+            // 933 后台别名/地区整理状态可见（原全无提示，失败也不知道）
+            if let st933 = alias818.status933 {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text(st933).font(.system(size: 12)).foregroundStyle(.secondary) }
+                    .padding(.top, 8)
+            } else if regions811.computing933 {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在整理歌手地区分类…").font(.system(size: 12)).foregroundStyle(.secondary) }
+                    .padding(.top, 8)
+            }
             ArtistFilterBar(filters: filters, selection: Binding(
                 get: { artistFilterEffective818 }, set: { artistFilter811 = $0 }))   // 818 隐藏时高亮全部、原选择保留待恢复
                 .padding(.top, 10)
@@ -1773,6 +1900,8 @@ struct MusicHomeView: View {
                 if i < shown.count - 1 { MusicSubDivider597(opacity: 0.08) }
             }
         }
+        // 935 字母索引显示时列表右让 20，行尾 ⋯ 命中区不被索引条压住
+        .padding(.trailing, songSort == .name && q.isEmpty ? 20 : 0)
         // 637 .song-list 平淡底圆角20、无玻璃亮边/描边/影；781 白底浅灰卡 #F6F6F9
         .padding(.vertical, 2)
         .background(RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -1807,6 +1936,12 @@ struct MusicHomeView: View {
         .padding(.vertical, 6)
         // 637 .az-index 去掉底板玻璃，只留字母（字 10/600 白70%，当前字母白、无歌字母白25%）
         .padding(.trailing, 2)
+        // 935 单字母命中只有 16 高：整条可拖动 scrub，按 y 位置连续跳字母，不必逐个点准
+        .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { v in
+            let i = Int((v.location.y - 6) / 16)
+            guard letters.indices.contains(i), first[letters[i]] != nil, letters[i] != indexLetter else { return }
+            jump(letters[i])
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("字母索引")
         .accessibilityValue(indexLetter)
@@ -1915,7 +2050,15 @@ struct MusicHomeView: View {
         // 文件夹网格可长：真清玻璃面（781 白底首卡淡灰染色 + 淡影，余卡浅灰玻璃）
         .musicRowStatic(22, tint: first ? Color.black.opacity(0.08) : nil, glow: first)
         .contentShape(Rectangle())
-        .onTapGesture { if selecting { toggle(f.id.uuidString) } }
+        .onTapGesture {
+            // 935 文件夹卡整卡可点：多选勾选，非多选打开同 ⋯ 的文件夹菜单（原整卡无动作）
+            if selecting { toggle(f.id.uuidString) } else {
+                folderMenuCount554 = n
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { folderMenu554 = f }
+            }
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(selecting ? "选择文件夹 \(f.title)" : "文件夹 \(f.title)，点按打开菜单")
     }
 }
 
@@ -1950,6 +2093,7 @@ struct MusicRouteView: View {
         .modifier(MusicReadableMargins(on: route.musicReadableList))
         .musicWidthProbe()
         .modifier(MusicPageMark(light785: route.miniLight785, detail785: !route.miniLight785))   // 785 推入页浅/深决定迷你条字色，深详情让根层白 tab 判定让位
+        .scanCapsule933()   // 933 推入页也看得见扫描/刮削/导入进度（932 只在频道主页）
         .modifier(MusicZoomDestination(route: route))      // 1.23.252 专辑封面 → 专辑页 / 歌手头像 → 歌手页 zoom 转场；1.23.268 有声书 / 播客封面 → 详情页
     }
 }
@@ -2018,8 +2162,8 @@ struct TrackRow: View {
     var number: Int? = nil
     var select: MusicSelect? = nil
     var action: () -> Void
-    @ObservedObject private var player = MusicPlayer.shared
-    @ObservedObject private var offline = MusicOffline.shared
+    // 935 行本体不观察 player/offline（原每行随播放进度/缓存发布整行重绘）：
+    // 正在播放/缓存指示拆成小子视图各自订阅，行其余部分静态。
 
     var body: some View {
         Button { if let select, select.on { select.toggle() } else { action() } } label: {
@@ -2036,22 +2180,34 @@ struct TrackRow: View {
                     Text(showCover ? "\(track.artist) · \(track.album)" : track.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                if offline.downloading.contains(track.id) {
-                    ProgressView().controlSize(.mini)
-                } else if offline.cachedIds.contains(track.id) {
-                    Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                if player.current?.id == track.id {
-                    Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").font(.system(size: 12)).foregroundStyle(Color.primary)
-                } else if let d = track.duration {
-                    Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
-                }
+                TrackRowBadges935(track: track)
             }
             .padding(.vertical, 4).frame(minHeight: MusicLG.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .lockedContextMenu { if select?.on != true { TrackMenu(tracks: [track], onSelect: select?.begin) } }
+        .lockedMenu935(enabled: select?.on != true) { TrackMenu(tracks: [track], onSelect: select?.begin) }   // 935 多选不挂空菜单
+    }
+}
+
+/// 935 TrackRow 行尾指示（缓存/正在播放/时长）：只有它订阅 player/offline
+private struct TrackRowBadges935: View {
+    var track: MusicTrack
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var offline = MusicOffline.shared
+    var body: some View {
+        HStack(spacing: 12) {
+            if offline.downloading.contains(track.id) {
+                ProgressView().controlSize(.mini)
+            } else if offline.cachedIds.contains(track.id) {
+                Image(systemName: "arrow.down.circle.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if player.current?.id == track.id {
+                Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").font(.system(size: 12)).foregroundStyle(Color.primary)
+            } else if let d = track.duration {
+                Text(MusicTime.text(d)).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -2069,8 +2225,7 @@ struct TrackMenu: View {
     /// 有声书单集用自己的「编辑标签」
     var onEdit: (() -> Void)? = nil
     @ObservedObject private var user = MusicUserData.shared
-    /// 1.23.390 歌手页按国家/地区分组：分类后台算完要刷新分组
-    @ObservedObject private var regions = MusicRegions.shared
+    // 935 删未用 regions 观察（菜单内从未读，地区发布白白重建长按菜单）
     @ObservedObject private var offline = MusicOffline.shared
     /// 1.23.550 前往歌手推入所在导航栈
     @Environment(\.musicStackID) private var stack550
@@ -2149,9 +2304,11 @@ struct TrackMenu: View {
                     }
                     if MusicScrapeJob.shared.albumId == album.id {
                         Button(role: .destructive) { MusicScrapeJob.shared.cancel() } label: { Label("停止刮削", systemImage: "stop.circle") }
+                    } else if MusicScrapeJob.shared.albumId != nil {
+                        // 933 别专刮削中点按明说，不灰钮无解释
+                        Button { MusicToast851.shared.show("「\(MusicScrapeJob.shared.albumTitle933)」正在刮削，完成后才能刮另一张", seconds: 3.5) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
                     } else {
                         Button { MusicEditCenter.shared.show(.scrapeAlbum(album), white785: white785) } label: { Label("刮削元数据（整张专辑）", systemImage: "wand.and.stars") }
-                            .disabled(MusicScrapeJob.shared.albumId != nil)
                     }
                     // 1.23.209（用户要求）：专辑 ⋯ 里也能单独手动刮削某一首
                     if album.tracks.count == 1, let t = album.tracks.first {
@@ -2175,7 +2332,7 @@ struct TrackMenu: View {
                             Button { MusicEditCenter.shared.show(.scrape(t), white785: white785) } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
                         }
                         Button {
-                            Task { await MusicStore.shared.readTags(tracks: [t], title: "「\(t.title)」") }
+                            readTagsToast933([t], title: "「\(t.title)」")
                         } label: { Label("重新读取标签", systemImage: "tag") }
                     } label: { Label("标签与元数据", systemImage: "tag") }
                 }
@@ -2185,7 +2342,7 @@ struct TrackMenu: View {
                     Button {
                         let title = album.map { "「\($0.title)」" } ?? (single.map { "「\($0.title)」" } ?? "这 \(tracks.count) 首")
                         let list = tracks
-                        Task { await MusicStore.shared.readTags(tracks: list, title: title) }
+                        readTagsToast933(list, title: title)
                     } label: { Label("重新读取标签", systemImage: "tag") }
                 }
             }
@@ -2207,7 +2364,7 @@ struct TrackMenu: View {
                 Button(role: .destructive) { tracks.forEach { offline.remove($0) } } label: { Label("删除本机缓存", systemImage: "arrow.down.circle.dotted") }
             }
             if !tracks.isEmpty, !isRadio {
-                Button(role: .destructive) { MusicDeleteCenter.shared.request(tracks) } label: {
+                Button(role: .destructive) { MusicDelayedRun935.schedule(host: "trackMenu", kind: .present) { MusicDeleteCenter.shared.request(tracks) } } label: {
                     Label(tracks.count == 1 ? "删除源文件…" : "删除这 \(tracks.count) 首歌曲（源文件）…", systemImage: "trash")
                 }
             }
@@ -2248,8 +2405,7 @@ struct MusicPlaylistsSection: View {
     /// 顶栏右上「＋ 新建」开这个 fit 底部弹窗
     @Binding var naming: Bool
     @ObservedObject private var user = MusicUserData.shared
-    /// 1.23.390 歌手页按国家/地区分组：分类后台算完要刷新分组
-    @ObservedObject private var regions = MusicRegions.shared
+    // 935 删未用 regions 观察（菜单内从未读，地区发布白白重建长按菜单）
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var offline = MusicOffline.shared
     @State private var name = ""
@@ -2413,8 +2569,7 @@ extension View {
 struct MusicListView: View {
     var route: MusicRoute
     @ObservedObject private var user = MusicUserData.shared
-    /// 1.23.390 歌手页按国家/地区分组：分类后台算完要刷新分组
-    @ObservedObject private var regions = MusicRegions.shared
+    // 935 删未用 regions 观察（菜单内从未读，地区发布白白重建长按菜单）
     @ObservedObject private var offline = MusicOffline.shared
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var bookStore = MusicStore.books
@@ -2487,7 +2642,7 @@ struct MusicListView: View {
         // 大玻璃图块 + 标题 + 「N 首 · 时长」→ 播放 / 随机 → 行卡，左滑删除、编辑排序照旧
         Group {
         if route == .recent {
-            recentBody597(list)
+            recentBody597(list, shown: recentShown649)   // 935 与顶栏共用一次过滤，不再扫第二遍 playLog
         } else {
         List { Group {
             Section {
@@ -2511,7 +2666,7 @@ struct MusicListView: View {
                                     Color.clear.musicGlassCapsule()
                                 }
                             }
-                            .frame(height: 40).contentShape(Rectangle())
+                            .frame(height: 44).contentShape(Rectangle())   // 935 命中补满 44（视觉胶囊 27 不变）
                         }
                         .buttonStyle(.plain)
                     }
@@ -2603,6 +2758,12 @@ struct MusicListView: View {
         .confirmationDialog("清空最近播放？播放次数不受影响。", isPresented: $confirmClear554, titleVisibility: .visible) {
             Button("清空", role: .destructive) { user.clearRecent() }
         }
+        .onChange(of: playlist?.id) { _, id in
+            // 935 歌单实体消失（别处删除/同步）菜单与确认一并清，不留残菜单操作已删歌单
+            if case .playlist = route, id == nil {
+                showMenu554 = false; renaming = false; confirmDelete = false
+            }
+        }
     }
 
     // MARK: 597 最近播放（代码包 7_最近播放），649 按 HTML 改平淡底
@@ -2632,8 +2793,7 @@ struct MusicListView: View {
         }
     }
 
-    private func recentBody597(_ list: [MusicTrack]) -> some View {
-        let shown = recentFiltered597(list)
+    private func recentBody597(_ list: [MusicTrack], shown: [MusicTrack]) -> some View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 // 649 左上大标题删（标题在顶栏中间）；播放全部实心白16%，随机白不变
@@ -2703,7 +2863,7 @@ struct MusicListView: View {
                     if canCache && playlist != nil { MusicSheetSep552() }
                     if let p = playlist {
                         MusicSheetRow552(title: "重命名", icon: "pencil") {
-                            runMenu554 { name = p.name; renaming = true }
+                            runMenu554(.present) { name = p.name; renaming = true }
                         }
                     }
                 }
@@ -2712,12 +2872,12 @@ struct MusicListView: View {
                 MusicSheetGroup552(last: true) {
                     if route == .recent {
                         MusicSheetRow552(title: "清空最近播放", icon: "trash", red: true) {
-                            runMenu554 { confirmClear554 = true }
+                            runMenu554(.present) { confirmClear554 = true }
                         }
                     }
                     if playlist != nil {
                         MusicSheetRow552(title: "删除歌单", icon: "trash", red: true) {
-                            runMenu554 { confirmDelete = true }
+                            runMenu554(.present) { confirmDelete = true }
                         }
                     }
                 }
@@ -2736,9 +2896,9 @@ struct MusicListView: View {
     }
 
     /// 关弹窗后再执行（重命名输入框/删除确认不被弹窗动画盖住）
-    private func runMenu554(_ action: @escaping () -> Void) {
+    private func runMenu554(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         closeMenu554()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        MusicDelayedRun935.schedule(host: "listMenu554", kind: kind941) { action() }   // 623 等系统 sheet 收完再推页/弹呈现；935 只认最新一次
     }
 
     private var icon: String {
@@ -2877,6 +3037,8 @@ struct MiniPlayerBar: View {
             // 1.23.363 整条（含玻璃底+进度线，原来只藏内容、玻璃底残影重叠）随展开进度头 12% 淡出、
             // 收起尾 12% 淡回，与覆盖层背景交叉淡入淡出，落点不跳变
             .opacity(1 - Self.fade(ex.progress))
+            // 935 展开淡出后不再吃点按/拖拽（原隐形迷你条仍可点开/横滑切歌，与播放页手势打架）
+            .allowsHitTesting(ex.progress < 0.03)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ex.reportBar($0) }
             .contentShape(Rectangle())
             .onTapGesture(perform: open)
@@ -2930,8 +3092,8 @@ struct LyricsPane: View {
 
     var body: some View {
         let cur = player.lyricIndex(at: clock.elapsed)
-        let order = Dictionary(player.lyrics.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
-        let curPos = cur.flatMap { order[$0] }
+        // 935 不再每 tick 建整表 id→序号字典：当前行位置一次 firstIndex，行序号走 enumerated
+        let curPos = cur.flatMap { id in player.lyrics.firstIndex { $0.id == id } }
         Group {
             if player.lyrics.isEmpty {
                 VStack(spacing: 8) {
@@ -2946,23 +3108,21 @@ struct LyricsPane: View {
                     }
                     Spacer()
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { onActivity?(); onBlank?() }
+                // 935 空态点空白翻回封面只挂背景层：「在线搜索歌词」按钮点按不再同时触发翻转
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture { onActivity?(); onBlank?() } }
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: big ? 22 : 16) {
-                            ForEach(player.lyrics) { l in
+                            ForEach(Array(player.lyrics.enumerated()), id: \.element.id) { idx935, l in
                                 let isCur = l.id == cur
-                                let dist = curPos.flatMap { c in order[l.id].map { abs($0 - c) } } ?? 0
+                                let dist = curPos.map { abs(idx935 - $0) } ?? 0
                                 VStack(alignment: .leading, spacing: 4) {
                                     if isCur, l.time != nil {
                                         // 1.23.517 当前行永远逐字：有逐字数据按字级时间，
                                         // 只有逐行 LRC 时按本行时长均分到每个字兜底。
                                         KaraokeLine(line: l,
-                                                    end: order[l.id].flatMap { i in
-                                                        player.lyrics.indices.contains(i + 1) ? player.lyrics[i + 1].time : nil
-                                                    },
+                                                    end: player.lyrics.indices.contains(idx935 + 1) ? player.lyrics[idx935 + 1].time : nil,
                                                     playing: player.playing, base654: full654 ? 0.42 : 0.32)
                                     } else {
                                         Text(l.text)
@@ -3116,12 +3276,75 @@ struct MusicHomeRefresh: ViewModifier {
     }
 }
 
+
+/// 933 忙碌胶囊（932 扫描胶囊的推入页/播放页版）：932 只挂频道主页，
+/// 推入详情页/播放页被盖住看不见，详情里重新读取标签/整专刮削/文字稿/
+/// OPML 导入离页就没进度。共用一份挂到 MusicRouteView（推入页）、
+/// 音乐/有声书播放覆盖层（TrackMenu550Host）、播客/电台播放页。
+/// 只报正在跑的活，跑完自动消失；结果另走 toast 明说。
+struct ScanCapsule933: ViewModifier {
+    var bottom933: CGFloat = 96
+    var enabled933 = true
+    // 935 观察面隔离：六个 store 的订阅只在胶囊标签子视图里，
+    // 任一发布不再重跑挂胶囊的整页 content（原 modifier 观察面过宽）
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if enabled933 { ScanCapsuleLabel935(bottom933: bottom933) }
+            }
+    }
+}
+
+private struct ScanCapsuleLabel935: View {
+    var bottom933: CGFloat
+    @ObservedObject private var store933 = MusicStore.shared
+    @ObservedObject private var bookStore933 = MusicStore.books
+    @ObservedObject private var pod933 = PodcastStore.shared
+    @ObservedObject private var scrape933 = MusicScrapeJob.shared
+    @ObservedObject private var transcript933 = TranscriptJob.shared
+    @ObservedObject private var opml933 = PodcastOPMLSession881.shared
+
+    private var text933: String? {
+        if let id = scrape933.albumId, !scrape933.progress.isEmpty {
+            _ = id
+            return "整张专辑刮削「\(scrape933.albumTitle933)」：\(scrape933.progress)"
+        }
+        if transcript933.running { return "文字稿：\(transcript933.progressText)" }
+        if opml933.adding { return "OPML 导入中 \(opml933.progress)/\(max(1, opml933.total881))" }
+        if pod933.refreshing { return "正在刷新播客订阅…" }
+        if let s = store933.scanning { return "正在扫描 \(s)" }
+        if let s = bookStore933.scanning { return "正在扫描 \(s)" }
+        return nil
+    }
+
+    var body: some View {
+        Group {
+            if let t = text933 {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(t).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.horizontal, 16).padding(.bottom, bottom933)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: text933)
+    }
+}
+
+extension View {
+    func scanCapsule933(bottom: CGFloat = 96) -> some View { modifier(ScanCapsule933(bottom933: bottom)) }
+}
+
 /// 675 播客首页下拉刷新（代替刷新全部按钮）
 struct PodRefresh675: ViewModifier {
     var on: Bool
     func body(content: Content) -> some View {
         if on {
-            content.refreshable { await PodcastStore.shared.refreshAll() }
+            content.refreshable { await PodcastStore.shared.refreshAll(announce933: true) }
         } else { content }
     }
 }

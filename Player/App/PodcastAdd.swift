@@ -25,11 +25,8 @@ struct PodOptions: Equatable {
         onShelf = s.onShelf
         auto = s.auto
         fav = s.isFav
-        if let c = s.category, !c.isEmpty {
-            category = c
-        } else if let g = s.genre, !g.isEmpty {
-            category = PodcastGenre.zh(g)
-        }
+        // 939 只载用户分类，genre 不冒充（清空保存后不再复活）
+        if let c = s.category, !c.isEmpty { category = c }
         note = s.note ?? ""
     }
 
@@ -38,7 +35,7 @@ struct PodOptions: Equatable {
         s.autoUpdate = auto ? nil : false
         s.favorite = fav ? true : nil
         let c: String = category.trimmingCharacters(in: .whitespacesAndNewlines)
-        s.category = c.isEmpty ? nil : c
+        s.category = c   // 939 空串 = 显式未分类
         let n: String = note.trimmingCharacters(in: .whitespacesAndNewlines)
         s.note = n.isEmpty ? nil : n
     }
@@ -296,7 +293,10 @@ enum PodTrending {
         let country: String = (Locale.current.region?.identifier ?? "CN").lowercased()
         let raw: String = "https://rss.applemarketingtools.com/api/v2/\(country)/podcasts/top/\(limit)/podcasts.json"
         guard let u = URL(string: raw) else { throw URLError(.badURL) }
-        let (d, _) = try await URLSession.shared.data(from: u)
+        let (d, resp) = try await URLSession.shared.data(from: u)
+        if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw URLError(.badServerResponse)
+        }
         struct R: Decodable { var feed: F }
         struct F: Decodable { var results: [H] }
         struct H: Decodable {
@@ -326,6 +326,7 @@ struct PodcastAddFlow: View {
     @State private var step: PodAddStep
     @State private var rssMode: Bool
     @State private var link = ""
+    @State private var pasteNote933: String?
     @State private var searchQ = ""
     @State private var pushSearch = false
     @State private var found: PodcastShow?
@@ -405,6 +406,7 @@ struct PodcastAddFlow: View {
         .navigationDestination(isPresented: $pushSearch) {
             PodcastSearchPage(initial: searchQ.trimmed)
         }
+        .podToastHost()   // 939 添加流程内 toast 可见
         .task { await loadTrending() }
         .onDisappear { task?.cancel() }
     }
@@ -445,9 +447,11 @@ struct PodcastAddFlow: View {
         VStack(alignment: .leading, spacing: m.f(16)) {
             landingHeader(m)
             rssSection(m)
-            searchCapsule(m)
-            entryRow(m)
-            trendingSection(m)
+            if !rssOnly {   // 939 RSS 入口只留 RSS，不混搜索/热门
+                searchCapsule(m)
+                entryRow(m)
+                trendingSection(m)
+            }
             Text("✦  已为你精选 · 发现更多好声音  ✦")
                 .font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink3)
                 .frame(maxWidth: .infinity)
@@ -508,7 +512,7 @@ struct PodcastAddFlow: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
                 Button { showHelp = true } label: {
-                    Text("手动添加 →").font(.system(size: m.f(11), weight: .medium))
+                    Text("如何获取链接 →").font(.system(size: m.f(11), weight: .medium))
                         .foregroundStyle(PodAddTheme.ink).frame(minHeight: 32)
                 }
                 .buttonStyle(.plain)
@@ -533,12 +537,13 @@ struct PodcastAddFlow: View {
                     .onSubmit(recognize)
                     .font(.system(size: m.f(14), weight: .medium))
                     .foregroundStyle(PodAddTheme.ink)
-                Text(link.isEmpty ? "https://feeds.example.com/podcast.xml" : kind.label)
+                    .onChange(of: link) { _, _ in pasteNote933 = nil }
+                Text(pasteNote933 ?? (link.isEmpty ? "https://feeds.example.com/podcast.xml" : kind.label))
                     .font(.system(size: m.f(11))).foregroundStyle(PodAddTheme.ink3)
                     .lineLimit(1).truncationMode(.middle)
             }
             if !link.isEmpty {
-                Button { link = "" } label: {
+                Button { link = ""; pasteNote933 = nil } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
                         .frame(width: 32, height: 44)
                 }
@@ -547,7 +552,11 @@ struct PodcastAddFlow: View {
                 .accessibilityLabel("清除")
             }
             if link.isEmpty {
-            Button { if let s = UIPasteboard.general.string { link = s.trimmed } } label: {
+            Button {
+                // 933 剪贴板空明说，不静默
+                if let s = UIPasteboard.general.string, !s.trimmed.isEmpty { link = s.trimmed; pasteNote933 = nil }
+                else { pasteNote933 = "剪贴板是空的，先复制 RSS / Apple 链接再粘贴" }
+            } label: {
                 Label("粘贴", systemImage: "doc.on.clipboard")
                     .font(.system(size: m.f(13), weight: .medium))
                     .padding(.horizontal, m.f(12)).frame(minHeight: 37)
@@ -567,7 +576,7 @@ struct PodcastAddFlow: View {
             }
             .buttonStyle(PodPressStyle())
             .hit44(4)
-            .disabled(kind == .empty)
+            .disabled(kind == .empty || existing != nil)   // 939 已订阅真禁用
         }
         .padding(.horizontal, m.f(12)).padding(.vertical, m.f(10))
         .podAddGlass(m.f(26))
@@ -614,7 +623,7 @@ struct PodcastAddFlow: View {
                 TextField("搜索播客名称或关键词…", text: $searchQ).tint(.textSelection833)
                     .focused($searchFocused)
                     .submitLabel(.search)
-                    .onSubmit { pushSearch = true }
+                    .onSubmit { if !searchQ.trimmed.isEmpty { pushSearch = true } }
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .font(.system(size: m.f(14)))
@@ -632,8 +641,8 @@ struct PodcastAddFlow: View {
             .padding(.leading, m.f(16)).padding(.trailing, 4)
             .frame(minHeight: max(44, m.f(50)))
             .podAddGlassCapsule()
-            Button { pushSearch = true } label: {
-                Image(systemName: "slider.horizontal.3")
+            Button { if !searchQ.trimmed.isEmpty { pushSearch = true } } label: {
+                Image(systemName: "magnifyingglass")
                     .font(.system(size: m.f(16), weight: .medium)).foregroundStyle(PodAddTheme.ink)
                     .frame(width: max(42, m.f(50)), height: max(42, m.f(50)))
                     .podAddGlassCircle()
@@ -700,10 +709,19 @@ struct PodcastAddFlow: View {
     private func trendCard(_ item: PodTrendItem, _ m: PodMetrics) -> some View {
         let existing: PodcastShow? = existingShow(forTrend: item)
         return VStack(alignment: .leading, spacing: m.f(7)) {
-            trendCover(item, m)
-            Text(item.title)
-                .font(.system(size: m.f(13), weight: .semibold))
-                .lineLimit(1).minimumScaleFactor(0.75)
+            Button {
+                if let existing { openShow676 = existing.id } else { subscribeTrend(item) }
+            } label: {
+                VStack(alignment: .leading, spacing: m.f(7)) {
+                    trendCover(item, m)
+                    Text(item.title)
+                        .font(.system(size: m.f(13), weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .multilineTextAlignment(.leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PodPressStyle())
             HStack(alignment: .center, spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.author.isEmpty ? "Apple 播客热门" : item.author)
@@ -748,7 +766,7 @@ struct PodcastAddFlow: View {
     @ViewBuilder private func trendAction(_ item: PodTrendItem, existing: PodcastShow?, m: PodMetrics) -> some View {
         if let ex = existing {
             NavigationLink(value: MusicRoute.podcast(ex.id)) {
-                Label("已订阅", systemImage: "checkmark")
+                Label(ex.onShelf ? "已订阅" : "已隐藏", systemImage: "checkmark")
                     .font(.system(size: m.f(11), weight: .medium)).foregroundStyle(PodAddTheme.ink2)
                     .padding(.horizontal, m.f(10)).frame(minHeight: 32)
                     .podAddGlassCapsule(lite: true)
@@ -810,8 +828,9 @@ struct PodcastAddFlow: View {
     }
 
     private func existingShow(forTrend item: PodTrendItem) -> PodcastShow? {
-        let t: String = item.title.trimmed.lowercased()
-        return store.shows.first { $0.title.trimmed.lowercased() == t }
+        // 939 按 Apple id 判重，同名不同节目不误报
+        if let s = store.shows.first(where: { $0.appleId == item.id }) { return s }
+        return store.existing(forLink: item.url)
     }
 
     private func subscribeTrend(_ item: PodTrendItem) {
@@ -846,7 +865,14 @@ struct PodcastAddFlow: View {
     // MARK: 识别结果
 
     @ViewBuilder private func resultView(_ m: PodMetrics) -> some View {
-        if let s = found {
+        if found == nil {
+            VStack(spacing: 14) {
+                Text("识别结果已失效").font(.system(size: m.f(16), weight: .semibold))
+                Button { go(.input) } label: { Text("返回重新识别") }
+                    .buttonStyle(PodAddPrimaryStyle(height: m.f(52))).frame(maxWidth: 280)
+            }
+            .frame(maxWidth: .infinity).padding(.top, 80)
+        } else if let s = found {
             VStack(spacing: m.f(12)) {
                 podAddCover(s, size: min(m.f(230), 280), m: m)
                 Text(s.title).font(.system(size: m.f(22), weight: .bold, design: .serif))
@@ -886,7 +912,14 @@ struct PodcastAddFlow: View {
     // MARK: 导入预览（设置选项 / 分类 / 备注 / 收藏）
 
     @ViewBuilder private func previewView(_ m: PodMetrics) -> some View {
-        if let s = found {
+        if found == nil {
+            VStack(spacing: 14) {
+                Text("识别结果已失效").font(.system(size: m.f(16), weight: .semibold))
+                Button { go(.input) } label: { Text("返回重新识别") }
+                    .buttonStyle(PodAddPrimaryStyle(height: m.f(52))).frame(maxWidth: 280)
+            }
+            .frame(maxWidth: .infinity).padding(.top, 80)
+        } else if let s = found {
             VStack(alignment: .leading, spacing: m.f(16)) {
                 HStack(alignment: .center, spacing: m.f(14)) {
                     podAddCover(s, size: m.f(104), m: m)
@@ -911,13 +944,27 @@ struct PodcastAddFlow: View {
         }
     }
 
+    @State private var adding939 = false
     private func doAdd() {
-        guard var s = found else { return }
+        guard var s = found, !adding939 else { return }
+        adding939 = true
+        defer { adding939 = false }
         opts.apply(to: &s)
         let via: String = s.viaLabel
-        addedId = store.add(s, via: via, link: s.link ?? PodcastStore.normalized(link))
+        let added939 = store.add939(s, via: via, link: s.link ?? PodcastStore.normalized(link))
+        addedId = added939.id
         go(.input)
-        if let id = addedId { result676 = .init(kind: .success(showId: id, title: s.title, artwork: s.artwork, info: "\(s.episodes.count) 期 · \(PodcastStore.cadence(s))")) }
+        if added939.isNew {
+            if !opts.onShelf && opts.fav {
+                MusicToast851.shared.show("已添加但已隐藏，收藏页也看不到；可在订阅源管理恢复显示", seconds: 5)
+            }
+            result676 = .init(kind: .success(showId: added939.id, title: s.title, artwork: s.artwork, info: "\(s.episodes.count) 期 · \(PodcastStore.cadence(s))"))
+        } else {
+            // 939 重复不假成功；把本次选项 apply 到已有节目
+            let o = opts
+            store.update(added939.id) { o.apply(to: &$0) }
+            result676 = .init(kind: .duplicate(showId: added939.id, title: s.title, artwork: s.artwork))
+        }
     }
 
     private func hint676(_ e: PodcastAddError) -> String {
@@ -931,7 +978,7 @@ struct PodcastAddFlow: View {
     private func startListening() {
         guard let id = addedId, let s = store.show(id) else { return }
         let ts: [MusicTrack] = store.tracks(s)
-        guard !ts.isEmpty else { return }
+        guard !ts.isEmpty else { PodToast.shared.show("还没有单集，刷新后再听"); return }
         MusicPlayer.shared.play(ts, start: 0)
         dismiss()
     }
@@ -968,9 +1015,19 @@ struct PodDupeNotice: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(PodAddTheme.acc)
-            Text("「\(show.title)」已在你的书架中")
+            Text(show.onShelf ? "「\(show.title)」已在你的书架中" : "「\(show.title)」已订阅但已隐藏")
                 .font(.system(size: m.f(13))).foregroundStyle(PodAddTheme.ink).lineLimit(2)
             Spacer(minLength: 8)
+            if !show.onShelf {
+                Button {
+                    PodcastStore.shared.unhide939(show.id)
+                    PodToast.shared.show("已恢复显示")
+                } label: {
+                    Text("恢复显示").font(.system(size: m.f(13), weight: .bold))
+                        .foregroundStyle(PodAddTheme.acc).frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+            }
             NavigationLink(value: MusicRoute.podcast(show.id)) {
                 Text("打开").font(.system(size: m.f(13), weight: .bold))
                     .foregroundStyle(PodAddTheme.acc).frame(minWidth: 44, minHeight: 44)
@@ -1126,7 +1183,13 @@ struct PodOptionsForm: View {
             TextField("分类名", text: $customText).tint(.textSelection833)
             Button("好") {
                 let t: String = customText.trimmed
-                if !t.isEmpty { if !extra.contains(t) { extra.append(t) }; opts.category = t }
+                if !t.isEmpty {
+                    if let exist = (extra + categoryChoices).first(where: { $0.lowercased() == t.lowercased() }) {
+                        opts.category = exist
+                    } else {
+                        extra.append(t); opts.category = t
+                    }
+                }
             }
             Button("取消", role: .cancel) {}
         }

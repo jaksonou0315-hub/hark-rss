@@ -348,6 +348,8 @@ final class MusicRegions: ObservableObject {
     @Published private(set) var byTrack: [String: String] = [:]
     /// 1.23.390 分类结果版本号：歌手页分组缓存靠它失效（byTrack 条数不变、内容变了也要重算）
     @Published private(set) var regionRevision = 0
+    /// 933 地区分类后台计算中（歌手列表顶部显，原全无提示）
+    @Published private(set) var computing933 = false
     private let artistKey = "music.region.artist"   // 歌手主名小写 → 代码
     private let albumKey = "music.region.album"     // 专辑 key → 代码
     private(set) var manualArtist: [String: String]
@@ -359,10 +361,35 @@ final class MusicRegions: ObservableObject {
         return d.appendingPathComponent("music-regions.json")
     }
 
+    private var published935 = false   // 935 本轮 schedule 已发布结果，异步旧文件不再覆盖
     private init() {
         manualArtist = (UserDefaults.standard.dictionary(forKey: artistKey) as? [String: String]) ?? [:]
         manualAlbum = (UserDefaults.standard.dictionary(forKey: albumKey) as? [String: String]) ?? [:]
-        if let d = try? Data(contentsOf: Self.file), let m = try? JSONDecoder().decode([String: String].self, from: d) { byTrack = m }
+        // 935 地区表文件后台读+解码（原 init 主线程同步 Data+JSON，首访卡帧）；
+        // 读回时若 schedule 已算出新结果则不覆盖，首帧地区为空随后 revision 刷新
+        let f = Self.file
+        Task.detached(priority: .utility) {
+            guard let d = try? Data(contentsOf: f),
+                  let m = try? JSONDecoder().decode([String: String].self, from: d) else { return }
+            await MainActor.run {
+                let shared = MusicRegions.shared
+                guard !shared.published935, shared.byTrack.isEmpty else { return }
+                shared.byTrack = m
+                shared.regionRevision += 1
+            }
+        }
+    }
+
+    /// 935 等菜单关带超时：MenuGate watchdog 40 秒才解锁，菜单关闭回调丢失时
+    /// 地区计算不无限等（原 waitClosed 无上限，computing 一直转）；超时继续，
+    /// 代价是结果可能在菜单背后发布、列表轻微重排，好过冻结 40 秒
+    private func waitMenuClosed935() async {
+        var waited: Double = 0
+        while MenuGate.isOpen, waited < 6 {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if Task.isCancelled { return }
+            waited += 0.25
+        }
     }
 
     func tag(_ t: MusicTrack) -> RegionTag? { byTrack[t.id].flatMap(RegionTag.init(code:)) }
@@ -425,7 +452,10 @@ final class MusicRegions: ObservableObject {
         task = Task { @MainActor in
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             guard !Task.isCancelled else { return }
-            await MenuGate.waitClosed()
+            computing933 = true
+            defer { computing933 = false }
+            await waitMenuClosed935()   // 935 带超时等菜单关
+            guard !Task.isCancelled else { return }
             let store = MusicStore.shared
             // 主线程只做快照（别名表、专辑 key 是主线程的东西）
             let ins: [RegionInput] = store.musicTracks.map { t in
@@ -455,11 +485,18 @@ final class MusicRegions: ObservableObject {
             }.value
             guard !Task.isCancelled else { return }
             if result != byTrack {
-                await MenuGate.waitClosed()
+                await waitMenuClosed935()   // 935 带超时等菜单关
+                guard !Task.isCancelled else { return }
+                published935 = true
                 byTrack = result
                 regionRevision += 1
                 let f = Self.file
-                Task.detached(priority: .background) { if let d = try? JSONEncoder().encode(result) { try? d.write(to: f, options: .atomic) } }
+                // 933 落盘失败明说（原 try? 静默，下次启动分类退回旧结果无解释）
+                let saved933 = await Task.detached(priority: .background) {
+                    guard let d = try? JSONEncoder().encode(result) else { return false }
+                    return (try? d.write(to: f, options: .atomic)) != nil
+                }.value
+                if !saved933 { MusicToast851.shared.show("地区分类没能保存，下次打开会重新计算", seconds: 3.5) }
             }
         }
     }
@@ -683,11 +720,9 @@ struct MusicRegionRow: View {
     /// 每个地区：歌数 + 最常听 / 歌最多的 3 张专辑封面（1.23.69 卡片上叠几张海报）
     private func regionStats() -> ([MusicRegion: Int], [MusicRegion: Int], [MusicRegion: [String]]) {
         // 全曲库分组统计原来每次 body 都跑；按曲库+地区表+播放次数指纹缓存
-        var ph = Hasher(); ph.combine(user.plays.count)
-        for (k, v) in user.plays { ph.combine(k); ph.combine(v) }
-        var rh = Hasher(); rh.combine(regions.byTrack.count)
-        for (k, v) in regions.byTrack { rh.combine(k); rh.combine(v) }
-        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), ph.finalize(), rh.finalize()])
+        // 935 key 用 regionRevision+playLog 计数（原每 body 全哈希 byTrack+plays 两张大表，key 比计算还贵）
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), user.plays.count,
+                                   user.playLog.count, regions.regionRevision])
         return statsCache.get(key) { computeRegionStats() }
     }
 
@@ -860,6 +895,7 @@ struct MusicRegionView: View {
             Spacer()
             Button(action: more) {
                 Text("查看全部 ›").font(.system(size: 14)).foregroundStyle(.black.opacity(0.5))   // 781 白底深字
+                    .contentShape(Rectangle()).hit44(12)   // 935 查看全部命中补满 44（布局不变）
             }.buttonStyle(.plain)
         }
         .padding(.top, 26).padding(.bottom, 12)   // .sec 上距 26 下距 12
@@ -934,9 +970,8 @@ struct MusicRegionView: View {
 
     private func organized() -> ([MusicArtist], [MusicAlbum], [MusicTrack]) {
         // 地区分组原来每次 body 全曲库 filter+多轮排序；按曲库+地区表+地区/子分类缓存
-        var rh = Hasher(); rh.combine(regions.byTrack.count)
-        for (k, v) in regions.byTrack { rh.combine(k); rh.combine(v) }
-        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), rh.finalize(),
+        // 935 key 用 regionRevision（原每 body 全哈希 byTrack 大表）
+        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), regions.regionRevision,
                                    region.rawValue.hashValue, sub?.rawValue.hashValue ?? 0])
         return organizedCache.get(key) { computeOrganized() }
     }
@@ -1018,6 +1053,7 @@ struct MusicRegionView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
+        .hit44(5)   // 935 筛选胶囊命中 34→44（视觉不变，布局不涨）
     }
 }
 

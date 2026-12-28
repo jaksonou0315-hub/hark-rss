@@ -179,8 +179,11 @@ final class MusicDeleteCenter: ObservableObject {
 
     func request(_ ts: [MusicTrack], done: (() -> Void)? = nil) {
         let ts = ts.filter { !RadioStore.isRadio($0) }
-        guard !busy, !ts.isEmpty else { return }
-        if MusicStore.shared.scanning != nil { result = "正在扫描或读取标签，完成后才能删除。"; return }
+        // 933 忙/选的全是电台不再静默像假钮
+        if busy { MusicToast851.shared.show("正在删除源文件，等它完成"); return }
+        guard !ts.isEmpty else { MusicToast851.shared.show("选中的没有可删除的源文件"); return }
+        // 933 原只查音乐库，有声书扫描中删书不拦、与扫描写回打架；两库都查
+        if MusicStore.shared.scanning != nil || MusicStore.books.scanning != nil { result = "正在扫描或读取标签，完成后才能删除。"; return }
         groups = MusicStore.shared.deleteGroups(ts)
         self.done = done
         ask = true
@@ -193,6 +196,10 @@ final class MusicDeleteCenter: ObservableObject {
     var canDelete: Bool { groups.contains { $0.kind != .unsupported } }
 
     func run() {
+        // 933 确认框开着时扫描可能刚开始：真正删之前再查一次
+        if MusicStore.shared.scanning != nil || MusicStore.books.scanning != nil {
+            result = "正在扫描或读取标签，完成后才能删除。"; return
+        }
         let ts = groups.filter { $0.kind != .unsupported }.flatMap(\.tracks)
         let skipped: [(title: String, why: String)] = groups.filter { $0.kind == .unsupported }.flatMap(\.tracks).map { ($0.title, "这个文件源暂不支持删除") }
         guard !ts.isEmpty else { return }

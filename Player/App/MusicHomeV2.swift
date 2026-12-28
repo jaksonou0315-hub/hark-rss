@@ -96,7 +96,9 @@ struct MusicHomeScrollFade<Content: View>: View {
                     .opacity(p)
             }
             .opacity(1 - 0.88 * p)
-            .allowsHitTesting(p < 0.6)
+            // 935 看得见就能点：原 p≥0.6 关触摸但透明度还有 0.47，胶囊看得见点不动；
+            // 淡到近乎不可见（p≥0.95，opacity≤0.16）才关
+            .allowsHitTesting(p < 0.95)
     }
 }
 
@@ -116,7 +118,8 @@ struct MusicHomeShrink<Content: View>: View {
             .scaleEffect(hero ? 1 - 0.22 * shrink : 1 - 0.06 * shrink, anchor: .top)
             .offset(y: hero ? -26 * shrink : -16 * shrink)
             .opacity(hero ? 1 - 0.85 * p : 1 - 0.45 * p)
-            .allowsHitTesting(!hero || p < 0.7)
+            // 935 同上：hero 原 p≥0.7 关触摸时 opacity 还有 0.4，看得见点不动；淡近不可见才关
+            .allowsHitTesting(!hero || p < 0.95)
     }
 }
 
@@ -278,6 +281,8 @@ struct MusicHomeGlass<S: Shape>: View {
                 }
             }
             .shadow(color: Color.black.opacity(shadow604 ? (white781 ? 0.08 : 0.28) : 0), radius: shadow604 ? 10 : 0, y: shadow604 ? 5 : 0)
+            // 935 玻璃描边/静态面不吃触摸（压行尾钮时长按被吞）；interactive 玻璃保留按压形变触摸
+            .allowsHitTesting(interactive)
     }
 
     @ViewBuilder private var base: some View {
@@ -417,6 +422,7 @@ struct MusicHomeV2: View {
     // 1.23.344 不订阅滚动进度（MusicHomeShrink 隔离），滚动帧不重算整页
     @State private var flowCache = MusicDerivedCache<[MusicAlbum]>()
     @State private var artistCache = MusicDerivedCache<[ArtistStat]>()
+    @State private var continueCache935 = MusicDerivedCache<[MusicTrack]>()   // 935 继续听缓存
     @State private var recentCache = MusicDerivedCache<[MusicAlbum]>()
     /// 785 Cover Flow 中心专辑 id 上提到 MusicHomeView 持有（本页只收绑定）：
     /// 进分类 tab 时本页 switch 分支销毁、@State 全丢，回主页中心重置到第 3 张；
@@ -590,7 +596,11 @@ struct MusicHomeV2: View {
         // 889 继续听列数按实际宽连续增（卡 ≥~170；手机 2 列不变，540 起 3 列、720 起 4 列，
         // 旧版 699 是 2 列大卡、700 突变 3 列，且宽屏卡宽可达 350 稀疏）
         let cols: Int = max(2, min(4, Int((contentW + 7) / 177)))
-        let list = Array(user.resolve(user.recent).filter { store.kind(of: $0) == .music }.prefix(cols * 2))
+        // 935 继续听走缓存（原 body 每次 resolve 全最近列表+逐首判类型）
+        let list = continueCache935.get(MusicLibKey.mix([MusicLibKey.ids(user.recent),
+            store.musicTracks.count, MusicStore.books.tracks.count, cols])) {
+            Array(user.resolve(user.recent).filter { store.kind(of: $0) == .music }.prefix(cols * 2))
+        }
         if !list.isEmpty {
             MusicHomeHeader(title: "继续听", route: MusicRoute.recent)
             let gap: CGFloat = 7
@@ -775,7 +785,7 @@ struct MusicHomeV2: View {
         // 1.23.344 缓存：旧版每次 body 全歌手/专辑/曲目扫描算播放数（9211 首），
         // 现按曲库规模+总播放数指纹缓存，播放数变化才重算
         let key = MusicLibKey.mix([store.artists.count, store.musicTracks.count,
-                                   user.plays.count, user.plays.values.reduce(0, +)])
+                                   user.plays.count, user.playLog.count])   // 935 key 去 plays 全表求和，播放变化看 playLog 计数
         return artistCache.get(key) { computeTopArtists() }
     }
 
@@ -788,7 +798,7 @@ struct MusicHomeV2: View {
             func add(_ c: String?) {
                 if let c, !c.isEmpty, !covers.contains(c) { covers.append(c) }
             }
-            add(ArtistPhotoStore.cachedPhoto(ArtistAlias.canon(a.name)))
+            add(photo)
             add(tracks.max { (user.plays[$0.id] ?? 0) < (user.plays[$1.id] ?? 0) }?.cover)
             a.albums.forEach { add($0.cover) }
             tracks.forEach { add($0.cover) }
@@ -886,12 +896,26 @@ struct MusicHomeArtistAvatar: View {
     /// 1.23.302 歌手列表 / 地区页共用候选链（与主页常听艺术家同一套）：
     /// 已缓存歌手照 → 专辑封面 → 曲目封面，去重封顶 6 张；都失败组件内再联网核对歌手照，
     /// 最后渐变 + 首字母垫底，不会出现空圆。只扫到凑满为止，649 位长列表不全量遍历曲目
+    // 935 候选链缓存：歌手列表/搜索/地区逐格 body 调用，原每格主线程扫专辑+曲目+查照片缓存
+    @MainActor private static var candidateCache935: [String: (key: Int, value: [String])] = [:]
     @MainActor static func candidateCovers(for a: MusicArtist) -> [String] {
+        let photo935 = ArtistPhotoStore.cachedPhoto(ArtistAlias.canon(a.name))
+        let key935 = MusicLibKey.mix([a.albums.count, a.albums.first?.id.hashValue ?? 0,
+                                      a.albums.last?.id.hashValue ?? 0,
+                                      a.albums.reduce(0) { $0 ^ ($1.cover?.hashValue ?? 0) },
+                                      photo935?.hashValue ?? 0])
+        if let hit = candidateCache935[a.name], hit.key == key935 { return hit.value }
+        let value935 = candidateCoversUncached935(for: a, photo: photo935)
+        if candidateCache935.count > 512 { candidateCache935.removeAll() }
+        candidateCache935[a.name] = (key935, value935)
+        return value935
+    }
+    @MainActor private static func candidateCoversUncached935(for a: MusicArtist, photo: String?) -> [String] {
         var out: [String] = []
         func add(_ c: String?) {
             if let c, !c.isEmpty, !out.contains(c), out.count < 6 { out.append(c) }
         }
-        add(ArtistPhotoStore.cachedPhoto(ArtistAlias.canon(a.name)))
+        add(photo)
         for al in a.albums {
             add(al.cover)
             if out.count >= 6 { break }
@@ -959,7 +983,11 @@ struct MusicHomeArtistAvatar: View {
         // 候选逐个试：一张坏了 / 下不到就换下一张（不显示生成封面）
         for c in candidates {
             if Task.isCancelled { return }
-            if let got = await ArtworkManager.shared.image(c, .thumb) {
+            await MusicCoverGate935.shared.acquire()   // 935 头像解码同封面限并发
+            if Task.isCancelled { await MusicCoverGate935.shared.release(); return }
+            let got = await ArtworkManager.shared.image(c, .thumb)
+            await MusicCoverGate935.shared.release()
+            if let got {
                 if Task.isCancelled { return }
                 withAnimation(.easeOut(duration: 0.18)) { image = got }
                 loadedKey = key
@@ -1058,6 +1086,7 @@ struct MusicHomeFlowHero: View {
     /// 拖动预览不震、首次出现不震（初始 0 不触发）。
     @State private var centerHapticTrigger = 0
     @GestureState private var dragActive711 = false   // 711 手势取消时自动复位
+    @State private var flowAxis935 = 0   // 935 横拖轴锁：1=横向接管 2=竖滚本手势不接管
 
     /// 785 进分类回来 hero 重建时，首帧就落在父层保存的中心（current），
     /// 不先闪第 3 张再靠 onAppear sync 拽回；current 无效才第 3 张起步（原口径）。
@@ -1162,6 +1191,9 @@ struct MusicHomeFlowHero: View {
                     .offset(x: t.x)
                     .zIndex(-Double(abs(p683)))
                     .opacity(abs(p683) > 3 ? 0 : 1)
+                    // 935 隐形卡（|p|>3）不可点/不可长按/不进无障碍树（原透明仍吃触摸挡可见卡）
+                    .allowsHitTesting(abs(p683) <= 3)
+                    .accessibilityHidden(abs(p683) > 3)
             }
         }
         .frame(width: width, height: containerHeight, alignment: .top)
@@ -1173,24 +1205,38 @@ struct MusicHomeFlowHero: View {
             DragGesture(minimumDistance: 8)
                 .updating($dragActive711) { _, state, _ in state = true }
                 .onChanged { v in
-                    guard abs(v.translation.width) > abs(v.translation.height) || isDragging683 else { return }
+                    // 935 轴锁：首次显著位移定横/竖，竖滚起手后中途转横不再被 Cover Flow 抢走
+                    if flowAxis935 == 0 {
+                        flowAxis935 = abs(v.translation.width) > abs(v.translation.height) ? 1 : 2
+                    }
+                    guard flowAxis935 == 1 else { return }
                     if !isDragging683 {
                         isDragging683 = true
                         MusicPagerGate.shared.set(true)
                     }
                     dragX683 = v.translation.width
+                    // 935 到头接力：首/尾继续向外拖过 70 释放通道翻页 gate，
+                    // 外层 pager 可接手（手势已捕获时至少下一次滑动不被锁）
+                    let atStart935 = position683 <= 0 && v.translation.width > 70
+                    let atEnd935 = position683 >= CGFloat(max(0, albums.count - 1)) && v.translation.width < -70
+                    if atStart935 || atEnd935 { MusicPagerGate.shared.set(false) }
                     updatePreview683()
                 }
                 .onEnded { v in
+                    flowAxis935 = 0
                     guard isDragging683 else { return }
                     isDragging683 = false
                     MusicPagerGate.shared.set(false)
-                    suppressTapUntil683 = Date().addingTimeInterval(0.35)
                     let base = currentPos683
                     // 速度投影估落点，一次最多甩一张（用户代码口径）
                     let projected = position683 - v.predictedEndTranslation.width / max(step683, 1)
                     var target = projected.rounded()
                     target = min(max(target, base.rounded() - 1), base.rounded() + 1)
+                    // 935 吸附吞点收窄：小拖动回弹且中心没换不抑制点按（原无条件吞 0.35 秒，
+                    // 回弹后立刻点中心播放被吞）；真滑动/换中心才抑制防误播
+                    if abs(v.translation.width) > 24 || Int(target) != Int(position683.rounded()) {
+                        suppressTapUntil683 = Date().addingTimeInterval(0.35)
+                    }
                     // 先无动画接住当前位置，再弹簧吸附
                     var tx = Transaction(); tx.disablesAnimations = true
                     withTransaction(tx) { position683 = base; dragX683 = 0 }
@@ -1203,8 +1249,9 @@ struct MusicHomeFlowHero: View {
     /// 711 拖动取消复位：清 gate/浏览态，弹簧吸附回最近中心
     private func cancelDrag711() {
         isDragging683 = false
+        flowAxis935 = 0
         MusicPagerGate.shared.set(false)
-        suppressTapUntil683 = Date().addingTimeInterval(0.35)
+        if abs(dragX683) > 24 { suppressTapUntil683 = Date().addingTimeInterval(0.35) }   // 935 同上小位移不吞点
         let base = currentPos683
         var tx = Transaction(); tx.disablesAnimations = true
         withTransaction(tx) { position683 = base; dragX683 = 0 }
@@ -1386,7 +1433,7 @@ private struct MusicHomeFlowCard: View {
 struct MusicHomeChart: View {
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var user = MusicUserData.shared
-    @ObservedObject private var player = MusicPlayer.shared
+    // 935 不观察 player（只为点按播放）：播放进度发布不再重绘主页排行榜
     @State private var period: ChartPeriod = .week
     @State private var kind: ChartKind = .songs
     @State private var expanded = false
@@ -1435,7 +1482,7 @@ struct MusicHomeChart: View {
                             .foregroundStyle(on ? Color.white : Color.primary.opacity(0.75))   // 781 选中黑底白字/未选深字
                             .padding(.horizontal, 9).frame(height: 24)
                             .background { Capsule().fill(on ? Color.black : Color.primary.opacity(0.05)) }
-                            .frame(height: 40).contentShape(Rectangle())
+                            .frame(height: 44).contentShape(Rectangle())   // 935 筛选胶囊命中补满 44（视觉胶囊不变）
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -1459,7 +1506,7 @@ struct MusicHomeChart: View {
                                     Capsule().fill(Color.black)
                                 }
                             }
-                            .frame(height: 40).contentShape(Rectangle())
+                            .frame(height: 44).contentShape(Rectangle())   // 935 筛选胶囊命中补满 44（视觉胶囊不变）
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -1550,7 +1597,7 @@ struct MusicHomeChart: View {
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(Color.primary)
                         .padding(.horizontal, 14).frame(height: 27)
                         .background { Capsule().fill(Color.primary.opacity(0.05)) }
-                        .frame(height: 42).contentShape(Rectangle())
+                        .frame(height: 44).contentShape(Rectangle())   // 935 展开钮命中补满 44
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
@@ -1593,7 +1640,7 @@ struct MusicHomeChart: View {
                 .contentShape(Rectangle())
             }
             if kind == .songs {
-                Button { player.play(e.tracks) } label: { MusicHomePlayCircle() }
+                Button { MusicPlayer.shared.play(e.tracks) } label: { MusicHomePlayCircle() }
                     .buttonStyle(.plain)
                     .accessibilityLabel("播放").hit44(4)
             }
@@ -1607,7 +1654,7 @@ struct MusicHomeChart: View {
         if kind != .songs, let r = e.route {
             NavigationLink(value: r) { content() }.buttonStyle(.plain)
         } else {
-            Button { player.play(e.tracks) } label: { content() }.buttonStyle(.plain)
+            Button { MusicPlayer.shared.play(e.tracks) } label: { content() }.buttonStyle(.plain)
         }
     }
 
@@ -1616,7 +1663,7 @@ struct MusicHomeChart: View {
     private func entries() -> [ChartEntry] {
         // 1.23.344 缓存：旧版每次 body 全曲目建字典+播放日志扫描+排序
         let key = MusicLibKey.mix([store.musicTracks.count, user.plays.count,
-                                   user.plays.values.reduce(0, +), user.playLog.count,
+                                   user.playLog.count,   // 935 key 去 plays 全表求和
                                    period.rawValue.hashValue, kind.rawValue.hashValue])
         return entriesCache.get(key) { computeEntries() }
     }

@@ -62,6 +62,8 @@ private struct PodSearchCore561: View {
     @State private var lastHit676: PodcastSearchHit?
     @State private var addedId676: UUID?
     @State private var pinyin: [String: String] = [:]
+    @State private var searchGen939 = 0
+    @State private var appeared939 = false
     @FocusState private var focused: Bool
 
     private enum Tab561: String, CaseIterable {
@@ -103,9 +105,10 @@ private struct PodSearchCore561: View {
             if q.isEmpty && !initial.isEmpty {
                 q = initial
                 if onlineEnabled { online() }
-            } else if initial.isEmpty {
-                focused = true
+            } else if initial.isEmpty && !appeared939 {
+                focused = true   // 939 返回不重弹键盘
             }
+            appeared939 = true
         }
         .task(id: store.shows.map { $0.title + "|" + $0.author }.joined(separator: "\n")) {
             var names: [String] = []
@@ -135,9 +138,14 @@ private struct PodSearchCore561: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .font(.system(size: 16))
+                .onChange(of: q) { _, _ in
+                    // 939 改词旧在线结果立即撤，不冒充新词
+                    searchGen939 += 1
+                    hits = []; err = nil; searching = false
+                }
                 .tint(PodSearch561.acc)
             if !q.isEmpty {
-                Button { q = ""; hits = []; err = nil; tab561 = .all } label: {
+                Button { searchGen939 += 1; q = ""; hits = []; err = nil; tab561 = .all } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 18))
                         .foregroundStyle(PodTheme.ink3)
@@ -372,7 +380,13 @@ private struct PodSearchCore561: View {
                 }
             }
         }
-        if shows.isEmpty && hosts.isEmpty && eps.isEmpty && hits.isEmpty && !searching {
+        let tabEmpty939: Bool = switch tab561 {
+        case .all: shows.isEmpty && hosts.isEmpty && eps.isEmpty
+        case .show: shows.isEmpty
+        case .episode: eps.isEmpty
+        case .host: hosts.isEmpty
+        }
+        if tabEmpty939 && hits.isEmpty && !searching {
             Text("书架里没有找到「\(trimmed)」")
                 .font(.system(size: m.f(14)))
                 .foregroundStyle(PodTheme.ink2)
@@ -575,17 +589,22 @@ private struct PodSearchCore561: View {
 
     private func online() {
         let t: String = trimmed
-        guard !t.isEmpty, !searching else { return }
+        guard !t.isEmpty else { return }
+        // 939 代次守卫：新词搜索不被旧任务吞，旧结果不覆盖新词
+        searchGen939 += 1
+        let gen939 = searchGen939
         searching = true; err = nil
-        Task {
+        Task { @MainActor in
             do {
                 let r = try await PodcastStore.search(t)
+                guard gen939 == searchGen939 else { return }
                 hits = r
                 if r.isEmpty { err = "Apple 播客目录里没有找到「\(t)」" }
             } catch {
+                guard gen939 == searchGen939 else { return }
                 err = PodcastStore.mapError(error) == .network ? "网络错误，请检查网络后重试" : "搜索失败"
             }
-            searching = false
+            if gen939 == searchGen939 { searching = false }
         }
     }
 

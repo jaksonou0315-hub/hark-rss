@@ -29,6 +29,15 @@ struct ReadingChannel790: View {
     @State private var visitedComic: Bool
     @ObservedObject private var root790 = ReadingRoot790.shared
     @ObservedObject private var reading924 = ReadingStore.shared   // 924 阅读扫描进度只在阅读页显示
+    // 933 后台忙/失败/结果在当前页提示 + 扫描详情入口（原来详情页无入口、离页无进度结果）
+    @ObservedObject private var imp933 = ReadImport.shared
+    @ObservedObject private var ebook933 = YUEBridge.library
+    @State private var comic933 = MYZBridge.library
+    @State private var scraper933 = MYZScraper.shared
+    @State private var showImportSheet933 = false
+    @State private var dismissedFailed933 = -1
+    @State private var resultBanner933: String? = nil
+    @State private var resultSeq933 = 0
     @Environment(\.dismiss) private var dismiss846   // 846 底栏点根项由频道层亲自关全屏，不靠保活子频道 dismiss
     @Environment(\.horizontalSizeClass) private var hSize791
     @State private var firstFrame791 = true   // 791 首次胶囊不闪：根页 onAppear 前先显，落定后按真实根状态
@@ -92,19 +101,15 @@ struct ReadingChannel790: View {
                     .transition(.opacity)
             }
         }
-        // 924 阅读自己的扫描进度显示在阅读页（电子书态只显电子书、漫画态只显漫画），不串到影视等其他页面
-        .overlay(alignment: .bottom) {
-            if let st = reading924.status, reading924.statusKind?.rawValue == mode.rawValue {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(st).font(.system(size: 13)).lineLimit(1)
-                }
-                .padding(.horizontal, 14).frame(height: 36)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(.bottom, 96)
-                .transition(.opacity)
-            }
+        // 924/933 阅读自己的后台进度显示在阅读页当前页（扫描/导入/自动补全/刮削），
+        // 点开扫描详情看失败原因与重试；不串到影视等其他页面
+        .overlay(alignment: .bottom) { backgroundPill933 }
+        .sheet(isPresented: $showImportSheet933) {
+            ReadingImportSheet().dynamicTypeSize(.large)
         }
+        .onChange(of: ebook933.metadataSeq933) { _, _ in showResult933(ebook933.metadataResult933) }
+        .onChange(of: comic933.autoMatchSeq933) { _, _ in showResult933(comic933.autoMatchResult933) }
+        .onChange(of: scraper933.resultSeq933) { _, _ in showResult933(scraper933.result933) }
         // 846 底栏四项点按：根层切 tab 的同时频道层亲自 dismiss 关全屏，
         // 不再只靠保活子频道（隐藏态/已选中项）自己的 dismiss，点了必有反应
         .onReceive(NotificationCenter.default.publisher(for: .harkSwitchRootTab490)) { _ in dismiss846() }
@@ -142,6 +147,93 @@ struct ReadingChannel790: View {
                 root790.comicScroll797 = 0
             }
         }
+    }
+
+    // MARK: - 933 后台提示（当前页）
+
+    private func showResult933(_ text: String?) {
+        guard let text, !text.isEmpty else { return }
+        resultBanner933 = text
+        resultSeq933 += 1
+        let seq = resultSeq933
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if resultSeq933 == seq { resultBanner933 = nil }
+        }
+    }
+
+    /// (文案, 是否转圈, 点开扫描详情, 可关闭)
+    private var pill933: (String, Bool, Bool, Bool)? {
+        if let st = reading924.status, reading924.statusKind?.rawValue == mode.rawValue {
+            let failed = st.hasPrefix("扫描失败")
+            return (failed ? st + "，点看详情重试" : st, !failed, true, false)
+        }
+        if imp933.activeCount > 0 {
+            return ("后台处理中 · \(imp933.activeCount) 项，点看进度", true, true, false)
+        }
+        if mode == .ebook, ebook933.importingCount > 0 {
+            return ("正在导入 \(ebook933.importingCount) 本…", true, false, false)
+        }
+        if mode == .ebook, ebook933.metadataBusy933 > 0 {
+            return ("正在联网补全封面/简介 · \(ebook933.metadataBusy933) 本", true, false, false)
+        }
+        if mode == .comic, let job = comic933.jobs.first(where: { $0.error == nil }) {
+            return ("\(job.name)：\(job.status)", job.fraction < 1, false, false)
+        }
+        if mode == .comic {
+            let n = max(comic933.autoMatchBusy933.count, scraper933.busyCount933)
+            if n > 0 { return ("自动补全/刮削中 · \(n) 本，点看进度", true, true, false) }
+        }
+        if mode == .comic, let job = comic933.jobs.first(where: { $0.error != nil }) {
+            return ("导入失败：\(job.error ?? job.name)，回漫画主页或 WebDAV 页可重试", false, false, true)
+        }
+        if imp933.failedCount > 0, dismissedFailed933 != imp933.failedCount {
+            return ("扫描/补全失败 \(imp933.failedCount) 项，点看详情重试", false, true, true)
+        }
+        if let r = resultBanner933 { return (r, false, false, true) }
+        return nil
+    }
+
+    @ViewBuilder private var backgroundPill933: some View {
+        if let pill = pill933 {
+            // 937 提示胶囊吞点按修：可点开的才挂整胶囊 tap；纯提示无关闭钮整颗
+            // 不吃点按；只有关闭钮时不挂 tap 手势（原 onTapGesture 即使不可点开
+            // 也吞掉胶囊下底栏/内容的点按）
+            if pill.2 {
+                pillBody933(pill)
+                    .onTapGesture { showImportSheet933 = true }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("点开扫描详情")
+            } else {
+                pillBody933(pill)
+                    .allowsHitTesting(pill.3)
+            }
+        }
+    }
+
+    private func pillBody933(_ pill: (String, Bool, Bool, Bool)) -> some View {
+            HStack(spacing: 8) {
+                if pill.1 { ProgressView().controlSize(.small) }
+                else { Image(systemName: "info.circle").font(.system(size: 13)) }
+                Text(pill.0).font(.system(size: 13)).lineLimit(2)
+                if pill.3 {
+                    Button {
+                        if imp933.failedCount > 0 { dismissedFailed933 = imp933.failedCount }
+                        for job in comic933.jobs where job.error != nil { comic933.dismissJob(job) }
+                        resultBanner933 = nil
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+                            .frame(width: 28, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("关闭提示")
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(maxWidth: 640)
+            .background(.ultraThinMaterial, in: Capsule())
+            .contentShape(Capsule())   // 937 点按形只限胶囊本体，不含下方 96 留白（原在 padding 后挂、点按区压到底栏）
+            .padding(.horizontal, 16).padding(.bottom, 96)
+            .transition(.opacity)
     }
 
     /// 798 GlassSegmented onSelect 钩子：原 segment790 切换前逻辑原样

@@ -65,6 +65,16 @@ struct MusicKindChips: View {
             }
         }
         .fullScreenCover(isPresented: $showJing) { JingAmbientRoot() }
+        // 935 长按拖拽取消时系统不回调：dragging 超时自清，胶囊不永久半透明；
+        // 真拖拽 8 秒内完成不受影响，落点 performDrop 仍立即清
+        .onChange(of: dragging) { _, v in
+            guard let v else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if dragging == v { dragging = nil }
+            }
+        }
+        .onDisappear { dragging = nil }
     }
 
     private func chipRow(_ ks: [String]) -> some View {
@@ -258,7 +268,7 @@ struct MusicChartSection: View {
     var full = false
     @ObservedObject private var store = MusicStore.shared
     @ObservedObject private var user = MusicUserData.shared
-    @ObservedObject private var player = MusicPlayer.shared
+    // 935 不观察 player（只为点按播放）：播放进度发布不再重绘整节排行榜/重算 entries
     @State private var period: ChartPeriod = .week
     @State private var kind: ChartKind = .songs
     @State private var expanded = false
@@ -427,7 +437,7 @@ struct MusicChartSection: View {
                 .contentShape(Rectangle())
             }
             if kind == .songs && !full {
-                Button { player.play(e.tracks) } label: { MusicRowStaticCircle(icon: "play.fill", size: MusicLG.rowPlay).frame(width: 36, height: 40) }
+                Button { MusicPlayer.shared.play(e.tracks) } label: { MusicRowStaticCircle(icon: "play.fill", size: MusicLG.rowPlay).frame(width: 36, height: 40) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("播放").hit44(4)
             }
@@ -445,7 +455,7 @@ struct MusicChartSection: View {
         if kind != .songs, let r = e.route {
             NavigationLink(value: r) { content() }.buttonStyle(.plain)
         } else {
-            Button { player.play(e.tracks) } label: { content() }.buttonStyle(.plain)
+            Button { MusicPlayer.shared.play(e.tracks) } label: { content() }.buttonStyle(.plain)
         }
     }
 
@@ -516,7 +526,7 @@ struct MusicChartSection: View {
                                    kind.rawValue.hashValue, user.playLog.count,
                                    user.playLog.last?.id.hashValue ?? 0,
                                    Int(user.playLog.last?.at.timeIntervalSince1970 ?? 0),
-                                   user.plays.count, user.plays.values.reduce(0, +),
+                                   user.plays.count,   // 935 去 plays 全表求和（播放变化必伴 playLog 追加，上两项已覆盖）
                                    Int(period.window?.0.timeIntervalSince1970 ?? 0)])
         return entriesCache.get(key) { computeEntries() }
     }

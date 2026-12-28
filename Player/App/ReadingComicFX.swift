@@ -377,7 +377,11 @@ enum ReadTrCache {
         let u = file(key)
         return await Task.detached(priority: .utility) { () -> ReadTrPage? in
             guard let d = try? Data(contentsOf: u) else { return nil }
-            return try? JSONDecoder().decode(ReadTrPage.self, from: d)
+            guard let page = try? JSONDecoder().decode(ReadTrPage.self, from: d) else {
+                try? FileManager.default.removeItem(at: u)   // 940 缓存损坏删掉，别每页反复解坏文件
+                return nil
+            }
+            return page
         }.value
     }
     static func save(_ p: ReadTrPage, _ key: String) {
@@ -385,6 +389,24 @@ enum ReadTrCache {
         Task.detached(priority: .utility) {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             if let d = try? JSONEncoder().encode(p) { try? d.write(to: u, options: .atomic) }
+            prune940()
+        }
+    }
+
+    /// 940 译文缓存上限 32MB/500 页，超了删最旧（原无上限）
+    private static func prune940() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]) else { return }
+        var rows: [(URL, Int64, Date)] = files.compactMap { u in
+            guard u.pathExtension == "json", let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
+            return (u, Int64(v.fileSize ?? 0), v.contentModificationDate ?? .distantPast)
+        }
+        var total = rows.reduce(Int64(0)) { $0 + $1.1 }
+        rows.sort { $0.2 < $1.2 }
+        while total > (32 << 20) || rows.count > 500, let first = rows.first {
+            try? fm.removeItem(at: first.0)
+            total -= first.1
+            rows.removeFirst()
         }
     }
 }
@@ -422,7 +444,9 @@ enum ReadOCR {
     }
 
     /// 识别文字并按气泡分组（dst 为空）
-    static func recognize(_ cg: CGImage, source: String) -> [ReadTrBlock] {
+    static func recognize(_ cg0: CGImage, source: String) -> [ReadTrBlock] {
+        // 940 本机原图/条漫长图直送 Vision 内存与耗时都爆：长边限 2400 再识别（坐标归一化，不受影响）
+        let cg = downsample940(cg0) ?? cg0
         let req = VNRecognizeTextRequest()
         req.recognitionLevel = .accurate
         req.revision = VNRecognizeTextRequestRevision3
@@ -488,6 +512,19 @@ enum ReadOCR {
         }
         // 阅读顺序大致：从上到下
         return blocks.sorted { $0.y < $1.y }
+    }
+
+    private static func downsample940(_ cg: CGImage) -> CGImage? {
+        let w = cg.width, h = cg.height
+        guard max(w, h) > 2400 else { return nil }
+        let k = 2400.0 / Double(max(w, h))
+        let nw = max(1, Int((Double(w) * k).rounded())), nh = max(1, Int((Double(h) * k).rounded()))
+        guard let ctx = CGContext(data: nil, width: nw, height: nh, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: nw, height: nh))
+        return ctx.makeImage()
     }
 
     /// 自动时猜原文语言（系统翻译 source 为空时整批请求常失败）
@@ -575,7 +612,9 @@ final class ReadTrBroker: ObservableObject {
         for _ in 0..<100 where sink == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
         guard let sink else { throw AppError.message("本地翻译没有启动") }
         let once = ResumeOnce<Result<[String], Error>?>()
-        let r: Result<[String], Error>? = await withCheckedContinuation { c in
+        // 940 调用方取消（翻走/关翻译）立刻返回，不再挂到 120 秒超时才恢复
+        let r: Result<[String], Error>? = await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
             once.cont = c
             let job = Job { s in
                 let reqs = texts.enumerated().map { TranslationSession.Request(sourceText: $0.element, clientIdentifier: String($0.offset)) }
@@ -592,6 +631,9 @@ final class ReadTrBroker: ObservableObject {
                 try? await Task.sleep(nanoseconds: 120_000_000_000)
                 once.resume(.failure(AppError.message("本地翻译超时：请到「设置 › App › 翻译」确认已下载对应语言")))
             }
+            }
+        } onCancel: {
+            once.resume(.failure(CancellationError()))
         }
         switch r {
         case .success(let out)?: return out

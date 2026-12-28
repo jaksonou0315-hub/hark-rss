@@ -160,8 +160,16 @@ struct MusicMVGrid: View {
     var showArtist = true
     var sub597 = false
     @Environment(\.musicWidth) private var mWidth
+    @ObservedObject private var store933 = MusicStore.shared
 
     var body: some View {
+        // 933 MV 来源已删的提示在 MV 页可见（原只写进音乐首页的 lastResult，本页无声）
+        if let r933 = store933.lastResult, r933.contains("文件源已删除") {
+            Text(r933).font(.system(size: 13)).foregroundStyle(.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 10)
+                .onTapGesture { store933.lastResult = nil }
+        }
         if list.isEmpty {
             Text("还没有 MV。把放 MV 的文件夹按「音乐」加进音乐库，或重新扫描已经加过的音乐文件夹，里面的视频文件就会出现在这里。")
                 .font(.system(size: 12)).foregroundStyle(.secondary).padding(.vertical, 20)

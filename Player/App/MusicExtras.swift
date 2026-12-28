@@ -1,5 +1,7 @@
 import Foundation
 import SwiftUI
+import UIKit
+import Combine
 import CryptoKit
 
 // MARK: - 音乐第二期：收藏 / 最近播放 / 歌单（多设备同步）、歌词、离线缓存
@@ -20,7 +22,10 @@ struct MusicPlaylist: Codable, Identifiable, Hashable {
 final class MusicUserData: ObservableObject {
     static let shared = MusicUserData()
 
-    @Published private(set) var favorites: [String] = []      // newest first
+    @Published private(set) var favorites: [String] = [] {   // newest first
+        didSet { favoriteSet935 = Set(favorites) }   // 935 isFavorite 每格 O(1)，原 contains 线性扫
+    }
+    private var favoriteSet935: Set<String> = []
     @Published private(set) var recent: [String] = []         // newest first, max 200
     @Published private(set) var playlists: [MusicPlaylist] = []
     private(set) var updatedAt: Date = .distantPast
@@ -32,21 +37,165 @@ final class MusicUserData: ObservableObject {
     @Published private(set) var playLog: [MusicPlayMark] = []
     private struct Saved: Codable { var favorites: [String]; var recent: [String]; var playlists: [MusicPlaylist]; var updatedAt: Date; var plays: [String: Int]? = nil; var playLog: [MusicPlayMark]? = nil }
 
+    /// 941 存档损坏且备份失败：暂停写盘，绝不空表覆盖原件
+    private var writeBlocked941 = false
+    /// 941 存档曾损坏（持久标记）：同步 collect 时本地缺席条目 carry
+    /// 不打墓碑，防抢救不全把删除传播到别台。代价：标记在时本地删
+    /// 收藏/歌单不向别台传播（保数据优先，残留明说）。
+    private(set) var damaged941 = UserDefaults.standard.bool(forKey: "music.userdata.damaged941")
+
     private init() {
-        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            favorites = s.favorites; recent = s.recent; playlists = s.playlists; updatedAt = s.updatedAt; plays = s.plays ?? [:]; playLog = s.playLog ?? []
+        if FileManager.default.fileExists(atPath: Self.file.path) {
+            if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
+                favorites = s.favorites; recent = s.recent; playlists = s.playlists; updatedAt = s.updatedAt; plays = s.plays ?? [:]; playLog = s.playLog ?? []
+            } else {
+                // 941 文件在但解不出 = 损坏（935 只补了写盘防抖，读侧仍静默
+                // 清零、下一次 changed 把空表写回，收藏歌单全丢）。照
+                // 937-940 其他频道口径：时间戳备份原件 + 逐字段抢救 + 明说；
+                // 备份失败暂停写入保住原件。
+                damaged941 = true
+                UserDefaults.standard.set(true, forKey: "music.userdata.damaged941")
+                let backup = MusicStore.dir.appendingPathComponent("music-user-corrupt-\(PodcastStore.stamp939()).json")
+                do { try FileManager.default.copyItem(at: Self.file, to: backup) }
+                catch { writeBlocked941 = true }
+                if let d = try? Data(contentsOf: Self.file),
+                   let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+                    favorites = (obj["favorites"] as? [Any])?.compactMap { $0 as? String } ?? []
+                    recent = (obj["recent"] as? [Any])?.compactMap { $0 as? String } ?? []
+                    if let arr = obj["playlists"] as? [Any] {
+                        playlists = arr.compactMap { item in
+                            if let one = try? JSONSerialization.data(withJSONObject: item),
+                               let p = try? JSONDecoder().decode(MusicPlaylist.self, from: one) { return p }
+                            // 941 整单解不出时手工抢救：tracks 里非字符串元素
+                            // 过滤掉保留整单，不因一条坏元素丢整个歌单
+                            guard let dict = item as? [String: Any],
+                                  let name = dict["name"] as? String else { return nil }
+                            var p = MusicPlaylist(name: name,
+                                                  tracks: (dict["tracks"] as? [Any])?.compactMap { $0 as? String } ?? [])
+                            if let idStr = dict["id"] as? String, let uuid = UUID(uuidString: idStr) { p.id = uuid }
+                            if let t = (dict["updatedAt"] as? NSNumber)?.doubleValue {
+                                p.updatedAt = Date(timeIntervalSinceReferenceDate: t)
+                            }
+                            return p
+                        }
+                    }
+                    if let t = (obj["updatedAt"] as? NSNumber)?.doubleValue {
+                        updatedAt = Date(timeIntervalSinceReferenceDate: t)
+                    }
+                    if let p = obj["plays"] as? [String: Any] {
+                        plays = p.compactMapValues { ($0 as? NSNumber)?.intValue }
+                    }
+                    if let arr = obj["playLog"] as? [Any] {
+                        playLog = arr.compactMap { item in
+                            guard let one = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+                            return try? JSONDecoder().decode(MusicPlayMark.self, from: one)
+                        }
+                    }
+                }
+                let notice941 = writeBlocked941
+                    ? "音乐收藏歌单存档损坏且备份失败，已暂停写入以免覆盖原文件；抢救回收藏 \(favorites.count) 首、歌单 \(playlists.count) 个"
+                    : "音乐收藏歌单存档损坏，已备份原文件；抢救回收藏 \(favorites.count) 首、歌单 \(playlists.count) 个"
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    MusicToast851.shared.show(notice941, seconds: 6)
+                }
+            }
+        }
+        favoriteSet935 = Set(favorites)
+        // 935 曲库/MV 变了 resolve 索引失效（懒重建）；原 resolve 每调用全库建字典，body 里反复跑
+        for store935 in MusicStore.stores {
+            store935.$tracks.sink { [weak self] _ in MainActor.assumeIsolated { self?.resolveIndex935 = nil } }.store(in: &resolveCancellables935)
+            store935.$mvs.sink { [weak self] _ in MainActor.assumeIsolated { self?.resolveIndex935 = nil } }.store(in: &resolveCancellables935)
+        }
+        // 935 防抖写盘的刷盘点：进后台/终止前同步刷最新快照，防抖窗口内不丢收藏/歌单/记录
+        for name935 in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+            NotificationCenter.default.addObserver(forName: name935, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flushNow935() }
+            }
+        }
+        // 941 写盘失败留脏：回前台自动重试
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, self.writeDirty935 { self.scheduleWrite941() } }
         }
     }
+    private var resolveIndex935: [String: MusicTrack]?
+    private var resolveCancellables935: Set<AnyCancellable> = []
 
+    // 935 写盘串行队列：编码+写盘全在后台，队列顺序保证旧快照不覆盖新快照
+    private static let writeQueue935 = DispatchQueue(label: "music.userdata.write935", qos: .utility)
+    private var writeScheduled935 = false
+    private var writeDirty935 = false
+    private func snapshot935() -> Saved {
+        Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays, playLog: playLog)
+    }
+    /// 935 原每次变更主线程同步编码写整个 JSON（playLog 上限 30000 条达 MB 级，
+    /// 切歌 played() 还连写两次）。改防抖合并：首次变更后 1.2 秒写一次，
+    /// 窗口内后续变更只标脏、快照在写时取最新；进后台/终止同步刷盘（见 init）。
+    private var blockedToastAt941 = Date.distantPast
+    private var writeFailToastAt941 = Date.distantPast
+    /// 941 安排一次防抖写（changed 与失败重试共用）：写时取最新快照，
+    /// 编码/写盘失败留脏+节流提示+30 秒后自动重试，不静默装保存。
+    private var writeGen941 = 0
+    private func scheduleWrite941(delay: Double = 1.2) {
+        // 代次合并：新变更的 1.2 秒防抖可抢占失败后的 30 秒重试，不被它拖住
+        writeGen941 += 1
+        let gen941 = writeGen941
+        writeScheduled935 = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, gen941 == self.writeGen941 else { return }
+                self.writeScheduled935 = false
+                guard self.writeDirty935, !self.writeBlocked941 else { return }
+                self.writeDirty935 = false
+                let snap = self.snapshot935(), file = Self.file
+                Self.writeQueue935.async { [weak self] in
+                    let ok941 = (try? JSONEncoder().encode(snap))
+                        .flatMap { (try? $0.write(to: file, options: .atomic)) != nil ? true : nil } ?? false
+                    if !ok941 {
+                        Task { @MainActor [weak self] in self?.writeFailed941() }
+                    }
+                }
+            }
+        }
+    }
+    private func writeFailed941() {
+        writeDirty935 = true   // 留脏：下次变更/回前台/30 秒重试都会再写最新快照
+        if Date().timeIntervalSince(writeFailToastAt941) > 60 {
+            writeFailToastAt941 = Date()
+            MusicToast851.shared.show("收藏歌单保存失败（存储空间不足？），改动还在内存里，稍后自动重试", seconds: 4)
+        }
+        scheduleWrite941(delay: 30)
+    }
     private func changed(sync: Bool = true) {
+        if writeBlocked941 {
+            // 941 暂停写入时明说改动没落盘（节流 60 秒），不静默装保存
+            if Date().timeIntervalSince(blockedToastAt941) > 60 {
+                blockedToastAt941 = Date()
+                MusicToast851.shared.show("收藏歌单存档损坏未备份，改动暂未保存", seconds: 4)
+            }
+            return
+        }
         updatedAt = Date()
-        let s = Saved(favorites: favorites, recent: recent, playlists: playlists, updatedAt: updatedAt, plays: plays, playLog: playLog)
-        if let d = try? JSONEncoder().encode(s) { try? d.write(to: Self.file, options: .atomic) }
         _ = sync   // 880 旧网盘同步已删，音乐变更由 iCloud 同步观察
+        writeDirty935 = true
+        scheduleWrite941()
+    }
+    /// 935 同步刷盘：等已排队的后台写完成后再写最新快照（后台/终止/关键变更用）。
+    /// 941 刷盘失败不清脏（原写前清脏，失败静默丢收藏/歌单改动）。
+    func flushNow935() {
+        guard !writeBlocked941 else { return }   // 941 同上
+        if !writeDirty935 { Self.writeQueue935.sync {}; return }   // 等已排队的写落盘
+        let snap = snapshot935(), file = Self.file
+        var ok941 = false
+        Self.writeQueue935.sync {
+            ok941 = (try? JSONEncoder().encode(snap))
+                .flatMap { (try? $0.write(to: file, options: .atomic)) != nil ? true : nil } ?? false
+        }
+        if ok941 { writeDirty935 = false } else { writeFailed941() }
     }
 
     // favorites
-    func isFavorite(_ id: String) -> Bool { favorites.contains(id) }
+    func isFavorite(_ id: String) -> Bool { favoriteSet935.contains(id) }
     func toggleFavorite(_ id: String) {
         if let i = favorites.firstIndex(of: id) { favorites.remove(at: i) } else { favorites.insert(id, at: 0) }
         changed()
@@ -85,15 +234,24 @@ final class MusicUserData: ObservableObject {
     /// 1.23.65：扫描认出歌换了位置（新 id），收藏、最近、歌单、播放次数跟着换
     func remap(_ map: [String: String]) {
         guard !map.isEmpty else { return }
-        func r(_ id: String) -> String { map[id] ?? id }
-        favorites = favorites.map(r)
-        recent = recent.map(r)
-        for i in playlists.indices { playlists[i].tracks = playlists[i].tracks.map(r) }
-        var p2: [String: Int] = [:]
-        for (k, v) in plays { p2[r(k), default: 0] += v }
-        plays = p2
-        playLog = playLog.map { MusicPlayMark(id: r($0.id), at: $0.at) }
-        changed()
+        // 935 只改受影响的集合：原 playLog 30000 条整表 map、收藏/最近/歌单无条件整表重建并发发布
+        var dirty935 = false
+        if favorites.contains(where: { map[$0] != nil }) { favorites = favorites.map { map[$0] ?? $0 }; dirty935 = true }
+        if recent.contains(where: { map[$0] != nil }) { recent = recent.map { map[$0] ?? $0 }; dirty935 = true }
+        for i in playlists.indices where playlists[i].tracks.contains(where: { map[$0] != nil }) {
+            playlists[i].tracks = playlists[i].tracks.map { map[$0] ?? $0 }; dirty935 = true
+        }
+        if plays.keys.contains(where: { map[$0] != nil }) {
+            var p2: [String: Int] = [:]
+            for (k, v) in plays { p2[map[k] ?? k, default: 0] += v }
+            plays = p2; dirty935 = true
+        }
+        if playLog.contains(where: { map[$0.id] != nil }) {
+            var log935 = playLog
+            for i in log935.indices { if let n = map[log935[i].id] { log935[i].id = n } }
+            playLog = log935; dirty935 = true
+        }
+        if dirty935 { changed() }
     }
 
     // playlists
@@ -106,7 +264,8 @@ final class MusicUserData: ObservableObject {
     }
     func add(_ ids: [String], to pid: UUID) {
         guard let i = playlists.firstIndex(where: { $0.id == pid }) else { return }
-        for id in ids where !playlists[i].tracks.contains(id) { playlists[i].tracks.append(id) }
+        var have935 = Set(playlists[i].tracks)   // 935 原逐个 contains 线性扫歌单
+        for id in ids where have935.insert(id).inserted { playlists[i].tracks.append(id) }
         playlists[i].updatedAt = Date()
         changed()
     }
@@ -146,7 +305,11 @@ final class MusicUserData: ObservableObject {
     /// Tracks this device knows, in the list's order (a track on a drive not added here is skipped).
     /// 914 含 MV：收藏/歌单/最近播放里的 MV 以前存得进读不出（MV 不在 tracks 里）
     func resolve(_ ids: [String]) -> [MusicTrack] {
-        let lib = Dictionary(MusicStore.allTracksWithMVs914.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // 935 id→曲目索引缓存（曲库/MV 变更失效）：原每调用全库建字典，首页 body 里反复 O(N)
+        if resolveIndex935 == nil {
+            resolveIndex935 = Dictionary(MusicStore.allTracksWithMVs914.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+        let lib = resolveIndex935!
         return ids.compactMap { lib[$0] }
     }
 
@@ -304,7 +467,11 @@ final class MusicOffline: ObservableObject {
     @Published private(set) var cachedIds: Set<String> = []
     @Published var lastError: String?
     private var queue: [MusicTrack] = []
+    private var queueHead935 = 0   // 935 队头指针代替 removeFirst（整批缓存 O(Q²) 搬移）
     private var running = false
+    /// 933 正在下载中被移除的：下完即丢弃不入缓存（原 remove 只删已缓存，
+    /// 排队/下载中的照样下完，界面却报已删除）
+    private var cancelled933: Set<String> = []
 
     /// 音乐的本机缓存；有声书的在 Audiobooks/Offline（1.23.188 分开存，下载队列还是这一个）
     static let dir: URL = {
@@ -378,14 +545,22 @@ final class MusicOffline: ObservableObject {
     }
 
     func localURL(_ t: MusicTrack) -> URL? {
-        guard let u = index[Hash.md5(t.offlineId)] else { return nil }
+        guard let u = index[key(t)] else { return nil }   // 935 用 md5 记忆化，原每格重算 md5
         return FileManager.default.fileExists(atPath: u.path) ? u : nil
     }
-    func isCached(_ t: MusicTrack) -> Bool { index[Hash.md5(t.offlineId)] != nil }
+    func isCached(_ t: MusicTrack) -> Bool { index[key(t)] != nil }
     /// 音乐库里已缓存的（音乐页的「本机缓存」只算音乐）
-    var musicCachedIds: Set<String> { cachedIds.intersection(MusicStore.shared.tracks.map(\.id)) }
+    var musicCachedIds: Set<String> {
+        let ids935 = MusicStore.shared.idIndex   // 935 原每次整库 map 建 Set
+        return cachedIds.filter { ids935.contains($0) }
+    }
 
     func download(_ tracks: [MusicTrack]) {
+        // 933 新一批开始清旧错误，免得文字稿等读到上一首的 lastError
+        lastError = nil
+        // 933 刚取消又重新点缓存：撤销取消，正在下的那份下完入缓存
+        for t in tracks where cancelled933.contains(t.id) { cancelled933.remove(t.id) }
+        let ahead933 = (queue.count - queueHead935) + (running ? 1 : 0)   // 933 前面还有几首
         var seen = Set<String>()
         var queued = 0
         var queuedTitle851 = ""
@@ -400,6 +575,11 @@ final class MusicOffline: ObservableObject {
             if !tracks.isEmpty && tracks.allSatisfy({ isCached($0) }) { MusicToast851.shared.show("已在本机缓存") }
             else if tracks.contains(where: { downloading.contains($0.id) }) { MusicToast851.shared.show("正在缓存中") }
             else { MusicToast851.shared.show("没有可缓存的内容") }
+        } else if ahead933 > 0 {
+            // 933 已有批次在跑：明说排队，不装成立刻在缓存
+            MusicToast851.shared.show(queued == 1
+                ? "已加入缓存队列「\(queuedTitle851)」（前面还有 \(ahead933) 首）"
+                : "已加入缓存队列 \(queued) 首（前面还有 \(ahead933) 首）", seconds: 3.5)
         } else {
             MusicToast851.shared.show(queued == 1 ? "正在缓存「\(queuedTitle851)」" : "正在缓存 \(queued) 首")
         }
@@ -411,9 +591,11 @@ final class MusicOffline: ObservableObject {
     private func drain() async {
         var ok851 = 0, fail851 = 0
         var firstFail851: String?
-        while !queue.isEmpty {
-            let t = queue.removeFirst()
+        while queueHead935 < queue.count {
+            let t = queue[queueHead935]; queueHead935 += 1   // 935 队头指针，不搬移数组
+            if queueHead935 == queue.count { queue = []; queueHead935 = 0 }
             defer { downloading.remove(t.id) }
+            if cancelled933.remove(t.id) != nil { continue }   // 933 已取消不下
             guard let s = SourceStore.shared.source(t.sourceId) else {
                 // 851 源已删不再静默跳过：记失败并在汇总里报出来
                 fail851 += 1
@@ -430,15 +612,24 @@ final class MusicOffline: ObservableObject {
                 if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
                     throw AppError.message("服务器返回 \(h.statusCode)")
                 }
+                // 933 下载途中被移除：丢弃不入缓存，也不计成功/失败
+                if cancelled933.remove(t.id) != nil { try? FileManager.default.removeItem(at: tmp); continue }
                 let ext = t.file.ext.isEmpty ? (m.url.pathExtension.isEmpty ? "audio" : m.url.pathExtension) : t.file.ext
                 let name = Hash.md5(t.offlineId) + "." + ext
                 let dest = folder(for: t).appendingPathComponent(name)
                 try? FileManager.default.removeItem(at: dest)
                 try FileManager.default.moveItem(at: tmp, to: dest)
-                index[Hash.md5(t.offlineId)] = dest
-                refreshIds()
+                index[key(t)] = dest
+                // 935 增量更新 cachedIds：原每下完一首全库扫一遍 refreshIds（整批 O(N×首数)）；
+                // CUE 分轨共用文件，同 offlineId 的分轨一并算已缓存（与 refreshIds 口径一致）
+                if t.isCue {
+                    for x in MusicStore.allTracks where x.offlineId == t.offlineId { cachedIds.insert(x.id) }
+                } else {
+                    cachedIds.insert(t.id)
+                }
                 ok851 += 1
             } catch {
+                if cancelled933.remove(t.id) != nil { continue }   // 933 已取消的失败不报
                 fail851 += 1
                 lastError = "「\(t.title)」缓存失败：\(error.localizedDescription)"
                 if firstFail851 == nil { firstFail851 = lastError }
@@ -449,21 +640,40 @@ final class MusicOffline: ObservableObject {
         // 851 一批缓存跑完汇总反馈（lastError 以前只写不显示）
         if fail851 > 0 {
             MusicToast851.shared.show(ok851 > 0
-                ? "缓存完成 \(ok851) 首，失败 \(fail851) 首"
-                : (firstFail851 ?? "缓存失败"))
+                ? "缓存完成 \(ok851) 首，失败 \(fail851) 首：\(firstFail851 ?? "")"
+                : (firstFail851 ?? "缓存失败"), seconds: 4.5)
         } else if ok851 > 0 {
             MusicToast851.shared.show(ok851 == 1 ? "已缓存到本机" : "已缓存 \(ok851) 首到本机")
         }
     }
 
     func remove(_ t: MusicTrack) {
-        guard let u = index.removeValue(forKey: Hash.md5(t.offlineId)) else { return }
+        // 933 排队中的直接出队、下载中的标记取消（原只删已缓存文件，
+        // 之后照样下完，调用方却已报「已删除」）
+        if queue[queueHead935...].contains(where: { $0.id == t.id }) {
+            queue = Array(queue[queueHead935...].filter { $0.id != t.id }); queueHead935 = 0
+            downloading.remove(t.id)
+        } else if downloading.contains(t.id) {
+            cancelled933.insert(t.id)
+        }
+        guard let u = index.removeValue(forKey: key(t)) else { return }
         try? FileManager.default.removeItem(at: u)
-        refreshIds()
+        // 935 增量摘除（CUE 同文件分轨一并），不全库 refreshIds
+        if t.isCue {
+            for x in MusicStore.allTracks where x.offlineId == t.offlineId { cachedIds.remove(x.id) }
+        } else {
+            cachedIds.remove(t.id)
+        }
     }
 
     /// 音乐页「全部删除」：只删音乐的缓存（有声书的在设置 › 存储与缓存里单独清）
     func removeAll() {
+        // 933 全部删除同时取消音乐的排队/下载中（原删完队列照样下回来）
+        let musicIds933 = MusicStore.shared.idIndex
+        let queuedIds933 = Set(queue[queueHead935...].filter { musicIds933.contains($0.id) }.map(\.id))
+        queue = Array(queue[queueHead935...].filter { !musicIds933.contains($0.id) }); queueHead935 = 0
+        downloading.subtract(queuedIds933)
+        for id in downloading where musicIds933.contains(id) { cancelled933.insert(id) }   // 正在下的那首下完丢弃
         for (k, u) in index where u.deletingLastPathComponent().standardizedFileURL == Self.dir.standardizedFileURL {
             try? FileManager.default.removeItem(at: u); index[k] = nil
         }
@@ -892,11 +1102,53 @@ final class MusicResume: ObservableObject {
     private var saveTask: Task<Void, Never>?
     private let file: URL
 
+    /// 941 resume.json 损坏且备份失败：暂停写盘不覆盖原件
+    private var writeBlocked941 = false
+
     private init(file: URL) {
         self.file = file
+        // 941 写盘失败留脏：回前台自动重试
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, self.writeDirty941 { self.schedulePersist941(delay: 1) } }
+        }
         Self.splitLegacy()
-        if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            items = s.items; last = s.last; cleared875 = s.cleared ?? [:]
+        if FileManager.default.fileExists(atPath: file.path) {
+            if let d = try? Data(contentsOf: file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
+                items = s.items; last = s.last; cleared875 = s.cleared ?? [:]
+            } else {
+                // 941 损坏：备份原件 + 逐条抢救 + 明说（原静默清零，
+                // 播放中 persist 防抖即覆盖，进度与清除墓碑全丢）
+                let backup = file.deletingLastPathComponent()
+                    .appendingPathComponent("resume-corrupt-\(PodcastStore.stamp939()).json")
+                do { try FileManager.default.copyItem(at: file, to: backup) }
+                catch { writeBlocked941 = true }
+                if let d = try? Data(contentsOf: file),
+                   let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+                    if let dict = obj["items"] as? [String: Any] {
+                        for (k, v) in dict {
+                            guard let one = try? JSONSerialization.data(withJSONObject: v),
+                                  let e = try? JSONDecoder().decode(Entry.self, from: one) else { continue }
+                            items[k] = e
+                        }
+                    }
+                    last = (obj["last"] as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
+                    if let dict = obj["cleared"] as? [String: Any] {
+                        for (k, v) in dict {
+                            guard let one = try? JSONSerialization.data(withJSONObject: ["t": v]),
+                                  let wrap = try? JSONDecoder().decode([String: Date].self, from: one),
+                                  let t = wrap["t"] else { continue }
+                            cleared875[k] = t
+                        }
+                    }
+                }
+                let notice941 = writeBlocked941
+                    ? "收听进度存档损坏且备份失败，已暂停写入；抢救回 \(items.count) 条进度"
+                    : "收听进度存档损坏，已备份原文件；抢救回 \(items.count) 条进度"
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    MusicToast851.shared.show(notice941, seconds: 6)
+                }
+            }
         }
     }
 
@@ -904,15 +1156,25 @@ final class MusicResume: ObservableObject {
     private static func splitLegacy() {
         let key = "channels.resume.split.v1"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
-        defer { UserDefaults.standard.set(true, forKey: key) }
         let old = ChannelDirs.music.appendingPathComponent("resume.json")
-        guard let d = try? Data(contentsOf: old), let s = try? JSONDecoder().decode(Saved.self, from: d) else { return }
+        guard let d = try? Data(contentsOf: old), let s = try? JSONDecoder().decode(Saved.self, from: d) else {
+            UserDefaults.standard.set(true, forKey: key)   // 无旧存档可拆，不必每次启动重试
+            return
+        }
         let bookFile = AudiobookStore.dir.appendingPathComponent("resume.json"), podFile = PodcastStore.dir.appendingPathComponent("resume.json")
         let book = Saved(items: s.items.filter { !isPod($0.key) }, last: s.last.filter { !isPod($0.value) })
         let pod = Saved(items: s.items.filter { isPod($0.key) }, last: s.last.filter { isPod($0.value) })
         let enc = JSONEncoder()
-        if !FileManager.default.fileExists(atPath: bookFile.path), let x = try? enc.encode(book) { try? x.write(to: bookFile, options: .atomic) }
-        if !FileManager.default.fileExists(atPath: podFile.path), let x = try? enc.encode(pod) { try? x.write(to: podFile, options: .atomic) }
+        // 941 两份都真写成功（或目标已存在）才记完成：原 defer 无条件
+        // 记完成，写失败旧进度永不重试拆分、静默丢
+        func write941(_ v: Saved, _ f: URL) -> Bool {
+            if FileManager.default.fileExists(atPath: f.path) { return true }
+            guard let x = try? enc.encode(v) else { return false }
+            return (try? x.write(to: f, options: .atomic)) != nil
+        }
+        if write941(book, bookFile), write941(pod, podFile) {
+            UserDefaults.standard.set(true, forKey: key)
+        }
     }
     nonisolated static func isPod(_ id: String) -> Bool { id.hasPrefix("pod:") }
     /// 在线播客单集交给播客自己的进度
@@ -937,12 +1199,12 @@ final class MusicResume: ObservableObject {
         return items[id].flatMap { $0.dur > 0 ? min(1, $0.pos / $0.dur) : nil }
     }
 
-    func save(_ t: MusicTrack, pos: Double, dur: Double, quiet: Bool = false) {
-        let r = route(t.id); if r !== self { r.save(t, pos: pos, dur: dur, quiet: quiet); return }
+    func save(_ t: MusicTrack, pos: Double, dur: Double, quiet: Bool = false, force939: Bool = false) {
+        let r = route(t.id); if r !== self { r.save(t, pos: pos, dur: dur, quiet: quiet, force939: force939); return }
         guard pos.isFinite, pos >= 0 else { return }
         // 851 已标已听的不被播放中每 5 秒的续播保存覆盖回未听完：
         // 只有存到结尾（仍算已听完）才放行；真重听时 load() 的 touch 先把位置清零解除已听
-        if finished(t.id), !(dur > 0 && dur - pos < 20) { return }
+        if finished(t.id), !force939, !(dur > 0 && dur - pos < 20) { return }   // 939 seek 拖回可绕已听守卫
         let wasDone = finished(t.id)
         let newEntry = Entry(pos: pos, dur: dur.isFinite ? dur : 0, at: Date())
         // 换了一集、或者刚好听完 / 不再算听完：要让界面知道
@@ -1040,21 +1302,64 @@ final class MusicResume: ObservableObject {
         if hit { persist(); notify() }
     }
 
+    // 941 写盘串行队列 + 留脏：原 detached 防抖任务取消只停睡眠段，
+    // 已过检查的旧快照可能在 flushNow 写完新快照后才落盘覆盖回去；
+    // 写失败也静默丢进度。现在编码写盘全走串行队列、快照写时取最新，
+    // 失败留脏+节流提示+30 秒重试，flush 失败不清脏。
+    private static let writeQueue941 = DispatchQueue(label: "music.resume.write941", qos: .utility)
+    private var writeDirty941 = false
+    private var writeGen941 = 0
+    private var writeFailToastAt941 = Date.distantPast
+
     /// A10 进后台：同步写盘（不等 1 秒防抖）
     func flushNow() {
-        guard saveTask != nil else { return }
+        guard !writeBlocked941, writeDirty941 else { return }   // 941 损坏未备份不覆盖
+        writeGen941 += 1   // 作废待发的防抖写，本次同步写最新快照
         saveTask?.cancel(); saveTask = nil
-        if let d = try? JSONEncoder().encode(Saved(items: items, last: last, cleared: cleared875.isEmpty ? nil : cleared875)) { try? d.write(to: file, options: .atomic) }
+        let snap = Saved(items: items, last: last, cleared: cleared875.isEmpty ? nil : cleared875)
+        let url = file
+        var ok941 = false
+        Self.writeQueue941.sync {
+            ok941 = (try? JSONEncoder().encode(snap))
+                .flatMap { (try? $0.write(to: url, options: .atomic)) != nil ? true : nil } ?? false
+        }
+        if ok941 { writeDirty941 = false } else { writeFailed941() }
+    }
+
+    private func writeFailed941() {
+        writeDirty941 = true
+        if Date().timeIntervalSince(writeFailToastAt941) > 60 {
+            writeFailToastAt941 = Date()
+            MusicToast851.shared.show("收听进度保存失败（存储空间不足？），稍后自动重试", seconds: 4)
+        }
+        schedulePersist941(delay: 30)
     }
 
     private func persist() {
+        guard !writeBlocked941 else { return }   // 941 同上
+        writeDirty941 = true
+        schedulePersist941(delay: 1)
+    }
+
+    private func schedulePersist941(delay: Double) {
+        writeGen941 += 1
+        let gen941 = writeGen941
         saveTask?.cancel()
-        let s = Saved(items: items, last: last, cleared: cleared875.isEmpty ? nil : cleared875)
-        let url = file
-        saveTask = Task.detached(priority: .utility) {
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            if Task.isCancelled { return }
-            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self, gen941 == self.writeGen941,
+                  self.writeDirty941, !self.writeBlocked941 else { return }
+            self.writeDirty941 = false
+            let snap = Saved(items: self.items, last: self.last,
+                             cleared: self.cleared875.isEmpty ? nil : self.cleared875)
+            let url = self.file
+            Self.writeQueue941.async { [weak self] in
+                let ok941 = (try? JSONEncoder().encode(snap))
+                    .flatMap { (try? $0.write(to: url, options: .atomic)) != nil ? true : nil } ?? false
+                if !ok941 {
+                    Task { @MainActor [weak self] in self?.writeFailed941() }
+                }
+            }
         }
     }
 }

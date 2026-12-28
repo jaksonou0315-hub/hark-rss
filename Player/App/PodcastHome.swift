@@ -66,6 +66,7 @@ struct MusicPodcastSection: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("继续听").font(.title3.bold()) // 675 代码节头
                 Spacer()
+                if !m.wide {   // 939 iPad 右侧常驻，全部钮不再假切换
                 Button { withAnimation(.easeOut(duration: 0.2)) { showRecent.toggle() } } label: {
                     Text(showRecent ? "收起 ‹" : "全部 ›")
                         .font(.footnote.weight(.medium)).foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27))
@@ -73,6 +74,7 @@ struct MusicPodcastSection: View {
                 }
                 .buttonStyle(.plain)
                 .hit44(4)   // 663 全部›文字钮 36 触控扩至 44
+                }
             }
             .padding(.top, 18).padding(.bottom, 10) // 675 节头距
             if m.wide {
@@ -111,7 +113,15 @@ struct PodHomeTopBar: View {
         let f = DateFormatter()
         f.locale = Locale(identifier: "zh_CN")
         f.dateFormat = "EEE，M月d日"
-        return "\(store.shelf.count) 个订阅 · " + f.string(from: Date())
+        var s = "\(store.shelf.count) 个订阅 · " + f.string(from: Date())
+        // 933 刷新状态/失败在主页明说（原失败只藏在订阅源管理里）
+        if store.hiddenCount939 > 0 { s += " · 另有 \(store.hiddenCount939) 个已隐藏" }
+        if store.refreshing {
+            if let pr = store.refreshProgress939 { s += " · 正在刷新 \(pr.done)/\(pr.total)…" }
+            else { s += " · 正在刷新…" }
+        }
+        else if store.failedCount > 0 { s += " · \(store.failedCount) 个刷新失败（订阅源管理看原因）" }
+        return s
     }
 }
 
@@ -153,7 +163,7 @@ struct PodContinueCard: View {
                         Text(x.show.title + " · " + meta(x)).font(.caption)
                             .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27)).lineLimit(1)
                         ProgressView(value: frac).tint(Color(red: 0.78, green: 0.41, blue: 0.16))
-                        Text(PodText.remain(tid, x.episode.duration) ?? "未开始").font(.caption)
+                        Text(PodText.remain(tid, x.episode.duration) ?? "最新一集 · 未开始").font(.caption)
                             .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,7 +237,7 @@ struct PodRecentUpdates: View {
     var body: some View {
         let list: [PodcastStore.Latest] = store.latest(12)
         VStack(alignment: .leading, spacing: 0) {
-            PodSectionHeader(title: "最近更新", trailing: "本周 \(store.weekCount()) 期", m: m)
+            PodSectionHeader(title: "最近更新", trailing: "近 7 天 \(store.weekCount()) 期", m: m)
             if list.isEmpty {
                 Text("添加播客后，新出的单集会出现在这里。")
                     .font(.system(size: m.f(12))).foregroundStyle(PodAddTheme.ink3)
@@ -259,6 +269,14 @@ struct PodUpdateCard: View {
                 MusicCover(cover: item.episode.image ?? item.show.artwork, size: side, corner: 14,
                            gen: (item.show.title, item.show.author))
                     .shadow(color: .black.opacity(0.15), radius: 6, y: 3) // 675 去玻璃框
+                    .overlay {   // 939 播放中标识
+                        if now {
+                            Image(systemName: player.playing ? "pause.fill" : "play.fill")
+                                .font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                                .frame(width: 40, height: 40)
+                                .background(Circle().fill(.black.opacity(0.45)))
+                        }
+                    }
             }
             .buttonStyle(PodPressStyle())
             .accessibilityLabel((now && player.playing ? "暂停 " : "播放 ") + item.episode.title)
@@ -304,7 +322,7 @@ struct PodSectionHeader: View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(.title3.bold())
             Spacer()
-            Text(trailing + " ›").font(.footnote.weight(.medium))
+            Text(trailing)   // 939 去假箭头（不可点）.font(.footnote.weight(.medium))
                 .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27))
         }
         .padding(.top, 18).padding(.bottom, 10) // 675 节头距
@@ -405,26 +423,29 @@ struct PodShelf: View {
     private var sel: String {
         // 旧版「分类」标签迁移到全部；分类名不在书架里了也回全部
         if selRaw == "分类" { return "全部" }
-        if ["全部", "收藏"].contains(selRaw) { return selRaw } // 675 筛选只全部/收藏/分类，旧最近更新回全部
+        if ["全部", "收藏", "最近更新"].contains(selRaw) { return selRaw }   // 939 分类页最近更新真生效
         return categories.contains(selRaw) ? selRaw : "全部"
     }
 
     private var categories: [String] {
         var seen = Set<String>()
         var out: [String] = []
-        for s in store.shelf where s.categoryLabel != "未分类" && seen.insert(s.categoryLabel).inserted {
-            out.append(s.categoryLabel)
+        for s in store.shelf where seen.insert(s.categoryLabel).inserted {
+            out.append(s.categoryLabel)   // 939 未分类也可筛
         }
-        return out
+        return out.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     private var filtered: [PodcastShow] {
+        let base: [PodcastShow]
         switch sel {
-        case "全部": return store.shelf
-        case "收藏": return store.shelf.filter(\.isFav)
-        case "最近更新": return store.shelf.sorted { ($0.latestDate ?? .distantPast) > ($1.latestDate ?? .distantPast) }
-        default: return store.shelf.filter { $0.categoryLabel == sel }
+        case "全部": base = store.shelf
+        case "收藏": base = store.shelf.filter(\.isFav)
+        case "最近更新": base = store.shelf
+        default: base = store.shelf.filter { $0.categoryLabel == sel }
         }
+        // 939 主页与查看全部同序（最近更新序）
+        return base.sorted { ($0.latestDate ?? .distantPast) > ($1.latestDate ?? .distantPast) }
     }
 
     var body: some View {
@@ -433,7 +454,7 @@ struct PodShelf: View {
                 Text("订阅播客").font(.title3.bold())
                 Spacer()
                 NavigationLink(value: MusicRoute.podcastPage(.shelf(sel))) {
-                    Text("全部 \(store.shelf.count) 个 ›").font(.footnote.weight(.medium))
+                    Text("全部 \(filtered.count) 个 ›").font(.footnote.weight(.medium))
                         .foregroundStyle(Color(red: 0.42, green: 0.34, blue: 0.27))
                         .frame(minHeight: 36)
                 }
@@ -441,10 +462,19 @@ struct PodShelf: View {
             }
             .padding(.top, 18).padding(.bottom, 10)
             capsuleRow.padding(.bottom, 12)
-            if filtered.isEmpty && sel == "收藏" {
-                Text("还没有收藏的节目，在节目页点收藏即可")
-                    .font(.footnote).foregroundStyle(PodAddTheme.ink2)
-                    .frame(maxWidth: .infinity).padding(.vertical, 18)
+            if filtered.isEmpty {
+                VStack(spacing: 10) {
+                    Text(sel == "收藏" ? "还没有收藏的节目，在节目页点收藏即可"
+                         : store.shelf.isEmpty ? "还没有订阅播客" : "这个分类下还没有节目")
+                        .font(.footnote).foregroundStyle(PodAddTheme.ink2)
+                    NavigationLink(value: MusicRoute.podcastPage(.add)) {
+                        Label("添加播客", systemImage: "plus")
+                            .font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 18)
             }
             PodShelfGrid(shows: filtered, row: "pshelf-" + sel, m: m, addTile: false) // 675 全量四列格
         }
@@ -453,16 +483,22 @@ struct PodShelf: View {
     /// 1.23.528 分类胶囊单行左右滑动（不再两行换行）；选中分类排到分类最前，
     /// 横滑时也一眼看得到当前筛选。末尾保留「显示更多」全部分类页入口。
     private var capsuleRow: some View {
-        let cats: [String] = categories.sorted { a, b in
-            if a == sel { return true }
-            if b == sel { return false }
-            return false
-        }
+        // 939 合法排序：选中分类 partition 到首位，其余名称序
+        var cats: [String] = categories
+        if let i = cats.firstIndex(of: sel) { cats.insert(cats.remove(at: i), at: 0) }
         return ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 8) {
                 capsule("全部", icon: nil)
                 capsule("收藏", icon: "heart")
                 ForEach(cats, id: \.self) { c in capsule(c, icon: nil) } // 675 分类胶囊
+                NavigationLink(value: MusicRoute.podcastPage(.categories)) {
+                    Text("全部分类 ›").font(.footnote).lineLimit(1)
+                        .foregroundStyle(PodAddTheme.ink)
+                        .padding(.horizontal, 13).padding(.vertical, 6).frame(minHeight: 34)
+                        .background { PodAddGlassBG(shape: Capsule(), lite: true) }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PodPressStyle()).hit44(5)   // 939 分类页真入口
             }
             .padding(.vertical, 2)
         }
@@ -505,10 +541,10 @@ struct PodcastCategoriesPage: View {
     private var categories: [String] {
         var seen = Set<String>()
         var out: [String] = []
-        for s in store.shelf where s.categoryLabel != "未分类" && seen.insert(s.categoryLabel).inserted {
+        for s in store.shelf where seen.insert(s.categoryLabel).inserted {
             out.append(s.categoryLabel)
         }
-        return out
+        return out.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     private func count(_ t: String) -> Int {
@@ -657,8 +693,11 @@ struct PodcastShelfAllPage: View {
         default: base = store.shelf.filter { $0.categoryLabel == sel }
         }
         switch sort677 {
-        case 1: return base.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        case 2: return base.sorted { ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast) }
+        case 1: return base.sorted {
+            let c = $0.title.localizedStandardCompare($1.title)
+            return c == .orderedSame ? $0.id.uuidString < $1.id.uuidString : c == .orderedAscending
+        }
+        case 2: return base.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }   // 939 订阅时间不被刷新改
         default: return base.sorted { ($0.latestDate ?? .distantPast) > ($1.latestDate ?? .distantPast) }
         }
     }
@@ -667,6 +706,11 @@ struct PodcastShelfAllPage: View {
         PodMeasure { m in
             let layout677 = cols677(m)
             ScrollView {
+                if filtered.isEmpty {
+                    Text("这里还没有节目，点下方添加。")
+                        .font(.footnote).foregroundStyle(PodAddTheme.ink2)
+                        .frame(maxWidth: .infinity).padding(.top, 30)
+                }
                 LazyVGrid(columns: layout677.cols, alignment: .leading, spacing: 18) {
                     ForEach(filtered) { show in tile677(show, side: layout677.side) }
                     addTile677(side: layout677.side)
@@ -779,11 +823,22 @@ struct PodShowMenuItems: View {
     var fav: Bool
     var auto: Bool
     var body: some View {
-        Button { PodcastStore.shared.toggleFav(id) } label: {
+        Button {
+            PodcastStore.shared.toggleFav(id)
+            PodToast.shared.show(fav ? "已取消收藏" : "已收藏")
+        } label: {
             Label(fav ? "取消收藏" : "收藏", systemImage: fav ? "star.slash" : "star")
         }
-        Button { Task { try? await PodcastStore.shared.refresh(id) } } label: { Label("刷新", systemImage: "arrow.clockwise") }
-        Button { PodcastStore.shared.setAuto(id, !auto) } label: {
+        Button {
+            Task { @MainActor in
+                do { try await PodcastStore.shared.refresh(id); PodToast.shared.show("已刷新") }
+                catch { PodToast.shared.show("刷新失败，订阅源管理看原因") }
+            }
+        } label: { Label("刷新", systemImage: "arrow.clockwise") }
+        Button {
+            PodcastStore.shared.setAuto(id, !auto)
+            PodToast.shared.show(auto ? "已关闭自动更新" : "已打开自动更新")
+        } label: {
             Label(auto ? "关闭自动更新" : "打开自动更新", systemImage: "arrow.triangle.2.circlepath")
         }
         Button(role: .destructive) { PodUnsubscribe660.shared.ask(id: id) } label: { Label("取消订阅…", systemImage: "trash") }   // 660 长按先确认，与详情/源管理同口径

@@ -30,6 +30,7 @@ final class ReadColorize: @unchecked Sendable {
     private var env: OpaquePointer?
     private var session: OpaquePointer?
     private var failed = false
+    private var failedModelPath940: String?   // 940 失败时用的模型路径；模型后来下好/换了就允许重试
 
     private init() {
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { _ in
@@ -41,6 +42,8 @@ final class ReadColorize: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if let s = session, let a = api { a.pointee.ReleaseSession!(s) }
         session = nil
+        failed = false   // 940 内存警告释放后也允许重建（原 failed 一旦 true 本次启动永不再试）
+        failedModelPath940 = nil
     }
 
     // MARK: 缓存
@@ -53,14 +56,35 @@ final class ReadColorize: @unchecked Sendable {
     func colorize(_ cg: CGImage, key: String?) -> CGImage? {
         if let key {
             let f = Self.cacheFile(key)
-            if let d = try? Data(contentsOf: f), let img = UIImage(data: d)?.cgImage { return img }
+            if let d = try? Data(contentsOf: f) {
+                if let img = UIImage(data: d)?.cgImage { return img }
+                try? FileManager.default.removeItem(at: f)   // 940 缓存损坏删掉重跑，不反复读坏文件
+            }
         }
         guard let out = autoreleasepool(invoking: { run(cg) }) else { return nil }
         if let key, let d = UIImage(cgImage: out).jpegData(compressionQuality: 0.88) {
             try? FileManager.default.createDirectory(at: Self.cacheDir, withIntermediateDirectories: true)
             try? d.write(to: Self.cacheFile(key), options: .atomic)
+            Self.pruneCache940()
         }
         return out
+    }
+
+    /// 940 磁盘缓存上限 256MB/300 张，超了删最旧（原无上限）
+    private static func pruneCache940() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]) else { return }
+        var rows: [(URL, Int64, Date)] = files.compactMap { u in
+            guard u.pathExtension == "jpg", let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
+            return (u, Int64(v.fileSize ?? 0), v.contentModificationDate ?? .distantPast)
+        }
+        var total = rows.reduce(Int64(0)) { $0 + $1.1 }
+        rows.sort { $0.2 < $1.2 }
+        while total > (256 << 20) || rows.count > 300, let first = rows.first {
+            try? fm.removeItem(at: first.0)
+            total -= first.1
+            rows.removeFirst()
+        }
     }
 
     // MARK: ONNX Runtime
@@ -73,26 +97,28 @@ final class ReadColorize: @unchecked Sendable {
 
     private func ensureSession() -> Bool {
         if session != nil { return true }
-        if failed { return false }
-        guard let url = Self.modelURL else { failed = true; return false }
+        // 940 原 failed=true 后模型下好也永不再试（要杀 App）；模型路径变了/新出现就重试
+        if failed, failedModelPath940 == Self.modelURL?.path { return false }
+        failed = false
+        guard let url = Self.modelURL else { failed = true; failedModelPath940 = nil; return false }
         if api == nil {
-            guard let base = OrtGetApiBase(), let a = base.pointee.GetApi!(UInt32(ORT_API_VERSION)) else { failed = true; return false }
+            guard let base = OrtGetApiBase(), let a = base.pointee.GetApi!(UInt32(ORT_API_VERSION)) else { failed = true; failedModelPath940 = url.path; return false }
             api = a
         }
         guard let a = api?.pointee else { return false }
         if env == nil {
             var e: OpaquePointer?
-            guard check(a.CreateEnv!(ORT_LOGGING_LEVEL_WARNING, "colorize", &e)), e != nil else { failed = true; return false }
+            guard check(a.CreateEnv!(ORT_LOGGING_LEVEL_WARNING, "colorize", &e)), e != nil else { failed = true; failedModelPath940 = url.path; return false }
             env = e
         }
         var opts: OpaquePointer?
-        guard check(a.CreateSessionOptions!(&opts)), let o = opts else { failed = true; return false }
+        guard check(a.CreateSessionOptions!(&opts)), let o = opts else { failed = true; failedModelPath940 = url.path; return false }
         defer { a.ReleaseSessionOptions!(o) }
         _ = check(a.SetIntraOpNumThreads!(o, Int32(max(2, min(4, ProcessInfo.processInfo.activeProcessorCount - 2)))))
         _ = check(a.SetSessionGraphOptimizationLevel!(o, ORT_ENABLE_ALL))
         var s: OpaquePointer?
         let ok = url.path.withCString { check(a.CreateSession!(env, $0, o, &s)) }
-        guard ok, s != nil else { failed = true; return false }
+        guard ok, s != nil else { failed = true; failedModelPath940 = url.path; return false }
         session = s
         return true
     }

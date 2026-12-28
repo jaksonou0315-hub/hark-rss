@@ -27,15 +27,15 @@ struct PendingMatchView: View {
                         .disabled(busy != nil)
                     } header: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(row.item.title + (row.item.year.map { " (\($0))" } ?? "")).font(.headline).textCase(nil)
+                            Text(row.item.title + (row.item.year.map { " (\($0))" } ?? "")).font(.system(size: 15, weight: .bold)).textCase(nil)
                             if let f = row.item.files.first {
                                 Text(f.file.path.isEmpty ? f.file.name : f.file.path + "/" + f.file.name)
-                                    .font(.caption2).lineLimit(1).truncationMode(.middle).textCase(nil)
+                                    .font(.system(size: 12)).lineLimit(1).truncationMode(.middle).textCase(nil)
                             }
                         }
                     }
                 }
-            }.glassRows() }.glassPage()
+            }.glassRows() }.videoSheet942(poster: rows.first?.item.poster)   // 942 海报底分组卡取代海军蓝
             .navigationTitle("待确认匹配")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -51,11 +51,11 @@ struct PendingMatchView: View {
                 .frame(width: 46, height: 69)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 4) {
-                Text(m.title).font(.body).foregroundStyle(.primary).lineLimit(2)
+                Text(m.title).font(.system(size: 15)).foregroundStyle(.primary).lineLimit(2)
                 if let o = m.originalTitle, o != m.title {
-                    Text(o).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(o).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Text(tags(m)).font(.caption).foregroundStyle(.secondary)
+                Text(tags(m)).font(.system(size: 13)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             if busy == key(m) { ProgressView() }

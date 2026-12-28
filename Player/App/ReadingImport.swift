@@ -92,6 +92,14 @@ final class ReadImport: ObservableObject {
             ReadingMeta.shared.retry(b)
         } else if let fid = it.folderId, let f = ReadingStore.shared.folders.first(where: { $0.id == fid }) {
             ReadingStore.shared.enqueue(f)
+        } else {
+            // 940 重试不了也要明说原因，不点了没反应
+            var nit = it
+            nit.stage = .failed
+            nit.error = it.folderId != nil
+                ? "这个文件夹已不在阅读库里，无法重试；重新添加该文件夹后再扫。"
+                : "这本书已不在阅读库里，无法重试补全；重新导入或刷新书库后再试。"
+            put(nit)
         }
     }
 }
@@ -169,7 +177,7 @@ struct ReadingImportSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             VStack(alignment: .leading, spacing: 3) {
                 Text(it.name).font(.subheadline).lineLimit(1)
-                if it.stage == .failed || it.stage == .skipped, let e = it.error { Text(e).font(.caption).foregroundStyle(it.stage == .failed ? AnyShapeStyle(.red.opacity(0.85)) : AnyShapeStyle(.secondary)).lineLimit(1) }
+                if it.stage == .failed || it.stage == .skipped, let e = it.error { Text(e).font(.caption).foregroundStyle(it.stage == .failed ? AnyShapeStyle(.red.opacity(0.85)) : AnyShapeStyle(.secondary)).lineLimit(3) }
             }
             Spacer(minLength: 6)
             if it.stage == .failed {

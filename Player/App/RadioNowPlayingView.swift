@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import AVFoundation
 
 // 860 电台播放页按用户 RadioNowPlayingView 完整版整换（B 复古表盘 + 黄铜旋钮，
 // 数值照代码：台标图高230圆角24、表盘高84、台名 serif 28、金 #E8B864、
@@ -24,6 +25,10 @@ import AVKit
 // 收藏台按列表位置均匀落点、指针停当前台，拖动吸附收藏台逻辑不变；
 // 单台旋钮照显示但不可拖（防松手重播当前台）。无台标占位弃字母色块，
 // 改 SwiftUI 绘制复古收音机（天线/木纹机身/喇叭格栅/表盘窗/双旋钮）。
+// 938 全修（860 定版只修 bug 不改设计）：加载/缓冲/重连不亮 LIVE（只真出声亮）、
+// 旋钮表盘手势被打断预览自恢复、旋钮两端死区不累积误切、同频率/单台明说、
+// 加载中点暂停不卡转圈、预览远台台标按需载+加载中明示、AirPlay 状态区分、
+// 睡眠定时显状态与剩余真值、横屏矮屏 560–684 紧凑一屏不裁底行。
 
 // MARK: - 数据
 
@@ -35,6 +40,8 @@ struct RadioPlayerStation: Identifiable, Equatable {
     var artwork: Image? = nil      // 878 无台标 nil，显绘制复古收音机占位
     var accent860: Color = Color(red: 0.48, green: 0.34, blue: 0.19)
     var initial860: String = "台"
+    var hasLogo938: Bool = false     // 938 有台标但还没载到：显「台标加载中」不冒充无台标
+    var artFailed938: Bool = false   // 938 台标载失败：落复古占位，不永远「加载中」
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 
@@ -52,6 +59,21 @@ struct RadioNowPlayingView: View {
     var listenedText860: (Date) -> String    // 真实累计已收听
     @Binding var isPlaying: Bool
     var isLoading860: Bool = false
+    /// 933 当前台播放错误 / 重连次数（宿主喂入）：错误显在台名下可点重试，
+    /// 重连中 LIVE 行改「重连中」不假亮
+    var errorText933: String? = nil
+    var reconnect933: Int = 0
+    var onRetry933: () -> Void = {}
+    /// 938 显示台就是当前曲目台（暂停也算）；false = 首页台待播放，不假显「已暂停/已收听」
+    var isLiveStation938: Bool = true
+    /// 938 连上后断流缓冲中（宿主监督判定）：LIVE 行改「缓冲中」不假亮
+    var isStalled938: Bool = false
+    /// 938 睡眠定时真值：到期时刻 + 暂停冻结时刻（暂停期间剩余不走表）
+    var sleepEnd938: Date? = nil
+    var sleepFreeze938: Date? = nil
+    var sleepChapterEnd938: Bool = false
+    /// 938 预览台变化通知宿主按需载远台台标；nil = 预览结束
+    var onPreview938: (RadioPlayerStation?) -> Void = { _ in }
     var isFavorite860: (RadioPlayerStation) -> Bool = { _ in false }
     var onToggleFavorite860: (RadioPlayerStation) -> Void = { _ in }
     var onTune: (RadioPlayerStation) -> Void  // 松手后真正切台
@@ -61,7 +83,10 @@ struct RadioNowPlayingView: View {
     var onDismissDrag860: () -> Void = {}
 
     @State private var scrubIndex: Int?
+    @State private var lastScrub938: Date?
+    @State private var airplayName938: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase938
 
     private let gold = Color(red: 0.91, green: 0.72, blue: 0.39)
 
@@ -78,8 +103,9 @@ struct RadioNowPlayingView: View {
         GeometryReader { geo in
             ZStack {
                 background860(geo.size)
-                // 875 H21 横屏矮屏（高<620）内容可滚动，不再溢出裁切控件
-                if geo.size.height < 620 {
+                // 938 横屏矮屏：560–684 紧凑布局一屏装下（旧 620–684 固定高 685
+                // 溢出裁底行）；<560 才滚动，控件/底行滚得到不裁切
+                if geo.size.height < 560 {
                     ScrollView(showsIndicators: false) {
                         content861(geo.size)
                             .frame(maxWidth: 560)
@@ -95,6 +121,37 @@ struct RadioNowPlayingView: View {
         .background(Color(red: 0.08, green: 0.05, blue: 0.03))
         .toolbar(.hidden, for: .navigationBar)
         .dynamicTypeSize(.large)   // 字号锁定
+        // 938 预览自恢复兜底：手势被系统打断/切后台/离页时预览回当前台，
+        // 不停在预览态张冠李戴（旋钮/表盘自身 GestureState 恢复是第一道）
+        .onChange(of: scenePhase938) { _, phase in
+            if phase != .active { clearScrub938() }
+        }
+        .onDisappear { clearScrub938() }
+        .onChange(of: stations.count) { _, n in
+            if currentIndex >= n { currentIndex = max(n - 1, 0) }
+            if let sc = scrubIndex, sc >= n { clearScrub938() }
+        }
+        .task(id: lastScrub938) {
+            guard scrubIndex != nil, lastScrub938 != nil else { return }
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            if !Task.isCancelled, scrubIndex != nil,
+               let at = lastScrub938, Date().timeIntervalSince(at) >= 10 {
+                clearScrub938()   // 938 10 秒无手势更新 = 已被打断，预览自恢复
+            }
+        }
+    }
+
+    private func noteScrub938(_ i: Int) {
+        lastScrub938 = Date()
+        if scrubIndex != i {
+            scrubIndex = i
+            if stations.indices.contains(i) { onPreview938(stations[i]) }
+        }
+    }
+
+    private func clearScrub938() {
+        if scrubIndex != nil { scrubIndex = nil; onPreview938(nil) }
+        lastScrub938 = nil
     }
 
     // MARK: 背景（台标重模糊压暗，852 口径）
@@ -124,19 +181,27 @@ struct RadioNowPlayingView: View {
     private func layout861(_ size: CGSize) -> (art: CGFloat, g1: CGFloat, g2: CGFloat, g3: CGFloat, g4: CGFloat) {
         let h = size.height
         // 878 表盘+旋钮恒显（没频率/单台也显），布局恒按有表盘口径
-        let hasDial = true
         // 非台标固定高：顶栏44+台标上距12+表盘84+信息行119+控件72+底行44+底距16
-        let infoH: CGFloat = 119
+        // 938 出错行两行比已收听行高约19，预留进固定高，矮屏不把底行顶出屏
+        let infoH: CGFloat = (errorText933 != nil && !isPreview860) ? 138 : 119
         let fixed: CGFloat = 44 + 12 + 84 + infoH + 72 + 44 + 16
+        if h < 685 {
+            // 938 矮屏紧凑：间距先收（620 高总间距40、684 高104），台标保约190，
+            // 总高恰等于可用高，底行不裁；<560 走滚动，台标保底140
+            let gapsTotal: CGFloat = min(104, max(40, 40 + (h - 620)))
+            let art: CGFloat = max(140, h - fixed - gapsTotal)
+            let r: CGFloat = gapsTotal / 104
+            return (art, 24 * r, 24 * r, 24 * r, 32 * r)
+        }
         let baseGaps: CGFloat = 24 + 24 + 24 + 32
         let artCap: CGFloat = 340
         let art = min(artCap, max(190, h - fixed - baseGaps))
         let extra = max(0, h - fixed - art - baseGaps)
-        // 剩余按 20/20/40/20 分（无表盘 25/50/25），信息↔控件段多分一点
-        let g1 = 24 + extra * (hasDial ? 0.2 : 0.25)
-        let g2: CGFloat = hasDial ? 24 + extra * 0.2 : 0
-        let g3 = 24 + extra * (hasDial ? 0.4 : 0.5)
-        let g4 = 32 + extra * (hasDial ? 0.2 : 0.25)
+        // 剩余按 20/20/40/20 分，信息↔控件段多分一点
+        let g1 = 24 + extra * 0.2
+        let g2 = 24 + extra * 0.2
+        let g3 = 24 + extra * 0.4
+        let g4 = 32 + extra * 0.2
         return (art, g1, g2, g3, g4)
     }
 
@@ -181,19 +246,23 @@ struct RadioNowPlayingView: View {
                 stops: stations.enumerated().compactMap { i, s in
                     s.frequencyMHz.map { (index: i, mhz: $0) }
                 },
-                onScrub: { scrubIndex = $0 },
+                onScrub: { noteScrub938($0) },
                 onCommit: commit,
-                interactive878: stations.count > 1
+                interactive878: stations.count > 1,
+                preferredIndex938: currentIndex,
+                onCancel938: { clearScrub938() }
             ))
         }
         return AnyView(RadioFrequencyDial860(
             mhz: pos878(shownIndex),
             stops: stations.indices.map { (index: $0, mhz: pos878($0)) },
-            onScrub: { scrubIndex = $0 },
+            onScrub: { noteScrub938($0) },
             onCommit: commit,
             showLabels878: false,
             accessibilityValue878: "收藏第 \(shownIndex + 1) 个，共 \(stations.count) 个",
-            interactive878: stations.count > 1
+            interactive878: stations.count > 1,
+            preferredIndex938: currentIndex,
+            onCancel938: { clearScrub938() }
         ))
     }
 
@@ -202,6 +271,19 @@ struct RadioNowPlayingView: View {
         Group {
             if let art = s.artwork {
                 art.resizable().scaledToFill()
+            } else if s.hasLogo938 && !s.artFailed938 {
+                // 938 预览远台台标还没载到：明示加载中，不冒充无台标占位
+                VintageRadioPlaceholder878(accent: s.accent860)
+                    .overlay(alignment: .bottom) {
+                        HStack(spacing: 6) {
+                            ProgressView().tint(.white).scaleEffect(0.7)
+                            Text("台标加载中").font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color.black.opacity(0.45), in: Capsule())
+                        .padding(.bottom, 12)
+                    }
             } else {
                 VintageRadioPlaceholder878(accent: s.accent860)
             }
@@ -235,7 +317,9 @@ struct RadioNowPlayingView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
-                    Circle().fill(isPlaying && shownIndex == currentIndex
+                    // 938 LIVE 点只真出声亮：加载/缓冲/重连/出错/暂停/待播放都不亮
+                    Circle().fill(isPlaying && !isLoading860 && !isStalled938
+                                  && shownIndex == currentIndex && reconnect933 == 0 && errorText933 == nil
                                   ? gold : Color.white.opacity(0.35))
                         .frame(width: 8, height: 8)
                     Text(liveLine860(s))
@@ -250,16 +334,28 @@ struct RadioNowPlayingView: View {
                     .contentTransition(.opacity)
                     .padding(.top, 6)
 
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    // 875 预览态不把当前台已收听时长安到预览台头上
-                    Text(isPreview860
-                         ? "\(listLabel860) \(shownIndex + 1) / \(stations.count) · 预览中，点播放切换"
-                         : "\(listLabel860) \(shownIndex + 1) / \(stations.count) · 已收听 \(listenedText860(ctx.date))")
-                        .monospacedDigit()
+                // 933 当前台出错：这一行改错误+重试（原错误只写 player.error 本页不显）
+                if let e = errorText933, !isPreview860 {
+                    Button(action: onRetry933) {
+                        Text("\(e) · 点按重试").lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5))
+                    .padding(.top, 4)
+                    .accessibilityLabel("\(e)，点按重试")
+                } else {
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        // 875 预览态不把当前台已收听时长安到预览台头上；
+                        // 938 待播放台不假显已收听；单台/同频率明说（见 note938）
+                        Text(subline938(s, now: ctx.date))
+                            .monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .padding(.top, 4)
                 }
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.65))
-                .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -267,23 +363,47 @@ struct RadioNowPlayingView: View {
             BrassTuningKnob860(
                 index: $currentIndex,
                 count: max(stations.count, 1),
-                onScrub: { scrubIndex = $0 },
-                onCommit: commit
+                onScrub: { noteScrub938($0) },
+                onCommit: commit,
+                onCancel938: { clearScrub938() }
             )
             .frame(width: 104)
             .allowsHitTesting(stations.count > 1)
         }
     }
 
-    /// LIVE 只真播放亮；暂停显已暂停；预览别的台只显频率/地区
+    /// LIVE 只真播放（出声）亮；加载显连接中、断流显缓冲中、暂停显已暂停、
+    /// 待播放显待播放；预览别的台只显频率/地区（938）
     private func liveLine860(_ s: RadioPlayerStation) -> String {
         var parts: [String] = []
         if shownIndex == currentIndex {
-            parts.append(isPlaying ? "LIVE" : "已暂停")
+            if errorText933 != nil { parts.append("播放失败") }
+            else if reconnect933 > 0 { parts.append("重连中（第 \(reconnect933) 次）") }
+            else if !isLiveStation938 { parts.append("待播放") }
+            else if isPlaying && isStalled938 { parts.append("缓冲中") }
+            else if isPlaying && isLoading860 { parts.append("连接中") }
+            else { parts.append(isPlaying ? "LIVE" : "已暂停") }
         }
         if let f = s.frequencyText { parts.append(f) }
         if parts.isEmpty, let r = s.region, !r.isEmpty { parts.append(r) }
         return parts.isEmpty ? "电台" : parts.joined(separator: " · ")
+    }
+
+    /// 938 单台/同频率明说：单台没法切台；同频台表盘分不开、用旋钮/上下台切
+    private func note938(_ s: RadioPlayerStation) -> String {
+        if stations.count <= 1 { return " · 只有一台" }
+        if let f = s.frequencyMHz {
+            let same: Int = stations.filter { $0.frequencyMHz == f }.count
+            if same > 1 { return " · 同频 \(same) 台，旋钮切换" }
+        }
+        return ""
+    }
+
+    private func subline938(_ s: RadioPlayerStation, now: Date) -> String {
+        let head: String = "\(listLabel860) \(shownIndex + 1) / \(stations.count)"
+        if isPreview860 { return head + " · 预览中，点播放切换" + note938(s) }
+        if !isLiveStation938 { return head + " · 点播放收听" + note938(s) }
+        return head + " · 已收听 \(listenedText860(now))" + note938(s)
     }
 
     // MARK: 播放控件（纯白无玻璃）
@@ -300,7 +420,8 @@ struct RadioNowPlayingView: View {
                 if isPreview860 { commit(shownIndex) } else { isPlaying.toggle() }
             } label: {
                 Group {
-                    if isLoading860 && !isPreview860 {
+                    // 938 转圈只在真连接中；加载中点暂停后立刻回播放键不卡转圈
+                    if isLoading860 && isPlaying && !isPreview860 {
                         ProgressView().tint(.black)
                     } else {
                         Image(systemName: (!isPreview860 && isPlaying) ? "pause.fill" : "play.fill")
@@ -313,7 +434,10 @@ struct RadioNowPlayingView: View {
                 .background(.white, in: Circle())
             }
             .buttonStyle(FadePress860())
-            .accessibilityLabel(isPreview860 ? "播放该台" : (isPlaying ? "暂停" : "播放"))
+            .disabled(stations.isEmpty)
+            .opacity(stations.isEmpty ? 0.3 : 1)
+            .accessibilityLabel(isPreview860 ? "播放该台"
+                                : (isPlaying ? (isLoading860 ? "暂停连接" : "暂停") : "播放"))
             .frame(maxWidth: .infinity)
             PlainIcon860("forward.fill", size: 28, label860: "下一台") { step(1) }
                 .frame(maxWidth: .infinity)
@@ -334,9 +458,22 @@ struct RadioNowPlayingView: View {
                 .sensoryFeedback(.impact(weight: .light), trigger: fav)
             }
             Spacer()
-            PlainIcon860("timer", size: 20, tint: .white.opacity(0.8), label860: "睡眠定时", action: onSleepTimer)
+            sleepControl938
             Spacer()
-            AirPlayRoute860().frame(width: 44, height: 44).accessibilityLabel("隔空播放")
+            // 938 AirPlay 状态区分：连上显金色+设备名，未连白图标；蓝牙不冒充 AirPlay
+            HStack(spacing: 2) {
+                AirPlayRoute860(name938: $airplayName938)
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel(airplayName938.map { "隔空播放，已连接 \($0)" } ?? "隔空播放，未连接")
+                if let name = airplayName938, !name.isEmpty {
+                    Text(name)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(gold)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: 84, alignment: .leading)
+                        .accessibilityHidden(true)
+                }
+            }
             Spacer()
             if let shown {
                 PlainIcon860("square.and.arrow.up", size: 20, tint: .white.opacity(0.8), label860: "分享") {
@@ -345,6 +482,48 @@ struct RadioNowPlayingView: View {
             }
         }
         .padding(.horizontal, 8)
+    }
+
+    /// 938 睡眠定时状态+剩余真值：开着金月亮+剩余（暂停冻结不走表），没开白 timer
+    private var sleepControl938: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let remain: TimeInterval? = sleepEnd938.map {
+                max(0, $0.timeIntervalSince(sleepFreeze938 ?? ctx.date))
+            }
+            let active: Bool = remain != nil || sleepChapterEnd938
+            Button(action: onSleepTimer) {
+                HStack(spacing: 4) {
+                    Image(systemName: active ? "moon.fill" : "timer")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(active ? gold : Color.white.opacity(0.8))
+                    if let remain {
+                        Text(Self.clock938(remain))
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(gold)
+                    } else if sleepChapterEnd938 {
+                        Text("播完停")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(gold)
+                    }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(FadePress860())
+            .accessibilityLabel(active
+                ? "睡眠定时，已开启\(remain.map { "，还剩 " + Self.clock938($0) } ?? "，播完停止")"
+                : "睡眠定时，未开启")
+        }
+    }
+
+    private static func clock938(_ t: TimeInterval) -> String {
+        let sec: Int = Int(t.rounded())
+        let h: Int = sec / 3600
+        let m: Int = (sec % 3600) / 60
+        let ss: Int = sec % 60
+        if h > 0 { return String(format: "%d:%02d:%02d", h, m, ss) }
+        return String(format: "%02d:%02d", m, ss)
     }
 
     // MARK: 逻辑
@@ -357,10 +536,12 @@ struct RadioNowPlayingView: View {
     }
 
     private func commit(_ i: Int) {
-        scrubIndex = nil
+        clearScrub938()
         guard stations.indices.contains(i) else { return }
         if stations.count <= 1 { return }   // 878 单台不重播当前台
-        if i != currentIndex { currentIndex = i }
+        // 938 松手回原台/点按当前台不触发切台（防旋钮死区/表盘点按误切误播）
+        guard i != currentIndex else { return }
+        currentIndex = i
         onTune(stations[i])
     }
 }
@@ -372,11 +553,14 @@ struct BrassTuningKnob860: View {
     let count: Int
     var onScrub: (Int) -> Void = { _ in }
     var onCommit: (Int) -> Void = { _ in }
+    var onCancel938: () -> Void = {}   // 938 手势被打断：通知父页清预览
 
     @State private var value: Double = 0
     @State private var dragAngle: Double?
     @State private var lastFinger: Double?
     @State private var dragging = false
+    @State private var ended938 = false
+    @GestureState private var gestureActive938 = false
 
     private let gold = Color(red: 0.91, green: 0.72, blue: 0.39)
     private let ink = Color(red: 0.16, green: 0.10, blue: 0.05)
@@ -422,9 +606,18 @@ struct BrassTuningKnob860: View {
                     : min(max(value, range.lowerBound), range.upperBound)
             }
         }
+        // 938 手势被系统打断（来电/切后台/滚动抢手势）onEnded 不来：
+        // GestureState 自动复位，据此自恢复旋钮+预览，不停在半路
+        .onChange(of: gestureActive938) { _, active in
+            if !active {
+                if dragging && !ended938 { recover938() }
+                ended938 = false
+            }
+        }
+        .onDisappear { if dragging { recover938() } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("调台")
-        .accessibilityValue("第 \(index + 1) 个，共 \(count) 个")
+        .accessibilityValue(count <= 1 ? "只有一台" : "第 \(index + 1) 个，共 \(count) 个")
         .accessibilityAdjustableAction { dir in
             guard count > 1 else { return }   // 878 单台旋钮只显不调
             switch dir {
@@ -457,13 +650,25 @@ struct BrassTuningKnob860: View {
             .shadow(color: .black.opacity(0.55), radius: d * 0.05, y: d * 0.04)
     }
 
+    /// 938 手势打断自恢复：旋钮回当前台、清拖动态、父页清预览
+    private func recover938() {
+        dragAngle = nil
+        lastFinger = nil
+        dragging = false
+        withAnimation(.smooth) { value = count <= 1 ? 0.5 : Double(index) }
+        onCancel938()
+    }
+
     private func drag(size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { g in
                 dragging = true
                 guard let finger = RotaryKnobLogic.angle(of: g.location, in: size) else { return }
                 let start = dragAngle ?? RotaryKnobLogic.angle(for: value, in: range)
-                let angle = RotaryKnobLogic.turned(start, from: lastFinger ?? finger, to: finger)
+                let turned = RotaryKnobLogic.turned(start, from: lastFinger ?? finger, to: finger)
+                // 938 两端死区不累积：角度当场夹回行程 ±135°，转过头再反转
+                // 立刻跟手，不攒一段死区后突然误切到邻台
+                let angle = min(max(turned, -RotaryKnobLogic.sweep860), RotaryKnobLogic.sweep860)
                 dragAngle = angle
                 lastFinger = finger
                 let v = RotaryKnobLogic.value(atAngle: angle, in: range, step: nil)
@@ -471,6 +676,7 @@ struct BrassTuningKnob860: View {
                 onScrub(Int(v.rounded()))
             }
             .onEnded { _ in
+                ended938 = true
                 let snapped = Int(value.rounded())
                 withAnimation(.spring(duration: 0.25)) { value = Double(snapped) }
                 dragAngle = nil
@@ -478,6 +684,7 @@ struct BrassTuningKnob860: View {
                 dragging = false
                 onCommit(snapped)
             }
+            .updating($gestureActive938) { _, state, _ in state = true }
     }
 }
 
@@ -492,9 +699,13 @@ struct RadioFrequencyDial860: View {
     var showLabels878: Bool = true   // 878 没频率不标 88–108 数字，不造假频率
     var accessibilityValue878: String? = nil
     var interactive878: Bool = true   // 878 单台只显不拖，针不假拖弹回
+    var preferredIndex938: Int = 0    // 938 同频率并列时优先当前台，不误切同频邻台
+    var onCancel938: () -> Void = {}  // 938 手势被打断：通知父页清预览
 
     @State private var dragMHz: Double?
     @State private var lastStop: Int?
+    @State private var ended938 = false
+    @GestureState private var gestureActive938 = false
 
     private let gold = Color(red: 0.91, green: 0.72, blue: 0.39)
     private let needle = Color(red: 1, green: 0.35, blue: 0.24)
@@ -512,6 +723,14 @@ struct RadioFrequencyDial860: View {
                         in: .rect(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(gold.opacity(0.25)))
             .clipShape(.rect(cornerRadius: 16))
+            // 938 手势被打断 onEnded 不来：GestureState 复位自恢复针+预览
+            .onChange(of: gestureActive938) { _, active in
+                if !active {
+                    if dragMHz != nil && !ended938 { recover938() }
+                    ended938 = false
+                }
+            }
+            .onDisappear { if dragMHz != nil { recover938() } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("频率表盘")
             .accessibilityValue(accessibilityValue878 ?? String(format: "FM %.1f", mhz))
@@ -573,6 +792,13 @@ struct RadioFrequencyDial860: View {
             .animation(.smooth(duration: 0.2), value: shown)
     }
 
+    /// 938 手势打断自恢复：针回当前台、清拖动态、父页清预览
+    private func recover938() {
+        lastStop = nil
+        withAnimation(.smooth) { dragMHz = nil }
+        onCancel938()
+    }
+
     private func drag860(w: CGFloat, span: Double) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { g in
@@ -580,18 +806,30 @@ struct RadioFrequencyDial860: View {
                 let f = min(max((g.location.x - 14) / w, 0), 1)
                 let m = range.lowerBound + Double(f) * span
                 dragMHz = m
-                if let near = stops.filter({ range.contains($0.mhz) })
-                    .min(by: { abs($0.mhz - m) < abs($1.mhz - m) }),
-                   near.index != lastStop {
+                // 938 同频率并列：优先当前台、其次列表位置最近，不误切同频邻台；
+                // 每次移动都报预览（父页预览看门狗据此续命，静止久了才自恢复）
+                var best: (index: Int, mhz: Double)?
+                var bestDist: Double = .greatestFiniteMagnitude
+                var bestGap: Int = Int.max
+                for stop in stops where range.contains(stop.mhz) {
+                    let dist: Double = abs(stop.mhz - m)
+                    let gap: Int = abs(stop.index - preferredIndex938)
+                    if dist < bestDist - 0.001 || (abs(dist - bestDist) <= 0.001 && gap < bestGap) {
+                        best = stop; bestDist = dist; bestGap = gap
+                    }
+                }
+                if let near = best {
                     lastStop = near.index
                     onScrub(near.index)
                 }
             }
             .onEnded { _ in
+                ended938 = true
                 if let i = lastStop { onCommit(i) }
                 lastStop = nil
                 withAnimation(.smooth) { dragMHz = nil }
             }
+            .updating($gestureActive938) { _, state, _ in state = true }
     }
 
     private func adjust860(_ dir: AccessibilityAdjustmentDirection) {
@@ -761,12 +999,50 @@ private struct VintageRadioPlaceholder878: View {
 
 // MARK: - AirPlay
 
+/// 938 AirPlay 状态区分：监听系统音频路由，连上 AirPlay 设备报设备名
+/// （金色+名字），蓝牙/扬声器不冒充 AirPlay；路由变化实时跟随
 private struct AirPlayRoute860: UIViewRepresentable {
+    @Binding var name938: String?
+
+    func makeCoordinator() -> Coordinator938 { Coordinator938(binding: $name938) }
+
     func makeUIView(context: Context) -> AVRoutePickerView {
         let v = AVRoutePickerView()
         v.tintColor = UIColor.white.withAlphaComponent(0.8)
         v.activeTintColor = UIColor(red: 0.91, green: 0.72, blue: 0.39, alpha: 1)
+        v.prioritizesVideoDevices = false   // 938 电台纯音频，不优先视频设备
+        context.coordinator.update938()
         return v
     }
-    func updateUIView(_ v: AVRoutePickerView, context: Context) {}
+
+    func updateUIView(_ v: AVRoutePickerView, context: Context) {
+        context.coordinator.binding938 = $name938
+        context.coordinator.update938()
+    }
+
+    final class Coordinator938 {
+        var binding938: Binding<String?>
+        private var token938: NSObjectProtocol?
+
+        init(binding: Binding<String?>) {
+            binding938 = binding
+            token938 = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in self?.update938() }
+        }
+
+        deinit {
+            if let token938 { NotificationCenter.default.removeObserver(token938) }
+        }
+
+        func update938() {
+            let port938: AVAudioSessionPortDescription? = AVAudioSession.sharedInstance()
+                .currentRoute.outputs.first { $0.portType == .airPlay }
+            let name: String? = port938.map { $0.portName.isEmpty ? "AirPlay" : $0.portName }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.binding938.wrappedValue != name else { return }
+                self.binding938.wrappedValue = name
+            }
+        }
+    }
 }

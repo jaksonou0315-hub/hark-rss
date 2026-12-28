@@ -40,11 +40,11 @@ extension View {
     }
 
     /// 785 编辑标签/刮削/歌手合并等 Form/List 弹窗按入口上下文翻色：
-    /// 白页进（isWhitePage758 标记，宿主捕获注入）走白底深字，
-    /// 深页进（歌手/专辑/播放/有声书）保持原海军蓝深底。
+    /// 白页进（isWhitePage758 标记，宿主捕获注入）走白底深字；
+    /// 934 深页进不再走海军蓝旧玻璃，统一播放菜单 glass787 口径
+    /// （系统玻璃 sheet 底、分组卡白 7.5%、行高 48、主字 16、边距 16）。
     /// 两分支都把 colorScheme/标记/tint 强制钉死，不继承入口页的
-    /// 浅/深环境串色（原 glassPage 写死海军蓝、白页浅色字压深底，
-    /// 浅封面歌手页进合并弹窗还会黑字压海军蓝）。字号锁定。
+    /// 浅/深环境串色。字号锁定。
     func musicSheetPage785() -> some View {
         modifier(MusicSheetPage785())
     }
@@ -57,12 +57,23 @@ private struct MusicSheetPage785: ViewModifier {
         if white785 {
             content.whitePage758()   // 纯白+浅色+标记+深 tint+字号锁定
                 // 787 不设 presentationBackground（musicSheetGlass），内容白底不变
+                .font(.system(size: 16))   // 934 主字同播放菜单 16
+                .environment(\.defaultMinListRowHeight, 48)   // 934 行高同播放菜单 48
+                .listSectionSpacing(18)
         } else {
-            content.glassPage(music: true)   // 原海军蓝深底不变
+            // 934 去海军蓝底/旧 GlassPane 行：不设背景，露系统玻璃 sheet 底
+            // （同播放菜单 musicSheetGlass），行底由 glassRows 走白 7.5% 分组卡
+            content
+                .scrollContentBackground(.hidden)
                 .environment(\.colorScheme, .dark)
                 .environment(\.isWhitePage758, false)
+                .environment(\.isSheetGlass787, true)
                 .toolbarColorScheme(.dark, for: .navigationBar)
+                .preferredColorScheme(.dark)   // 934 系统玻璃 sheet 底钉深色同 musicSheetGlass
                 .tint(.white)
+                .font(.system(size: 16))
+                .environment(\.defaultMinListRowHeight, 48)
+                .listSectionSpacing(18)
                 .dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变
         }
     }

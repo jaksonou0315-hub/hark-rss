@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 
 enum RadioPage: Hashable {
     case more, organize, favorites, subs, settings
+    /// 938 主页选了分类点「查看全部」：把分类带进全部电台页（原进去就回全部）
+    case moreCat938(String)
 }
 
 struct RadioPageView: View {
@@ -17,6 +19,7 @@ struct RadioPageView: View {
     var body: some View {
         switch page {
         case .more: RadioGridPage(organize: false)
+        case .moreCat938(let c): RadioGridPage(organize: false, initialCat938: c)
         case .organize: RadioOrganize557()
         case .favorites: RadioFavoritesPage()
         case .subs: RadioSubsPage()
@@ -63,8 +66,10 @@ final class RadioToast: ObservableObject {
         gen += 1
         let g: Int = gen
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { text = t }
+        // 938 长提示多停一会儿读得完（1.7–4 秒），短提示不变
+        let hold: Double = min(4.0, max(1.7, Double(t.count) * 0.09))
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_700_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000))
             guard g == RadioToast.shared.gen else { return }
             withAnimation(.easeOut(duration: 0.25)) { RadioToast.shared.text = nil }
         }
@@ -90,9 +95,220 @@ final class RadioDelete660: ObservableObject {
     func clear() { target = nil }
 }
 
+
+/// 938 删台 / 改地址 / 订阅刷新后与播放器同步：现有 MusicPlayer.drop(ids:)
+/// 能把台从队列拿掉并停引擎，但只 drop 当前台会自动续播队列里下一台，
+/// 所以删正在播的台时把整条电台队列一起 drop，停声且界面 current 归 nil；
+/// 删非当前台只 drop 它自己，不打断正在放的音乐 / 电台。
+@MainActor
+enum RadioPlayback938 {
+    /// 队列当前项是哪个台（台已被删也认得出：track id = "radio:<uuid>"）
+    static var currentStationId: UUID? {
+        guard let cur = MusicPlayer.shared.current, RadioStore.isRadio(cur),
+              cur.id.hasPrefix("radio:") else { return nil }
+        return UUID(uuidString: String(cur.id.dropFirst("radio:".count)))
+    }
+
+    /// 删除这些台之前调用；返回是否停掉了正在播的台
+    @discardableResult
+    static func stopIfDeleting(_ ids: Set<UUID>) -> Bool {
+        let p: MusicPlayer = MusicPlayer.shared
+        let trackIds: Set<String> = Set(ids.map { "radio:" + $0.uuidString })
+        guard p.queue.contains(where: { trackIds.contains($0.id) }) else { return false }
+        if let curId = currentStationId, ids.contains(curId) {
+            let allRadio: Set<String> = Set(p.queue.filter { RadioStore.isRadio($0) }.map(\.id))
+            p.drop(allRadio.union(trackIds))
+            if p.current != nil { p.pause() }   // 队列里混着非电台时也不自动续播
+            p.error = nil
+            return true
+        }
+        p.drop(trackIds)
+        return false
+    }
+
+    /// 订阅刷新 / 同步把正在播的台换没了：停声清队列，返回是否停了
+    @discardableResult
+    static func stopOrphan() -> Bool {
+        let p: MusicPlayer = MusicPlayer.shared
+        guard let cur = p.current, RadioStore.isRadio(cur),
+              RadioStore.shared.station(for: cur) == nil else { return false }
+        let allRadio: Set<String> = Set(p.queue.filter { RadioStore.isRadio($0) }.map(\.id))
+        p.drop(allRadio)
+        if p.current != nil { p.pause() }
+        p.error = nil
+        return true
+    }
+
+    /// 938 列表行 / 图块的播放状态字：失败显错误、重连 / 连接中如实显，
+    /// 不再一律「正在播放」；不是当前台返回 nil（调用方显分类等原字）
+    static func statusText(for id: UUID) -> String? {
+        guard currentStationId == id else { return nil }
+        let p: MusicPlayer = MusicPlayer.shared
+        if let e = p.error, !e.isEmpty { return "播放失败：\(e) · 点按重试" }
+        if p.radioReconnect933 > 0 { return "重连中（第 \(p.radioReconnect933) 次）" }
+        if p.loading { return "正在连接…" }
+        return p.playing ? "正在播放" : "已暂停"
+    }
+
+    /// 938 大卡顶行短状态（没在放这个台返回 nil，调用方显「待播放」，
+    /// 不把没放过的台说成已暂停）
+    static func shortStatus(for id: UUID) -> String? {
+        guard currentStationId == id else { return nil }
+        let p: MusicPlayer = MusicPlayer.shared
+        if p.error != nil { return "播放失败" }
+        if p.radioReconnect933 > 0 { return "重连中" }
+        if p.loading { return "正在连接" }
+        return p.playing ? "正在播放" : "已暂停"
+    }
+}
+
+/// 938 重命名 / 编辑流地址中心：长按菜单散在多页，统一登记到这里，
+/// 由当前最上层 radioToastHost 弹框（同 RadioDelete660 口径）。
+/// 校验不过明说原因并带着已输入内容重开，不静默丢弃。
+@MainActor
+final class RadioStationEdit938: ObservableObject {
+    static let shared = RadioStationEdit938()
+    @Published private(set) var renameTarget: RadioStation?
+    @Published private(set) var editTarget: RadioStation?
+    @Published var draft = ""
+    private init() {}
+
+    func askRename(_ s: RadioStation) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            self.draft = s.name
+            self.renameTarget = s
+        }
+    }
+    func askEditURL(_ s: RadioStation) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            self.draft = s.url
+            self.editTarget = s
+        }
+    }
+    func cancelRename() { renameTarget = nil }
+    func cancelEdit() { editTarget = nil }
+
+    func commitRename() {
+        guard let s = renameTarget else { return }
+        let name: String = draft.trimmed
+        if name.isEmpty {
+            renameTarget = nil
+            RadioToast.shared.show("台名不能为空，已保留原名「\(s.name)」")
+            reopen { self.renameTarget = s }
+            return
+        }
+        renameTarget = nil
+        if name == s.name {
+            RadioToast.shared.show("名称没变")
+            return
+        }
+        RadioStore.shared.rename(s.id, name)
+        RadioToast.shared.show("已重命名为「\(name)」")
+    }
+
+    func commitEditURL() {
+        guard let target = editTarget else { return }
+        let radio: RadioStore = RadioStore.shared
+        guard let s = radio.stations.first(where: { $0.id == target.id }) else {
+            editTarget = nil
+            RadioToast.shared.show("这个台已经不在了")
+            return
+        }
+        let url: String = RadioStore.fixupStreamURL938(draft.trimmed)
+        guard let parsed = URL(string: url), let scheme = parsed.scheme?.lowercased(),
+              RadioStore.streamSchemes938.contains(scheme),
+              !(parsed.host ?? "").isEmpty else {
+            editTarget = nil
+            RadioToast.shared.show("地址格式不对，请填完整流地址（http / https / rtsp 等）")
+            reopen { self.editTarget = s }
+            return
+        }
+        if RadioStore.normalizedURL(url) == RadioStore.normalizedURL(s.url) {
+            editTarget = nil
+            RadioToast.shared.show("地址没变")
+            return
+        }
+        if let dup = radio.duplicate(of: url), dup.id != s.id {
+            editTarget = nil
+            RadioToast.shared.show("已经有台在用这个地址：「\(dup.name)」")
+            reopen { self.editTarget = s }
+            return
+        }
+        editTarget = nil
+        // 938 原地改地址保 id：收藏顺序/最近/首页全保，订阅台脱离订阅
+        let wasSub: Bool = s.subId != nil
+        let wasCurrent: Bool = RadioPlayback938.currentStationId == s.id
+        let wasPlaying: Bool = wasCurrent && MusicPlayer.shared.playing
+        if wasCurrent { RadioPlayback938.stopIfDeleting([s.id]) }
+        guard radio.updateURL938(s.id, url),
+              let updated = radio.stations.first(where: { $0.id == s.id }) else {
+            RadioToast.shared.show("新地址保存失败，已保留原地址")
+            return
+        }
+        if wasPlaying {
+            if let msg = RadioPlay.play(updated) {
+                RadioToast.shared.show(msg)
+            } else {
+                RadioToast.shared.show("已用新地址继续播放")
+            }
+        } else if wasCurrent {
+            RadioToast.shared.show("地址已更新，点播放用新地址")
+        } else if wasSub {
+            RadioToast.shared.show("地址已更新，这个台已脱离订阅，刷新不会覆盖")
+        } else {
+            RadioToast.shared.show("已更新「\(s.name)」的地址")
+        }
+    }
+
+    private func reopen(_ act: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            MainActor.assumeIsolated { act() }
+        }
+    }
+}
+
+/// 938 统一长按菜单：所有电台列表 / 图块共用（原各页有的没重命名、
+/// 收藏 / 首页 / 复制点了没反馈）。含编辑地址入口。
+struct RadioStationMenu938: View {
+    var station: RadioStation
+    @ObservedObject private var radio = RadioStore.shared
+    var body: some View {
+        let fav: Bool = radio.isFav(station.id)
+        let isHome: Bool = radio.homeId == station.id
+        Button {
+            radio.toggleFav(station.id)
+            RadioToast.shared.show(fav ? "已取消收藏" : "已收藏 \(station.name)")
+        } label: {
+            Label(fav ? "取消收藏" : "收藏", systemImage: fav ? "heart.slash" : "heart")
+        }
+        Button {
+            radio.setHome(isHome ? nil : station.id)
+            RadioToast.shared.show(isHome ? "已取消首页电台" : "已设为首页电台")
+        } label: {
+            Label(isHome ? "取消首页电台" : "设为首页电台", systemImage: "house")
+        }
+        Button { RadioStationEdit938.shared.askRename(station) } label: {
+            Label("重命名", systemImage: "pencil")
+        }
+        Button { RadioStationEdit938.shared.askEditURL(station) } label: {
+            Label("编辑地址", systemImage: "link")
+        }
+        Button {
+            UIPasteboard.general.string = station.url
+            RadioToast.shared.show("地址已复制")
+        } label: {
+            Label("复制地址", systemImage: "doc.on.doc")
+        }
+        Button(role: .destructive) { RadioDelete660.shared.ask(station) } label: {
+            Label("删除…", systemImage: "trash")
+        }
+    }
+}
+
 private struct RadioToastHost: ViewModifier {
     @ObservedObject private var toast = RadioToast.shared
     @ObservedObject private var del660 = RadioDelete660.shared
+    @ObservedObject private var edit938 = RadioStationEdit938.shared
     @State private var hostID660 = UUID()
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
@@ -100,8 +316,13 @@ private struct RadioToastHost: ViewModifier {
                 Text(t)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 15).padding(.vertical, 8)
                     .radioGlassCapsule(tint: RadioVintage.brown.opacity(0.55))
+                    .frame(maxWidth: 560)
+                    .padding(.horizontal, 24)
                     .padding(.top, 8)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .allowsHitTesting(false)
@@ -113,11 +334,35 @@ private struct RadioToastHost: ViewModifier {
                isPresented: Binding(get: { del660.target != nil && del660.activeHost == hostID660 },
                                     set: { if !$0 { del660.clear() } })) {
             Button("删除", role: .destructive) {
-                if let s = del660.target { RadioStore.shared.remove([s.id]); RadioToast.shared.show("已删除 \(s.name)") }
+                if let s = del660.target {
+                    // 938 删正在播的台先停声清队列，界面同步回待播放
+                    let stopped: Bool = RadioPlayback938.stopIfDeleting([s.id])
+                    RadioStore.shared.remove([s.id])
+                    RadioToast.shared.show(stopped ? "已删除 \(s.name)，播放已停止" : "已删除 \(s.name)")
+                }
                 del660.clear()
             }
             Button("取消", role: .cancel) { del660.clear() }
         } message: { Text("这个电台和它的收藏会一起删除，删除后可通过导入电台重新添加。") }
+        .alert("重命名", isPresented: Binding(
+            get: { edit938.renameTarget != nil && del660.activeHost == hostID660 },
+            set: { if !$0 { edit938.cancelRename() } })) {
+            TextField("台名", text: $edit938.draft).tint(.textSelection833)
+            Button("好") { edit938.commitRename() }
+            Button("取消", role: .cancel) { edit938.cancelRename() }
+        } message: { Text("台名不能为空。") }
+        .alert("编辑地址", isPresented: Binding(
+            get: { edit938.editTarget != nil && del660.activeHost == hostID660 },
+            set: { if !$0 { edit938.cancelEdit() } })) {
+            TextField("流地址", text: $edit938.draft).tint(.textSelection833)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("保存") { edit938.commitEditURL() }
+            Button("取消", role: .cancel) { edit938.cancelEdit() }
+        } message: {
+            Text(edit938.editTarget?.subId != nil
+                 ? "收藏和分组会保留。这个台来自订阅，改地址后会脱离订阅，刷新订阅不会再覆盖它。"
+                 : "收藏和分组会保留，正在播这个台会用新地址继续播。")
+        }
     }
 }
 
@@ -357,6 +602,14 @@ enum RadioInset {
 
 struct RadioGridPage: View {
     let organize: Bool
+    /// 938 主页选分类「查看全部」带进来的初始分类
+    var initialCat938: String = "全部"
+
+    init(organize: Bool, initialCat938: String = "全部") {
+        self.organize = organize
+        self.initialCat938 = initialCat938
+        _cat = State(initialValue: initialCat938)
+    }
     @ObservedObject private var radio = RadioStore.shared
     @ObservedObject private var player = MusicPlayer.shared
     @Environment(\.horizontalSizeClass) private var hSize
@@ -367,8 +620,7 @@ struct RadioGridPage: View {
     @State private var picked: Set<UUID> = []
     @State private var pendingDelete: [UUID] = []
     @State private var askDelete = false
-    @State private var renaming: RadioStation?
-    @State private var newName = ""
+    @State private var showImport938 = false   // 938 空状态添加入口
     /// 1.23.374 更多电台列表 / 网格切换（持久化）；1.23.393 切换入口移进右上三点菜单（竖排 / 网格）
     @AppStorage("radio.more.grid") private var moreGrid = false
     @State private var showMenu556 = false   // 1.23.556 全部电台 ⋯ 改底部弹窗
@@ -437,21 +689,15 @@ struct RadioGridPage: View {
             Button("删除", role: .destructive) { runDelete() }
             Button("取消", role: .cancel) { pendingDelete = [] }
         } message: { Text("选中的电台和它们的收藏会一起删除，删除后可通过导入电台重新添加。") }
-        .alert("重命名", isPresented: renameBinding) {
-            TextField("台名", text: $newName).tint(.textSelection833)
-            Button("好") { if let r = renaming { radio.rename(r.id, newName) }; renaming = nil }
-            Button("取消", role: .cancel) { renaming = nil }
-        }
+        .fullScreenCover(isPresented: $showImport938) { RadioImportSheet() }
         .radioToastHost()
         .environment(\.colorScheme, .dark)
         // 1.23.283 选择 / 删除只作用于当前可见项：换分类（整理页含搜索）时把看不见的已选去掉；分类删空了回到「全部」
         .onChange(of: cat) { _, _ in trimPicked() }
         .onChange(of: q) { _, _ in trimPicked() }
-        .onChange(of: radio.stations.count) { _, _ in resetCatIfGone() }
-    }
-
-    private var renameBinding: Binding<Bool> {
-        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+        // 938 分类变空回全部：不只看台数（移动分类 / 刷新换组台数不变也会变空）
+        .onChange(of: radio.stations) { _, _ in resetCatIfGone() }
+        .onAppear { resetCatIfGone() }
     }
 
     /// 当前可见项里被选中的
@@ -466,7 +712,45 @@ struct RadioGridPage: View {
     }
 
     private func resetCatIfGone() {
-        if cat != "全部" && !categories.contains(cat) { cat = "全部" }
+        // 938 按真实台判空（胶囊列表超 24 时也不误判）
+        if cat != "全部" && !radio.stations.contains(where: { RadioCategory.of($0) == cat }) {
+            cat = "全部"
+        }
+    }
+
+    /// 938 空状态：没台给添加入口，分类空给回全部，搜索无果给清搜索
+    @ViewBuilder private var empty938: some View {
+        VStack(spacing: 10) {
+            Text(radio.stations.isEmpty ? "还没有电台"
+                 : (organize && !q.trimmed.isEmpty ? "没有找到匹配的电台" : "这个分类还没有电台"))
+                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
+            if radio.stations.isEmpty {
+                Button { showImport938 = true } label: {
+                    Label("添加电台", systemImage: "plus")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(RadioStyle.goldInk)
+                        .padding(.horizontal, 17).frame(minHeight: 40)
+                        .background(RadioStyle.gold, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .hit44(2)
+            } else if organize && !q.trimmed.isEmpty {
+                Button("清除搜索") { q = "" }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(RadioStyle.gold)
+                    .buttonStyle(.plain)
+                    .hit44(6)
+            } else {
+                Button("查看全部电台") { cat = "全部" }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(RadioStyle.gold)
+                    .buttonStyle(.plain)
+                    .hit44(6)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 48)
     }
 
     /// 1.23.393 查看全部页：与返回键平行，右边三点菜单（选择 / 竖排 / 网格）；
@@ -481,7 +765,8 @@ struct RadioGridPage: View {
                     if all { picked.subtract(ids) } else { picked.formUnion(ids) }
                 }
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(RadioVintage.cream)
+                .foregroundStyle(RadioVintage.cream.opacity(ids.isEmpty ? 0.4 : 1))
+                .disabled(ids.isEmpty)   // 938 空列表全选点了没反应，灰掉明示
                 .padding(.horizontal, 14).frame(minHeight: 38)
                 .radioGlassCapsule(tint: RadioVintage.glassTint)
                 .buttonStyle(.plain)
@@ -626,11 +911,7 @@ struct RadioGridPage: View {
                 if pair.offset > 0 { RadioRowDivider(leading: 64, trailing: 0) }
                 row671(pair.element, playing: playingId == pair.element.id)
             }
-            if items.isEmpty {
-                Text(radio.stations.isEmpty ? "还没有电台" : "这个分类还没有电台")
-                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
-                    .padding(.top, 48)
-            }
+            if items.isEmpty { empty938 }
         }
     }
 
@@ -642,45 +923,56 @@ struct RadioGridPage: View {
         let playingId: UUID? = radio.station(for: player.current)?.id
         return RadioGrid(items: items, columns: layout.0, horizontalPadding: 0) { s in
             Button { RadioToast.shared.showIf(RadioPlay.tap(s)) } label: {
-                RadioStationTile(name: s.name, playing: playingId == s.id) { side in
+                // 938 当前台失败 / 重连 / 连接中在图块下显状态字
+                RadioStationTile(name: s.name, detail: RadioPlayback938.statusText(for: s.id),
+                                 playing: playingId == s.id) { side in
                     RadioLogo(station: s, size: side, corner671: 20)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .lockedContextMenu { RadioStationMenu(station: s, onRename: { newName = s.name; renaming = s }) }
+            .lockedContextMenu { RadioStationMenu938(station: s) }
             .accessibilityLabel(playingId == s.id && player.playing ? "暂停 \(s.name)" : "播放 \(s.name)")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
-        .overlay {
-            if items.isEmpty {
-                Text(radio.stations.isEmpty ? "还没有电台" : (organize ? "没有找到匹配的电台" : "这个分类还没有电台"))
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
-                    .padding(.top, 48)
-            }
-        }
+        .overlay { if items.isEmpty { empty938 } }
     }
 
     /// 803 全部电台列表行统一 RadioStationRow（台标50圆角12/名16/detail13/播放钮36烟灰圆/行高68；
     /// 容器已有 20 边距，行边距 0）；点行/点播放钮同为播放暂停，长按菜单不变
     private func row671(_ s: RadioStation, playing: Bool) -> some View {
         RadioStationRow(name: s.name,
-                        detail: playing ? "正在播放" : RadioCategory.of(s) + " · 直播",
+                        // 938 失败显错误字（点行重试），重连 / 连接中如实显
+                        detail: RadioPlayback938.statusText(for: s.id) ?? (RadioCategory.of(s) + " · 直播"),
                         isPlaying: playing, paused: !player.playing,
                         horizontalPadding: 0,
                         logo: { RadioLogo(station: s, size: 50, corner671: 12) },
                         onPlay: { RadioToast.shared.showIf(RadioPlay.tap(s)) })
-        .lockedContextMenu { RadioStationMenu(station: s, onRename: { newName = s.name; renaming = s }) }
+        .lockedContextMenu { RadioStationMenu938(station: s) }
     }
 
     /// 1.23.559 选择模式底部操作栏：收藏 / 移动分类 / 删除 N 个（红字，代码包 10）
     private var selectBar: some View {
         let chosen: Set<UUID> = visiblePicked
         let n: Int = chosen.count
-        return HStack(spacing: 4) {
+        return VStack(spacing: 6) {
+            // 938 灰钮写因：没选台时明说先点选
+            if n == 0 {
+                Text("先点选电台，才能收藏、移动分类或删除")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .radioGlassCapsule(tint: RadioVintage.brown.opacity(0.55))
+            }
+            selectBarRow938(chosen: chosen, n: n)
+        }
+    }
+
+    private func selectBarRow938(chosen: Set<UUID>, n: Int) -> some View {
+        HStack(spacing: 4) {
             barBtn559("heart", "收藏", enabled: n > 0, red: false) { favPicked559() }
             LockedMenu {
                 ForEach(moveTargets559, id: \.self) { c in
@@ -734,8 +1026,10 @@ struct RadioGridPage: View {
     private func favPicked559() {
         let ids: Set<UUID> = visiblePicked
         guard !ids.isEmpty else { return }
-        for id in ids where !radio.isFav(id) { radio.toggleFav(id) }
-        RadioToast.shared.show("已收藏 \(ids.count) 个电台")
+        // 938 只报新收藏的个数，全已收藏明说
+        let fresh: [UUID] = ids.filter { !radio.isFav($0) }
+        for id in fresh { radio.toggleFav(id) }
+        RadioToast.shared.show(fresh.isEmpty ? "选中的电台都已经收藏了" : "已收藏 \(fresh.count) 个电台")
         picked = []
     }
 
@@ -762,13 +1056,7 @@ struct RadioGridPage: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
-        .overlay {
-            if items.isEmpty {
-                Text(radio.stations.isEmpty ? "还没有电台" : "这个分类还没有电台")
-                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
-                    .padding(.top, 48)
-            }
-        }
+        .overlay { if items.isEmpty { empty938 } }
     }
 
     private func selectCell559(_ s: RadioStation, side: CGFloat) -> some View {
@@ -855,11 +1143,12 @@ struct RadioGridPage: View {
         pendingDelete = []
         guard !ids.isEmpty else { return }
         let first: String = radio.stations.first(where: { $0.id == ids[0] })?.name ?? ""
-        let wasPlaying: Bool = radio.station(for: player.current).map { ids.contains($0.id) } ?? false
+        // 938 含正在播的台先停声清队列（原 pause 后队列 / 迷你条还指着删掉的台）
+        let stopped: Bool = RadioPlayback938.stopIfDeleting(Set(ids))
         withAnimation(.snappy) { radio.remove(Set(ids)) }
-        if wasPlaying { player.pause() }
         endSelect()
-        RadioToast.shared.show(ids.count > 1 ? "已删除 \(ids.count) 个电台" : "已删除 \(first)")
+        let base: String = ids.count > 1 ? "已删除 \(ids.count) 个电台" : "已删除 \(first)"
+        RadioToast.shared.show(stopped ? base + "，播放已停止" : base)
     }
 }
 
@@ -894,8 +1183,7 @@ struct RadioOrganize557: View {
     @State private var picked: Set<UUID> = []
     @State private var askDelete = false
     @State private var showSort = false
-    @State private var renaming: RadioStation?
-    @State private var newName = ""
+    @State private var showImport938 = false   // 938 空状态添加入口
     @FocusState private var searchFocused803: Bool
 
     private var categories: [String] { RadioCategory.ordered(radio.stations) }
@@ -938,24 +1226,22 @@ struct RadioOrganize557: View {
             Button("删除", role: .destructive) { runDelete() }
             Button("取消", role: .cancel) {}
         } message: { Text("选中的电台和它们的收藏会一起删除，删除后可通过导入电台重新添加。") }
-        .alert("重命名", isPresented: renameBinding) {
-            TextField("台名", text: $newName).tint(.textSelection833)
-            Button("好") { if let r = renaming { radio.rename(r.id, newName) }; renaming = nil }
-            Button("取消", role: .cancel) { renaming = nil }
-        }
+        .fullScreenCover(isPresented: $showImport938) { RadioImportSheet() }
         .radioToastHost()
         .environment(\.colorScheme, .dark)
         .onAppear { MusicPresence.shared.setHideMini672(true) }    // 672 操作栏替换迷你播放条
         .onDisappear { MusicPresence.shared.setHideMini672(false) }
         .onChange(of: cat) { _, _ in picked = chosen }
         .onChange(of: q) { _, _ in picked = chosen }
-        .onChange(of: radio.stations.count) { _, _ in
-            if cat != "全部" && !categories.contains(cat) { cat = "全部" }
-        }
+        // 938 分类变空回全部（移动分类 / 刷新换组台数不变也算）
+        .onChange(of: radio.stations) { _, _ in resetCat938() }
+        .onAppear { resetCat938() }
     }
 
-    private var renameBinding: Binding<Bool> {
-        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    private func resetCat938() {
+        if cat != "全部" && !radio.stations.contains(where: { RadioCategory.of($0) == cat }) {
+            cat = "全部"
+        }
     }
 
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
@@ -964,7 +1250,8 @@ struct RadioOrganize557: View {
                 if allPicked { picked.subtract(list.map(\.id)) } else { picked.formUnion(list.map(\.id)) }
             }
             .font(.system(size: 15))
-            .foregroundStyle(.white)
+            .foregroundStyle(.white.opacity(list.isEmpty ? 0.4 : 1))
+            .disabled(list.isEmpty)
             .fixedSize()
             .buttonStyle(.plain)
             .hit44(6)
@@ -1014,11 +1301,39 @@ struct RadioOrganize557: View {
             }
             .onMove { from, to in move672(from, to) }   // 672 右侧拖动排序，顺序落盘
             if items.isEmpty {
-                Text(radio.stations.isEmpty ? "还没有电台" : "没有找到匹配的电台")
-                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
-                    .frame(maxWidth: .infinity).padding(.vertical, 36)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                // 938 空状态有出口：没台添加、搜索无果清搜索、分类空回全部
+                VStack(spacing: 10) {
+                    Text(radio.stations.isEmpty ? "还没有电台"
+                         : (!q.trimmed.isEmpty ? "没有找到匹配的电台" : "这个分类还没有电台"))
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+                    if radio.stations.isEmpty {
+                        Button { showImport938 = true } label: {
+                            Label("添加电台", systemImage: "plus")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(RadioStyle.goldInk)
+                                .padding(.horizontal, 17).frame(minHeight: 40)
+                                .background(RadioStyle.gold, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .hit44(2)
+                    } else if !q.trimmed.isEmpty {
+                        Button("清除搜索") { q = "" }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(RadioStyle.gold)
+                            .buttonStyle(.plain)
+                            .hit44(6)
+                    } else {
+                        Button("查看全部电台") { cat = "全部" }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(RadioStyle.gold)
+                            .buttonStyle(.plain)
+                            .hit44(6)
+                    }
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 36)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
@@ -1052,13 +1367,18 @@ struct RadioOrganize557: View {
                 HStack(spacing: 7) {
                     Text(s.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                         .lineLimit(1)
-                    if playing { RadioLivePill(small: true) }
+                    // 938 失败 / 重连不亮 LIVE
+                    if playing && player.error == nil && player.radioReconnect933 == 0 && player.playing {
+                        RadioLivePill(small: true)
+                    }
                     if radio.isFav(s.id) {
                         Image(systemName: "heart.fill").font(.system(size: 11))
                             .foregroundStyle(Color(red: 1, green: 0.42, blue: 0.46))
                     }
                 }
-                Text(RadioCategory.of(s)).font(.system(size: 12))
+                // 938 当前台失败显错误字，其余显分类
+                Text(RadioPlayback938.statusText(for: s.id) ?? RadioCategory.of(s))
+                    .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -1066,7 +1386,7 @@ struct RadioOrganize557: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
         .onTapGesture { if on { picked.remove(s.id) } else { picked.insert(s.id) } }
-        .lockedContextMenu { RadioStationMenu(station: s, onRename: { newName = s.name; renaming = s }) }
+        .lockedContextMenu { RadioStationMenu938(station: s) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel((on ? "取消选择 " : "选择 ") + s.name)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : [.isButton])
@@ -1075,7 +1395,21 @@ struct RadioOrganize557: View {
 
     private var actionBar: some View {
         let n: Int = chosen.count
-        return HStack {
+        return VStack(spacing: 6) {
+            // 938 灰钮写因：没选台时明说先点选（排序不用选台，照常可用）
+            if n == 0 {
+                Text("先点选电台，才能收藏、移动分类或删除")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .radioGlassCapsule(tint: RadioVintage.brown.opacity(0.55))
+            }
+            actionBarRow938(n)
+        }
+    }
+
+    private func actionBarRow938(_ n: Int) -> some View {
+        HStack {
             barBtn("heart", "收藏", enabled: n > 0) { favPicked() }
             moveMenu(n)
             barBtn("arrow.up.arrow.down", "排序", enabled: true) { showSort = true }
@@ -1131,8 +1465,9 @@ struct RadioOrganize557: View {
     private func favPicked() {
         let ids: Set<UUID> = chosen
         guard !ids.isEmpty else { return }
-        for id in ids where !radio.isFav(id) { radio.toggleFav(id) }
-        RadioToast.shared.show("已收藏 \(ids.count) 个电台")
+        let fresh: [UUID] = ids.filter { !radio.isFav($0) }
+        for id in fresh { radio.toggleFav(id) }
+        RadioToast.shared.show(fresh.isEmpty ? "选中的电台都已经收藏了" : "已收藏 \(fresh.count) 个电台")
         picked = []
     }
 
@@ -1148,11 +1483,11 @@ struct RadioOrganize557: View {
     private func runDelete() {
         let ids: Set<UUID> = chosen
         guard !ids.isEmpty else { return }
-        let wasPlaying: Bool = radio.station(for: player.current).map { ids.contains($0.id) } ?? false
+        let stopped: Bool = RadioPlayback938.stopIfDeleting(ids)
         withAnimation(.snappy) { radio.remove(ids) }
-        if wasPlaying { player.pause() }
         picked = []
-        RadioToast.shared.show("已删除 \(ids.count) 个电台")
+        RadioToast.shared.show(stopped ? "已删除 \(ids.count) 个电台，播放已停止"
+                                       : "已删除 \(ids.count) 个电台")
     }
 }
 
@@ -1200,7 +1535,8 @@ enum RadioCategory {
         return found
     }
 
-    /// 有台的分类：关键词类按固定顺序在前，其余分组按台数多到少，「其他」最后；最多 24 个
+    /// 有台的分类：关键词类按固定顺序在前，其余分组按台数多到少，「其他」最后。
+    /// 938 不再封顶 24：超出的分类原先胶囊里根本选不到（横滑 / 换行能容纳全部）
     static func ordered(_ stations: [RadioStation]) -> [String] {
         var count: [String: Int] = [:]
         for s in stations { count[of(s), default: 0] += 1 }
@@ -1212,7 +1548,7 @@ enum RadioCategory {
         }
         var out: [String] = head + rest.map(\.key)
         if (count[other] ?? 0) > 0 { out.append(other) }
-        return Array(out.prefix(24))
+        return out
     }
 }
 
@@ -1226,6 +1562,7 @@ struct RadioFavoritesPage: View {
     @Environment(\.horizontalSizeClass) private var hSize
     @State private var width: CGFloat = 0
     @State private var hotIDs672: [UUID] = []
+    @State private var showImport938 = false   // 938 空状态添加入口
 
     /// 672 热门候选（未收藏的真实台）；换一批只换展示顺序，不造假台
     private var hot672: [RadioStation] {
@@ -1262,9 +1599,10 @@ struct RadioFavoritesPage: View {
         .navigationBarBackButtonHidden(true)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar { toolbarItems672 }
+        .fullScreenCover(isPresented: $showImport938) { RadioImportSheet() }
         .radioToastHost()
         .environment(\.colorScheme, .dark)
-        .onAppear { if hotIDs672.isEmpty { shuffleHot672() } }
+        .onAppear { if hotIDs672.isEmpty { shuffleHot672(initial938: true) } }
     }
 
     @ToolbarContentBuilder private var toolbarItems672: some ToolbarContent {
@@ -1293,8 +1631,23 @@ struct RadioFavoritesPage: View {
         }
     }
 
-    private func shuffleHot672() {
-        hotIDs672 = radio.stations.filter { !radio.isFav($0.id) }.shuffled().prefix(8).map(\.id)
+    private func shuffleHot672(initial938: Bool = false) {
+        let pool: [RadioStation] = radio.stations.filter { !radio.isFav($0.id) }
+        // 938 就这些台时明说，不装换了一批；多于一批时保证换出的集合不同
+        if pool.count <= 8 {
+            hotIDs672 = pool.map(\.id)
+            if !pool.isEmpty && !initial938 {
+                RadioToast.shared.show("热门电台就这些了（共 \(pool.count) 台）")
+            }
+            return
+        }
+        let shown: Set<UUID> = Set(hot672.map(\.id))
+        var next: [UUID] = []
+        for _ in 0..<12 {
+            next = pool.shuffled().prefix(8).map(\.id)
+            if Set(next) != shown { break }
+        }
+        hotIDs672 = next
     }
 
     /// 672 空收藏：琥珀心形圆 + 去逛逛（无玻璃卡）
@@ -1307,7 +1660,8 @@ struct RadioFavoritesPage: View {
                 .background(RadioStyle.gold.opacity(0.15), in: Circle())
             Text("还没有收藏的电台").font(.system(size: 19, weight: .heavy))
                 .foregroundStyle(.white).padding(.top, 10)
-            Text("在播放页点 ♡，或在下面点 ＋").font(.system(size: 13))
+            Text(radio.stations.isEmpty ? "先添加电台，再收藏喜欢的台" : "在播放页点 ♡，或在下面点 ＋")
+                .font(.system(size: 13))
                 .foregroundStyle(.white.opacity(0.6))
             NavigationLink(value: MusicRoute.radio(.more)) {
                 Text("去逛逛电台").font(.system(size: 15, weight: .heavy))
@@ -1318,6 +1672,17 @@ struct RadioFavoritesPage: View {
             }
             .buttonStyle(.plain)
             .padding(.top, 12)
+            // 938 空状态添加入口（没台时「去逛逛」是死路）
+            Button { showImport938 = true } label: {
+                Label("添加电台", systemImage: "plus")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22).frame(height: 44)
+                    .radioGlassCapsule(tint: RadioVintage.glassTint)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 48)
@@ -1338,29 +1703,38 @@ struct RadioFavoritesPage: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(hot) { st in
-                        // 803 图块统一 RadioStationTile（宽92，台标右下金＋直接收藏不变）
-                        RadioStationTile(name: st.name, detail: RadioCategory.of(st)) { side in
-                            RadioLogo(station: st, size: side, corner671: 20)
-                                .overlay(alignment: .bottomTrailing) {
-                                    Button {
-                                        withAnimation(.snappy) { radio.toggleFav(st.id) }
-                                        RadioToast.shared.show("已收藏 \(st.name)")
-                                    } label: {
-                                        Image(systemName: "plus")
-                                            .font(.system(size: 13, weight: .heavy))
-                                            .foregroundStyle(RadioStyle.goldInk)
-                                            .frame(width: 28, height: 28)
-                                            .background(RadioStyle.gold, in: Circle())
-                                            .shadow(color: .black.opacity(0.4), radius: 3, y: 2)
-                                            .frame(width: 44, height: 44, alignment: .bottomTrailing)
-                                            .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .offset(x: 6, y: 6)
-                                    .accessibilityLabel("收藏 \(st.name)")
-                                }
+                        // 938 整块可点播放（原只有右下 ＋ 能点）；＋ 收藏钮盖在上面单独响应
+                        Button { RadioToast.shared.showIf(RadioPlay.tap(st)) } label: {
+                            RadioStationTile(name: st.name,
+                                             detail: RadioPlayback938.statusText(for: st.id) ?? RadioCategory.of(st),
+                                             playing: radio.station(for: player.current)?.id == st.id) { side in
+                                RadioLogo(station: st, size: side, corner671: 20)
+                            }
+                            .frame(width: 92)
+                            .contentShape(Rectangle())
                         }
-                        .frame(width: 92)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("播放 \(st.name)")
+                        .overlay(alignment: .topTrailing) {
+                            // ＋ 贴台标右下：图块宽92、台标占满宽，顶距 92-44+6
+                            Button {
+                                withAnimation(.snappy) { radio.toggleFav(st.id) }
+                                RadioToast.shared.show("已收藏 \(st.name)")
+                            } label: {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 13, weight: .heavy))
+                                    .foregroundStyle(RadioStyle.goldInk)
+                                    .frame(width: 28, height: 28)
+                                    .background(RadioStyle.gold, in: Circle())
+                                    .shadow(color: .black.opacity(0.4), radius: 3, y: 2)
+                                    .frame(width: 44, height: 44, alignment: .bottomTrailing)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: 6, y: 54)
+                            .accessibilityLabel("收藏 \(st.name)")
+                        }
+                        .lockedContextMenu { RadioStationMenu938(station: st) }
                     }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 8)
@@ -1375,10 +1749,11 @@ struct RadioFavoritesPage: View {
         let playingId: UUID? = radio.station(for: player.current)?.id
         return RadioGrid(items: radio.favStations, columns: cols672) { s in
             Button { RadioToast.shared.showIf(RadioPlay.tap(s)) } label: {
-                RadioStationTile(name: s.name, playing: playingId == s.id) { side in
+                RadioStationTile(name: s.name, detail: RadioPlayback938.statusText(for: s.id),
+                                 playing: playingId == s.id) { side in
                     RadioLogo(station: s, size: side, corner671: 20)
                         .overlay(alignment: .bottomTrailing) {
-                            if playingId == s.id {
+                            if playingId == s.id && player.error == nil {
                                 RadioLevel(color: .white, on: player.playing, bars: 4, height: 11)
                                     .padding(.horizontal, 7).padding(.vertical, 6)
                                     .background(Color.black.opacity(0.45), in: Capsule())
@@ -1389,7 +1764,7 @@ struct RadioFavoritesPage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .lockedContextMenu { RadioStationMenu(station: s) }
+            .lockedContextMenu { RadioStationMenu938(station: s) }
             .accessibilityLabel(playingId == s.id && player.playing ? "暂停 \(s.name)" : "播放 \(s.name)")
         }
         .padding(.top, 16)
@@ -1410,7 +1785,18 @@ struct RadioSubsPage: View {
     @State private var renaming: RadioSub?
     @State private var newName = ""
     @State private var deleting: RadioSub?   // 557/672 左滑删除先确认写清后果
-    @State private var failed672: Set<UUID> = []
+    @State private var viewing938: RadioSub?   // 938 点卡看这个订阅含的台
+    /// 938 刷新失败红点落盘：原只存页面 @State，离页再回来红点自己没了像已自愈
+    @State private var failed672: Set<UUID> = RadioSubsPage.loadFailed938()
+
+    private static let failedKey938 = "radio.subs.failed938"
+    private static func loadFailed938() -> Set<UUID> {
+        Set((UserDefaults.standard.stringArray(forKey: failedKey938) ?? [])
+            .compactMap { UUID(uuidString: $0) })
+    }
+    private func saveFailed938() {
+        UserDefaults.standard.set(failed672.map(\.uuidString), forKey: Self.failedKey938)
+    }
 
     var body: some View {
         List {
@@ -1446,14 +1832,35 @@ struct RadioSubsPage: View {
         .sheet(isPresented: $adding) {
             AddSourceSheet672 { url, name in await addSub672(url, name) }
         }
+        .sheet(item: $viewing938) { s in
+            RadioSubStations938(sub: s) { viewing938 = nil }
+        }
         .alert("订阅名称", isPresented: renameBinding) {
             TextField("名称", text: $newName).tint(.textSelection833)
-            Button("好") { if let r = renaming { radio.renameSub(r.id, newName) }; renaming = nil }
+            Button("好") {
+                if let r = renaming {
+                    radio.renameSub(r.id, newName)
+                    // 938 清空明说后果（恢复自动名称），不静默
+                    RadioToast.shared.show(newName.trimmed.isEmpty
+                        ? "名称已清空，恢复自动名称"
+                        : "已重命名为「\(newName.trimmed)」")
+                }
+                renaming = nil
+            }
             Button("取消", role: .cancel) { renaming = nil }
         }
         .alert("删除这个订阅源？", isPresented: deleteBinding) {
             Button("删除", role: .destructive) {
-                if let d = deleting { radio.removeSub(d.id); RadioToast.shared.show("已删除订阅源") }
+                if let d = deleting {
+                    // 938 删订阅若含正在播且未收藏的台，先停声清队列（收藏台保留不打断）
+                    let doomed: Set<UUID> = Set(radio.stations
+                        .filter { $0.subId == d.id && !radio.isFav($0.id) }.map(\.id))
+                    let stopped: Bool = RadioPlayback938.stopIfDeleting(doomed)
+                    radio.removeSub(d.id)
+                    failed672.remove(d.id)
+                    saveFailed938()
+                    RadioToast.shared.show(stopped ? "已删除订阅源，播放已停止" : "已删除订阅源")
+                }
                 deleting = nil
             }
             Button("取消", role: .cancel) { deleting = nil }
@@ -1462,6 +1869,14 @@ struct RadioSubsPage: View {
         }
         .radioToastHost()
         .environment(\.colorScheme, .dark)
+        .onAppear {
+            // 938 清掉已不存在订阅的失败记录，红点只挂真实订阅
+            let alive: Set<UUID> = Set(radio.subs.map(\.id))
+            if !failed672.isSubset(of: alive) {
+                failed672 = failed672.intersection(alive)
+                saveFailed938()
+            }
+        }
     }
 
     private var total672: Int { radio.subs.reduce(0) { $0 + radio.stationCount(sub: $1.id) } }
@@ -1526,6 +1941,8 @@ struct RadioSubsPage: View {
     }
 
     private func card672(_ s: RadioSub) -> some View {
+        // 938 整卡可点看含台；刷新钮盖在右上单独响应，不连带开列表
+        Button { viewing938 = s } label: {
         HStack(spacing: 12) {
             Image(systemName: "dot.radiowaves.up.forward")
                 .font(.system(size: 18, weight: .semibold))
@@ -1540,29 +1957,42 @@ struct RadioSubsPage: View {
                     .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(s.updated != nil && !failed672.contains(s.id) ? Color.green : Color.red)
+                        .fill(failed672.contains(s.id) ? Color.red
+                              : (s.updated != nil ? Color.green : Color.white.opacity(0.35)))
                         .frame(width: 7, height: 7)
                     Text(status672(s))
                 }
                 .font(.system(size: 12)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
             }
             Spacer(minLength: 8)
-            refreshButton672(s)
+            Color.clear.frame(width: 38, height: 38)   // 给刷新钮留位
         }
         .padding(14)
         .background(Color(red: 0.08, green: 0.05, blue: 0.04).opacity(0.55),
                     in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("点按查看包含的电台")
+        .overlay(alignment: .trailing) {
+            refreshButton672(s).padding(.trailing, 14)
+        }
         .lockedContextMenu {
             Button { Task { await refresh(s.id) } } label: { Label("刷新", systemImage: "arrow.clockwise") }
             Button { newName = RadioStore.subTitle(s); renaming = s } label: { Label("重命名", systemImage: "pencil") }
-            Button { UIPasteboard.general.string = s.url } label: { Label("复制链接", systemImage: "doc.on.doc") }
+            Button {
+                UIPasteboard.general.string = s.url
+                RadioToast.shared.show("订阅链接已复制")
+            } label: { Label("复制链接", systemImage: "doc.on.doc") }
             Button(role: .destructive) { deleting = s } label: { Label("删除订阅", systemImage: "trash") }
         }
     }
 
     private func status672(_ s: RadioSub) -> String {
         let count: Int = radio.stationCount(sub: s.id)
+        if busy.contains(s.id) { return "\(count) 台 · 正在更新…" }
+        // 938 失败不只红点，字也明说
+        if failed672.contains(s.id) { return "\(count) 台 · 更新失败，点刷新重试" }
         guard let d = s.updated else { return "\(count) 台 · 还没有更新" }
         return "\(count) 台 · \(d.formatted(.relative(presentation: .named)))更新"
     }
@@ -1591,9 +2021,16 @@ struct RadioSubsPage: View {
         do {
             let n: Int = try await radio.refresh(id)
             failed672.remove(id)
-            RadioToast.shared.show("已更新 \(n) 个电台")
+            saveFailed938()
+            // 938 刷新把正在播的台换没了要停声明说
+            if RadioPlayback938.stopOrphan() {
+                RadioToast.shared.show("已更新 \(n) 个电台，正在播的台已被移除，播放已停止")
+            } else {
+                RadioToast.shared.show("已更新 \(n) 个电台")
+            }
         } catch {
             failed672.insert(id)
+            saveFailed938()
             RadioToast.shared.show("更新失败：\(error.localizedDescription)")
         }
         busy.remove(id)
@@ -1608,20 +2045,109 @@ struct RadioSubsPage: View {
             do { _ = try await radio.refresh(s.id) } catch { failed.insert(s.id) }
         }
         failed672 = failed
+        saveFailed938()
         busy = []
         busyAll = false
-        RadioToast.shared.show(failed.isEmpty ? "订阅已更新" : "\(failed.count) 个订阅更新失败")
+        if RadioPlayback938.stopOrphan() {
+            RadioToast.shared.show("订阅已更新，正在播的台已被移除，播放已停止")
+        } else {
+            RadioToast.shared.show(failed.isEmpty ? "订阅已更新" : "\(failed.count) 个订阅更新失败")
+        }
     }
 
     /// 680 失败原因回给 sheet 内显示（toast 在 sheet 后面看不见），成功 nil
     private func addSub672(_ url: URL, _ name: String?) async -> String? {
         do {
             let n: Int = try await radio.addSub(url.absoluteString, name: name)
-            RadioToast.shared.show("订阅导入了 \(n) 个台")
+            if RadioPlayback938.stopOrphan() {
+                RadioToast.shared.show("订阅导入了 \(n) 个台，正在播的台已被移除，播放已停止")
+            } else {
+                RadioToast.shared.show("订阅导入了 \(n) 个台")
+            }
             return nil
         } catch {
             return error.localizedDescription
         }
+    }
+}
+
+
+/// 938 订阅含台列表：点订阅卡整卡打开，行可点播、长按统一菜单
+private struct RadioSubStations938: View {
+    let sub: RadioSub
+    var onClose: () -> Void
+    @ObservedObject private var radio = RadioStore.shared
+    @ObservedObject private var player = MusicPlayer.shared
+
+    private var stations938: [RadioStation] {
+        radio.stations.filter { $0.subId == sub.id }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(RadioStore.subTitle(sub))
+                        .font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text("\(stations938.count) 个电台 · \(URL(string: sub.url)?.host() ?? sub.url)")
+                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 36, height: 36).smokeGlass(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .hit44(4)
+                .accessibilityLabel("关闭")
+            }
+            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 10)
+            if stations938.isEmpty {
+                VStack(spacing: 8) {
+                    Text("这个订阅里暂时没有电台")
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    Text("回到订阅列表点卡片右边的刷新按钮试试")
+                        .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(stations938.enumerated()), id: \.element.id) { pair in
+                            if pair.offset > 0 { RadioRowDivider(leading: 84, trailing: 16) }
+                            row938(pair.element)
+                        }
+                    }
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+        .frame(maxWidth: 640)
+        .frame(maxWidth: .infinity)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(22)
+        .presentationBackground(Color(red: 0.11, green: 0.10, blue: 0.10))
+        .preferredColorScheme(.dark)
+        .radioToastHost()
+    }
+
+    private func row938(_ s: RadioStation) -> some View {
+        let playing: Bool = radio.station(for: player.current)?.id == s.id
+        return RadioStationRow(name: s.name,
+                               detail: RadioPlayback938.statusText(for: s.id)
+                                   ?? (RadioCategory.of(s) + " · 直播"),
+                               isPlaying: playing, paused: !player.playing,
+                               favorite: radio.isFav(s.id),
+                               logo: { RadioLogo(station: s, size: 50, corner671: 12) },
+                               onPlay: { RadioToast.shared.showIf(RadioPlay.tap(s)) })
+        .lockedContextMenu { RadioStationMenu938(station: s) }
     }
 }
 
@@ -1651,11 +2177,15 @@ private struct AddSourceSheet672: View {
 
             HStack(spacing: 8) {
                 TextField("https://…/xxx.m3u", text: $link).tint(.textSelection833)
+                    .disabled(busy672)   // 938 添加中不改输入，结果对得上
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .focused($focused)
                     .submitLabel(.done)
                     .onSubmit { submit672() }
-                Button("粘贴") { link = UIPasteboard.general.string ?? link }
+                Button("粘贴") {
+                    if let s = UIPasteboard.general.string, !s.trimmed.isEmpty { link = s.trimmed; error672 = nil }
+                    else { error672 = "剪贴板是空的，先复制 M3U 链接再粘贴" }   // 933 空剪贴板明说
+                }
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(RadioStyle.gold)
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -1663,12 +2193,14 @@ private struct AddSourceSheet672: View {
                                 in: RoundedRectangle(cornerRadius: 10))
                     .buttonStyle(.plain)
                     .hit44(4)
+                    .disabled(busy672)
             }
             .padding(.leading, 14).padding(.trailing, 8).frame(height: 50)
             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
             .padding(.top, 8)
 
             TextField("名称（可不填，自动读取）", text: $name).tint(.textSelection833)
+                .disabled(busy672)
                 .padding(.horizontal, 14).frame(height: 50)
                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                 .submitLabel(.done)
@@ -1691,8 +2223,12 @@ private struct AddSourceSheet672: View {
 
             Button { submit672() } label: {
                 Group {
-                    if busy672 { ProgressView().tint(RadioStyle.goldInk) }
-                    else { Text("添加").font(.system(size: 16, weight: .bold)) }
+                    if busy672 {
+                        HStack(spacing: 8) {
+                            ProgressView().tint(RadioStyle.goldInk)
+                            Text("正在添加…").font(.system(size: 16, weight: .bold))
+                        }
+                    } else { Text("添加").font(.system(size: 16, weight: .bold)) }
                 }
                 .frame(maxWidth: .infinity).frame(height: 50)
                 .foregroundStyle(RadioStyle.goldInk.opacity(url672 == nil ? 0.6 : 1))
@@ -1701,7 +2237,8 @@ private struct AddSourceSheet672: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(url672 == nil || busy672)
+            // 938 灰钮可点写因：链接不对点下去明说（原 disabled 点了没反应）
+            .disabled(busy672)
             .padding(.top, 8)
             Spacer(minLength: 0)
         }
@@ -1710,6 +2247,8 @@ private struct AddSourceSheet672: View {
         .onChange(of: link) { _, _ in error672 = nil }
         .onChange(of: name) { _, _ in error672 = nil }
         .onAppear { focused = true }
+        // 938 添加中不许下滑关页：原关掉后失败原因写在已关的 sheet 里看不见
+        .interactiveDismissDisabled(busy672)
         .presentationDetents([.height(error672 == nil ? 320 : 372)])   // 680 有错误行时加高，不挤添加键
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(22)
@@ -1720,9 +2259,9 @@ private struct AddSourceSheet672: View {
     private func submit672() {
         guard !busy672 else { return }
         guard let url = url672 else {
-            if !link.trimmingCharacters(in: .whitespaces).isEmpty {
-                error672 = "链接格式不对，请粘贴 http / https 开头的 M3U 链接"
-            }
+            error672 = link.trimmingCharacters(in: .whitespaces).isEmpty
+                ? "请先粘贴 M3U 链接"
+                : "链接格式不对，请粘贴 http / https 开头的 M3U 链接"
             return
         }
         busy672 = true
@@ -1803,7 +2342,12 @@ struct RadioSettingsPage: View {
             Button("好", role: .cancel) {}
         } message: { Text(aboutText) }
         .alert("删除全部电台？", isPresented: $askClear) {
-            Button("删除", role: .destructive) { radio.removeAll(); RadioToast.shared.show("已删除全部电台") }
+            Button("删除", role: .destructive) {
+                // 938 删全部含正在播的台先停声清队列
+                let stopped: Bool = RadioPlayback938.stopIfDeleting(Set(radio.stations.map(\.id)))
+                radio.removeAll()
+                RadioToast.shared.show(stopped ? "已删除全部电台，播放已停止" : "已删除全部电台")
+            }
             Button("取消", role: .cancel) {}
         } message: { Text("会清空 \(radio.stations.count) 个电台、\(radio.favs.count) 个收藏和 \(radio.subs.count) 个订阅源，删完电台页是空的。订阅链接和电台之后可以重新导入，这个操作不能撤销。") }
         .radioToastHost()
@@ -1868,6 +2412,7 @@ struct RadioSettingsPage: View {
         var p: RadioPrefs = radio.prefs
         p.quality = i
         radio.setPrefs(p)
+        RadioToast.shared.show("音质已设为「\(RadioPrefs.qualityTitles[i])」，下次换台生效")
     }
 
     private func toggleWiFi() {
@@ -2050,6 +2595,13 @@ struct RadioSortSheet: View {
 
     private var rows: some View {
         List {
+            if order.isEmpty {
+                Text("还没有电台，先添加电台再排序")
+                    .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+                    .frame(maxWidth: .infinity).padding(.vertical, 36)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             ForEach(order) { st in
                 HStack(spacing: 12) {
                     RadioLogo(station: st, size: 44)
@@ -2102,8 +2654,13 @@ struct RadioSortSheet: View {
     }
 
     private func done() {
-        radio.setOrder(order.map(\.id))
-        RadioToast.shared.show("排序已更新")
+        // 938 没改顺序不谎报已更新
+        if order.map(\.id) == radio.stations.map(\.id) {
+            RadioToast.shared.show(order.isEmpty ? "还没有电台" : "顺序没变")
+        } else {
+            radio.setOrder(order.map(\.id))
+            RadioToast.shared.show("排序已更新")
+        }
         dismiss()
     }
 }
@@ -2113,6 +2670,9 @@ struct RadioSortSheet: View {
 /// 1.23.278 保存前探测的结果
 enum RadioProbe: Equatable {
     case ok
+    /// 938 系统 AVPlayer 探不了但 MPV 能播（rtsp 等协议 / ogg / opus 等格式）：
+    /// 明说未验证、允许保存，不再误拒
+    case unverified938(String)
     case fail(String)
     case cancelled
 }
@@ -2120,14 +2680,40 @@ enum RadioProbe: Equatable {
 /// 试听：单独一个小播放器，只连一下流，不进播放队列
 @MainActor
 final class RadioPreview: ObservableObject {
-    enum Phase { case idle, testing, ok, bad }
+    enum Phase { case idle, testing, ok, bad, unverified938 }
     @Published private(set) var state: Phase = .idle
+    /// 933 试听失败的具体原因（原只显「无法连接」）
+    @Published private(set) var reason933: String?
     private var player: AVPlayer?
     private var token = 0
 
+    /// 938 MPV 能播、系统 AVPlayer 探不了的格式（同 MusicPlayer vlcOnly 口径的电台相关项）
+    static let mpvExts938: Set<String> = ["ogg", "oga", "opus", "wma", "ape", "dsf", "dff",
+                                          "wv", "mka", "dts", "thd", "mlp", "tak"]
+    /// 938 这类地址不走 AV 探流：非 http(s) 的流协议（rtsp/rtmp/mms/udp…）
+    /// 或 MPV 格式扩展名，探了必败、还会白等超时
+    static func mpvOnly938(_ u: URL) -> Bool {
+        let scheme: String = u.scheme?.lowercased() ?? ""
+        if scheme != "http" && scheme != "https" { return true }
+        return mpvExts938.contains(u.pathExtension.lowercased())
+    }
+
     func test(_ url: String) {
         stop()
-        guard let u = URL(string: url.trimmed), u.scheme != nil else { state = .bad; return }
+        reason933 = nil
+        let fixed: String = RadioStore.fixupStreamURL938(url.trimmed)
+        guard let u = URL(string: fixed), let scheme = u.scheme?.lowercased(),
+              !(u.host ?? "").isEmpty else {
+            state = .bad; reason933 = "链接格式不对"; return
+        }
+        guard RadioStore.streamSchemes938.contains(scheme) else {
+            state = .bad; reason933 = "不支持这个协议"; return
+        }
+        // 938 系统试听不了这类地址：明说走 MPV、可直接保存，不报无法连接
+        if Self.mpvOnly938(u) {
+            state = .unverified938
+            return
+        }
         token += 1
         let my: Int = token
         state = .testing
@@ -2140,10 +2726,18 @@ final class RadioPreview: ObservableObject {
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard let self, self.token == my else { return }
                 if p.timeControlStatus == .playing { self.state = .ok; return }
-                if p.currentItem?.status == .failed { self.state = .bad; p.pause(); return }
+                if p.currentItem?.status == .failed {
+                    let why: String = Self.reason(p.currentItem?.error)
+                    // 938 格式 AV 不支持但 MPV 能播（如无扩展名 ogg 流）
+                    if why == "不支持这个格式" {
+                        self.state = .unverified938; p.pause(); return
+                    }
+                    self.state = .bad; self.reason933 = why; p.pause(); return
+                }
             }
             guard let self, self.token == my else { return }
             self.state = .bad
+            self.reason933 = "连接超时"
             p.pause()
         }
     }
@@ -2151,10 +2745,19 @@ final class RadioPreview: ObservableObject {
     /// 1.23.278 保存前静音连一下流（不暂停正在放的音乐）：能播 / 失败原因 / 被取消
     func probe(_ url: String) async -> RadioProbe {
         stop()
-        let t: String = url.trimmed
-        guard let u = URL(string: t), let sc = u.scheme?.lowercased(), !sc.isEmpty, (u.host ?? "").isEmpty == false else {
+        let t: String = RadioStore.fixupStreamURL938(url.trimmed)
+        guard let u = URL(string: t), let sc = u.scheme?.lowercased(), (u.host ?? "").isEmpty == false else {
             state = .bad
             return .fail("链接格式不对")
+        }
+        guard RadioStore.streamSchemes938.contains(sc) else {
+            state = .bad
+            return .fail("不支持这个协议")
+        }
+        // 938 MPV 可播、AV 探不了：不白等超时，明说未验证允许保存
+        if Self.mpvOnly938(u) {
+            state = .unverified938
+            return .unverified938("系统探流不了这类地址")
         }
         token += 1
         let my: Int = token
@@ -2172,6 +2775,12 @@ final class RadioPreview: ObservableObject {
             }
             if p.currentItem?.status == .failed {
                 let why: String = Self.reason(p.currentItem?.error)
+                // 938 无扩展名的 ogg/opus 流 AV 只会报格式不支持，MPV 能播：放行明说
+                if why == "不支持这个格式" {
+                    p.pause()
+                    if token == my { player = nil; state = .unverified938 }
+                    return .unverified938(why)
+                }
                 finish(p, my, ok: false)
                 return .fail(why)
             }
@@ -2214,6 +2823,15 @@ final class RadioPreview: ObservableObject {
         player?.pause()
         player = nil
         if state == .testing { state = .idle }
+    }
+
+    /// 933 链接改了：旧试听结果作废（原改链接仍显「可以播放」假成功）
+    func invalidate933() {
+        token += 1
+        player?.pause()
+        player = nil
+        state = .idle
+        reason933 = nil
     }
 }
 
@@ -2276,6 +2894,22 @@ struct RadioImportSheet: View {
         .environment(\.colorScheme, .dark)
         .radioToastHost()
         .onDisappear { preview.stop() }
+        // 938 切 tab 停试听（原切到批量 / 文件试听还在响）
+        .onChange(of: tab557) { _, _ in
+            if preview.state == .testing || preview.state == .ok {
+                preview.invalidate933()
+                testedURL = ""
+                note = "已停止试听"
+            }
+        }
+        // 933 试听后改链接（含粘贴新链接）：旧结果立即作废并明说
+        .onChange(of: url) { _, new in
+            if !testedURL.isEmpty, new.trimmed != testedURL {
+                preview.invalidate933()
+                testedURL = ""
+                note = "链接已改，之前的试听结果作废，请重新试听"
+            }
+        }
         .fileImporter(isPresented: $importFile, allowedContentTypes: Self.m3uTypes, allowsMultipleSelection: false) { r in
             importM3U(r)
         }
@@ -2312,7 +2946,8 @@ struct RadioImportSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(!saveEnabled557)
+                // 938 灰钮可点写因（原 disabled 点了没反应不知缺什么）
+                .disabled(saving)
             }
         }
         .padding(.horizontal, 16)
@@ -2320,7 +2955,15 @@ struct RadioImportSheet: View {
         .padding(.bottom, 5)
     }
 
-    private func back() { dismiss() }
+    private func back() {
+        // 938 保存探流中不关页，结果页要看得见
+        if saving {
+            note = "正在保存，稍等一下"
+            return
+        }
+        preview.stop()
+        dismiss()
+    }
 
     @ViewBuilder private var page: some View { formPage }
 
@@ -2336,7 +2979,10 @@ struct RadioImportSheet: View {
 
     private func saveCurrent557() {
         switch tab557 {
-        case 1: addBatch()
+        case 1:
+            if batchText.trimmed.isEmpty {
+                note = "先粘贴电台列表，再点保存"
+            } else { addBatch() }
         case 2: importFile = true
         default: save()
         }
@@ -2366,7 +3012,7 @@ struct RadioImportSheet: View {
                 nameRow
             }
             .radioGlass(20, tint: RadioVintage.glassTint)
-            Text("支持 MP3、M3U8、AAC 直播链接")
+            Text("支持 MP3、M3U8、AAC、OGG、Opus 和 rtsp 等直播链接")
                 .font(.system(size: 12.5))
                 .foregroundStyle(RadioVintage.cream.opacity(0.6))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2404,9 +3050,8 @@ struct RadioImportSheet: View {
                 .foregroundStyle(RadioVintage.cream.opacity(0.6))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 4)
-            RadioGradientButton(title: "保存电台", amber: true) { addBatch() }
-                .opacity(batchText.trimmed.isEmpty ? 0.45 : 1)
-                .disabled(batchText.trimmed.isEmpty)
+            RadioGradientButton(title: "保存电台", amber: true) { saveCurrent557() }
+                .opacity(batchText.trimmed.isEmpty ? 0.45 : 1)   // 938 灰钮可点写因
         }
     }
 
@@ -2443,6 +3088,8 @@ struct RadioImportSheet: View {
                     if let t = UIPasteboard.general.string, !t.trimmed.isEmpty {
                         url = t.trimmed
                         note = nil
+                    } else {
+                        note = "剪贴板是空的，先复制电台链接再粘贴"   // 933 空剪贴板明说
                     }
                 } label: {
                     HStack(spacing: 4) {
@@ -2504,9 +3151,13 @@ struct RadioImportSheet: View {
     }
 
     private var testRow: some View {
-        VStack(spacing: 8) {
-            Button { runTest() } label: {
-                Label("先试听", systemImage: "play.fill")
+        // 938 试听中有停止键（原只能再点一次重连或关页）
+        let auditioning: Bool = (preview.state == .testing || preview.state == .ok)
+            && testedURL == url.trimmed && !testedURL.isEmpty
+        return VStack(spacing: 8) {
+            Button { auditioning ? stopTest938() : runTest() } label: {
+                Label(auditioning ? "停止试听" : "先试听",
+                      systemImage: auditioning ? "stop.fill" : "play.fill")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)
@@ -2514,8 +3165,15 @@ struct RadioImportSheet: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(auditioning ? "停止试听" : "先试听")
             statusText
         }
+    }
+
+    private func stopTest938() {
+        preview.invalidate933()
+        testedURL = ""
+        note = "已停止试听"
     }
 
     @ViewBuilder private var statusText: some View {
@@ -2529,17 +3187,21 @@ struct RadioImportSheet: View {
     }
 
     private var statusString: String? {
+        // 933 只认当前链接的试听结果
+        guard testedURL == url.trimmed else { return nil }
         switch preview.state {
         case .idle: return nil
-        case .testing: return "正在连接…"
-        case .ok: return "可以播放"
-        case .bad: return "无法连接"
+        case .testing: return "正在连接…（点停止试听可停）"
+        case .ok: return "可以播放，试听中（点停止试听可停）"
+        case .unverified938: return "系统试听不了这类地址，播放时走 MPV，可直接保存（未验证）"
+        case .bad: return "无法连接" + (preview.reason933.map { "：\($0)" } ?? "")
         }
     }
 
     private var statusColor: Color {
         switch preview.state {
         case .ok: return RadioPalette.ok
+        case .unverified938: return RadioVintage.amberLight
         case .bad: return RadioPalette.warn
         default: return RadioPalette.glacier.opacity(0.8)
         }
@@ -2548,39 +3210,60 @@ struct RadioImportSheet: View {
     // MARK: 动作
 
     private func runTest() {
+        if url.trimmed.isEmpty {
+            note = "请先填写电台链接，再试听"
+            return
+        }
         note = nil
-        testedURL = url.trimmed
-        preview.test(url)
+        // 938 没写协议的地址按 http 补全再试听，输入框同步补全后的地址
+        let fixed: String = RadioStore.fixupStreamURL938(url.trimmed)
+        testedURL = fixed
+        if fixed != url.trimmed { url = fixed }
+        preview.test(fixed)
     }
 
     private func save() {
-        let u: String = url.trimmed
-        guard !u.isEmpty else { note = "请填写电台链接"; return }
+        let raw: String = url.trimmed
+        guard !raw.isEmpty else { note = "请填写电台链接"; return }
         guard !saving else { return }
+        // 938 没写协议按 http 补全（同批量导入口径），判重 / 保存都用补全后地址
+        let u: String = RadioStore.fixupStreamURL938(raw)
+        if u != raw {
+            if testedURL == raw { testedURL = u }
+            url = u
+        }
         if let d = radio.duplicate(of: u) {
             preview.stop()
             showSingleDup673(d)
             return
         }
         note = nil
-        let known: Bool = preview.state == .ok && testedURL == u
+        let knownOK: Bool = preview.state == .ok && testedURL == u
+        let knownUnverified: Bool = preview.state == .unverified938 && testedURL == u
         saving = true
         Task { @MainActor in
             var r: RadioProbe = .ok
-            if !known { r = await preview.probe(u) }
+            if knownUnverified {
+                r = .unverified938("系统试听不了这类地址")
+            } else if !knownOK {
+                r = await preview.probe(u)
+            }
             saving = false
             switch r {
             case .cancelled:
                 return
             case .fail(let why):
                 showSingleFail673(u, why)
+            case .unverified938(let why):
+                // 938 探流没通但 MPV 能播：明说未验证，照样保存
+                commit(u, unverified938: why)
             case .ok:
                 commit(u)
             }
         }
     }
 
-    private func commit(_ u: String) {
+    private func commit(_ u: String, unverified938: String? = nil) {
         preview.stop()
         if let d = radio.duplicate(of: u) {
             showSingleDup673(d)
@@ -2595,6 +3278,9 @@ struct RadioImportSheet: View {
         withAnimation(.snappy) {
             phase = .result(RadioImportResult673(recognized: 1, added: [added], duplicates: [],
                                                  failures: [], isSingle: true, category: cat))
+        }
+        if let why = unverified938 {
+            RadioToast.shared.show("系统探流没通（\(why)），这类地址播放时走 MPV，已保存，点播放试试")
         }
     }
 
@@ -2691,8 +3377,13 @@ struct RadioImportSheet: View {
 
     private func open(_ s: RadioStation) {
         if RadioStore.shared.station(for: MusicPlayer.shared.current)?.id != s.id {
-            RadioToast.shared.showIf(RadioPlay.play(s))
+            // 938 起播被拦（如仅 Wi-Fi）留在结果页明说，不关页开一个没放的播放页
+            if let msg = RadioPlay.play(s) {
+                RadioToast.shared.show(msg)
+                return
+            }
         }
+        preview.stop()
         dismiss()
         onOpen?(s)
     }
@@ -2762,6 +3453,7 @@ struct RadioSearchView: View {
     @State private var q = ""
     @State private var category: String? = nil
     @State private var history: [String] = []
+    @State private var showImport938 = false   // 938 空状态添加入口
     @FocusState private var focused: Bool
     /// 台名拼音键缓存（台名 -> 全拼 / 首字母），台增删改名后重算
     @State private var pinyin: [String: String] = [:]
@@ -2824,6 +3516,7 @@ struct RadioSearchView: View {
             .environment(\.colorScheme, .dark)
             .toolbar(.hidden, for: .navigationBar)
             .radioToastHost()
+            .fullScreenCover(isPresented: $showImport938) { RadioImportSheet() }
             .searchSwipeBackRoot518()
             .tapBlankDismissKeyboard801()   // 801 点空白收键盘
             .dynamicTypeSize(.large)
@@ -2844,9 +3537,13 @@ struct RadioSearchView: View {
                 focused = true
             }
         }
-        .onChange(of: radio.stations.count) { _, _ in
-            // 818 当前分类被删空时自动回全部，不停在无结果的残留分类
-            if let c = category, !categories804.contains(c) { category = nil }
+        .onChange(of: radio.stations) { _, _ in
+            // 818/938 当前分类变空自动回全部（移动分类 / 刷新换组台数不变也算，
+            // 按真实台判空，胶囊超 24 时不误判）
+            if let c = category,
+               !radio.stations.contains(where: { RadioCategory.of($0) == c }) {
+                category = nil
+            }
         }
         .task(id: radio.stations.map(\.name).joined(separator: "\n")) {
             let names: [String] = Array(Set(radio.stations.map(\.name)))
@@ -2865,8 +3562,21 @@ struct RadioSearchView: View {
         VStack(alignment: .leading, spacing: 0) {
             RadioSectionHeader(title: "按分类找", trailing: "共 \(radio.stations.count) 台")
             if radio.stations.isEmpty {
-                empty559("还没有电台", "先在电台页添加电台，再回来搜索")
-                    .padding(.horizontal, 20)
+                VStack(spacing: 12) {
+                    empty559("还没有电台", "先添加电台，再回来搜索")
+                    // 938 空状态添加入口（原只让去电台页，本页无路）
+                    Button { showImport938 = true } label: {
+                        Label("添加电台", systemImage: "plus")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(RadioStyle.goldInk)
+                            .padding(.horizontal, 17).frame(minHeight: 40)
+                            .background(RadioStyle.gold, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .hit44(2)
+                }
+                .padding(.horizontal, 20)
             } else {
                 RadioFlow(spacing: 8) {
                     ForEach(categories804, id: \.self) { c in
@@ -2883,13 +3593,14 @@ struct RadioSearchView: View {
                     Button {
                         RadioToast.shared.showIf(RadioPlay.tap(s))
                     } label: {
-                        RadioStationTile(name: s.name, playing: playingId == s.id) { side in
+                        RadioStationTile(name: s.name, detail: RadioPlayback938.statusText(for: s.id),
+                                         playing: playingId == s.id) { side in
                             RadioLogo(station: s, size: side, corner671: 20)
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .lockedContextMenu { RadioStationMenu(station: s) }
+                    .lockedContextMenu { RadioStationMenu938(station: s) }
                     .accessibilityLabel(playingId == s.id && player.playing ? "暂停 \(s.name)" : "播放 \(s.name)")
                 }
             }
@@ -2916,8 +3627,15 @@ struct RadioSearchView: View {
             RadioSectionHeader(title: "\(list.count) 个电台")
 
             if list.isEmpty {
-                empty559("没有找到电台", "换个台名、频率或分类试试")
-                    .padding(.horizontal, 20)
+                VStack(spacing: 12) {
+                    empty559("没有找到电台", "换个台名、频率或分类试试")
+                    Button("清除搜索和分类") { q = ""; category = nil }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(RadioStyle.gold)
+                        .buttonStyle(.plain)
+                        .hit44(6)
+                }
+                .padding(.horizontal, 20)
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { pair in
@@ -2939,14 +3657,20 @@ struct RadioSearchView: View {
                                    record559(trimmed)
                                    RadioToast.shared.showIf(RadioPlay.tap(s))
                                })
-        .lockedContextMenu { RadioStationMenu(station: s) }
+        .lockedContextMenu { RadioStationMenu938(station: s) }
     }
 
     private func sub559(_ s: RadioStation, playing: Bool) -> String {
+        // 938 失败显错误字、重连 / 连接中如实显，优先于节目名
+        if let status = RadioPlayback938.statusText(for: s.id),
+           player.error != nil || player.radioReconnect933 > 0 || player.loading {
+            return status
+        }
         let cat: String = RadioCategory.of(s)
         if playing, let t = player.radioNowTitle, !t.isEmpty {
             return cat + " · 正在播：" + t
         }
+        if playing { return RadioPlayback938.statusText(for: s.id) ?? (cat + " · 直播") }
         return cat + " · 直播"
     }
 

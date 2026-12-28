@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 // MARK: - 1.23.232 漫画 / 电子书 › 删除源文件（网盘上也删）
 // 系列 = 全部卷 / 话的文件（图片文件夹删整个文件夹）；跨来源合并的按各自的源删。全部删掉才从阅读库移除。
@@ -8,10 +9,41 @@ final class ReadDeleteCenter: ObservableObject {
     @Published var pending: ReadBook?
     @Published var busy = false
     @Published var result: String?
+    /// 941 请求代次+归属页：延迟期间切频道/返回/推新页，或归属页离开后，过期确认作废不弹
+    private var requestGen941 = 0
+    private var pendingOwner941: UUID?
+    private var ownerWatch941: AnyCancellable?
 
     /// 长按菜单关掉之后再弹确认（菜单不跳）
     func request(_ b: ReadBook) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.pending = b }
+        requestGen941 += 1
+        let gen = requestGen941
+        // 归属 = 发起时栈顶的漫画页（确认只在该页弹，见 MangaDeleteDialogs940 的栈登记）
+        let owner = MangaPopup579.shared.deleteStack940.last
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, gen == self.requestGen941 else { return }   // 已被新请求/作废取代
+            if let owner, MangaPopup579.shared.deleteStack940.last != owner { return }   // 归属页已离开/不再栈顶（切频道等），作废
+            self.pending = b
+            self.pendingOwner941 = owner
+            self.watchOwner941()
+        }
+    }
+
+    /// 941 归属页离开（切频道/返回，栈登记注销）时清掉未处理的确认，
+    /// 不等用户回来时过期弹出（误点即删源）
+    private func watchOwner941() {
+        ownerWatch941?.cancel()
+        guard let owner = pendingOwner941 else { return }
+        ownerWatch941 = MangaPopup579.shared.$deleteStack940
+            .sink { [weak self] stack in
+                MainActor.assumeIsolated {
+                    guard let self, self.pending != nil, self.pendingOwner941 == owner,
+                          !stack.contains(owner) else { return }
+                    self.requestGen941 += 1
+                    self.pending = nil
+                    self.pendingOwner941 = nil
+                }
+            }
     }
 
     private func groups(_ b: ReadBook) -> [UUID: [RemoteFile]] {
@@ -38,6 +70,9 @@ final class ReadDeleteCenter: ObservableObject {
     }
 
     func run(_ b: ReadBook) {
+        requestGen941 += 1   // 941 已确认执行：作废延迟/归属监视，确认不重弹
+        pendingOwner941 = nil
+        ownerWatch941?.cancel(); ownerWatch941 = nil
         busy = true
         Task { @MainActor in
             defer { busy = false }
