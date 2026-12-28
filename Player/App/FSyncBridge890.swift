@@ -21,7 +21,7 @@ import SwiftUI
 
 enum FSyncDomain890: String, CaseIterable {
     case favorites, progress, live, preferences
-    case reading, podcastRadio, stats, manual, sources, library, login, loginRotate
+    case reading, podcastRadio, stats, manual, sources, library, login, loginRotate, folders
     var title890: String {
         switch self {
         case .favorites: return "收藏与歌单"
@@ -36,6 +36,7 @@ enum FSyncDomain890: String, CaseIterable {
         case .library: return "影视扫库"
         case .login: return "网盘登录"
         case .loginRotate: return "轮换型网盘登录"
+        case .folders: return "文件源文件夹"
         }
     }
     // 登录两档默认关（明文凭据进用户 iCloud 文件夹，opt-in，沿用 875 口径）
@@ -43,7 +44,8 @@ enum FSyncDomain890: String, CaseIterable {
     var isLogin890: Bool { self == .login || self == .loginRotate }
     var note890: String? {
         switch self {
-        case .sources: return "只同步地址和账号名，不含密码；另一台设备需逐个重新登录。地址里内嵌的账号密码与签名参数会被剥掉"
+        case .sources: return "只同步地址和账号名，不含密码；另一台设备需逐个重新登录。地址里内嵌的账号密码与签名参数会被剥掉。本机文件源不同步，文件只在本机，别台点了也播不了"
+        case .folders: return "音乐、有声书、漫画与电子书选过的文件夹跟随来源同步到别台；本机文件夹不同步"
         case .preferences: return "只同步白名单偏好（播放、弹幕、阅读目标等），不含密码、令牌与 API 密钥"
         case .live: return "订阅地址可能内嵌账号密码，会明文存入你选择的 iCloud 文件夹"
         case .podcastRadio: return "播客订阅地址与电台地址可能内嵌账号密码，会明文存入你选择的 iCloud 文件夹"

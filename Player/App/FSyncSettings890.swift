@@ -140,10 +140,17 @@ struct FSyncSettingsSection890: View {
             if let warning = bridge.storeWarning890 {
                 PlainRow687(title: "本地同步库", subtitle: warning) { EmptyView() }
             }
-            if FSyncPendingAlign890.libraryEntryCount > 0 {
-                PlainRow687(title: "影视扫库待对齐",
-                            subtitle: "\(FSyncPendingAlign890.libraryEntryCount) 条记录涉及 \(FSyncPendingAlign890.librarySourceCount) 个来源，本机还没有对应来源，对齐后自动同步") {
-                    EmptyView()
+            if FSyncPendingAlign890.libraryEntryCount > 0
+                || !FSyncPendingAlign890.pendingSources952.isEmpty {
+                // 952 列出待对齐来源名 + 一键重建（绕过本机删除意图，
+                // 建待登录占位源后影视/文件夹条目自动对齐落地）
+                PlainRow687(title: "待对齐来源",
+                            subtitle: pendingAlignText952) {
+                    Button("重建来源") {
+                        FSyncPendingAlign890.rebuildPending952()
+                    }
+                    .font(.system(size: SettingsMetrics.valueSize))
+                    .foregroundStyle(.blue)
                 }
                 .id(pendingAlignTick895)
             }
@@ -163,6 +170,15 @@ struct FSyncSettingsSection890: View {
                 }
             }
         }
+    }
+
+    private var pendingAlignText952: String {
+        let names = FSyncPendingAlign890.pendingSources952
+            .map { $0.cfg.name.isEmpty ? $0.cfg.kind : $0.cfg.name }
+        let who = names.isEmpty
+            ? "\(FSyncPendingAlign890.librarySourceCount) 个来源"
+            : names.joined(separator: "、")
+        return "\(FSyncPendingAlign890.libraryEntryCount) 条影视记录涉及 \(who)，本机还没有对应来源。点「重建来源」建好后自动对齐同步，之后在来源里重新登录即可"
     }
 
     private var domainsSection890: some View {
