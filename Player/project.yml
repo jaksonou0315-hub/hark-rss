@@ -1,4 +1,4 @@
-# rerun 929 after runner queue cancel (run 52106982308)
+# rerun 942 after runner queue cancel (run 52216338816)
 name: HarkPlayer
 options:
   projectFormat: xcode16_0
@@ -23,8 +23,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.23.942"
-    CURRENT_PROJECT_VERSION: "1127"
+    MARKETING_VERSION: "1.23.943"
+    CURRENT_PROJECT_VERSION: "1128"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""

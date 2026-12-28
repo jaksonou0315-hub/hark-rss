@@ -223,7 +223,7 @@ struct MusicBookView: View {
                                  onEdit: { edit = a },
                                  onCover: { pickPhoto = true },
                                  onOnlineCover: { onlineCover = true },
-                                 run: { _, a in runMenu555(a) }   // 941 本地宿主延迟必执行，不分型吞动作)
+                                 run: { _, a in runMenu555(a) })   // 941 本地宿主延迟必执行，不分型吞动作
                 }
             }
             if let t = episode555, let a = store.album(bid) {
