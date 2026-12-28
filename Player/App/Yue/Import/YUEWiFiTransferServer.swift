@@ -14,6 +14,10 @@ final class YUEWiFiTransferServer {
     private(set) var address: String?
     /// 日志（新在前，最多 200 条）
     private(set) var logs: [String] = []
+    /// 937 本次访问码（每次开启重新生成）；同 Wi-Fi 的人没这个码传不了书
+    private(set) var token937 = ""
+    /// 937 最近一次启动失败原因（端口占用等），页面明说
+    private(set) var lastError937: String?
 
     @ObservationIgnored private var server: YUEHTTPServer?
     @ObservationIgnored private var importObserver: NSObjectProtocol?
@@ -30,8 +34,10 @@ final class YUEWiFiTransferServer {
 
     func start() {
         guard server == nil else { return }
+        lastError937 = nil
+        token937 = String((0..<6).map { _ in "0123456789".randomElement()! })   // 937 6 位访问码
         refreshAddress()
-        let s = YUEHTTPServer(port: Self.port)
+        let s = YUEHTTPServer(port: Self.port, token937: token937)
         s.onLog = { msg in Task { @MainActor in YUEWiFiTransferServer.shared.log(msg) } }
         s.onStateChange = { ready, error in
             Task { @MainActor in YUEWiFiTransferServer.shared.handleState(ready: ready, error: error) }
@@ -43,7 +49,8 @@ final class YUEWiFiTransferServer {
             UIApplication.shared.isIdleTimerDisabled = true
             log("服务已启动" + (address.map { "：\($0)" } ?? "（未检测到 Wi-Fi 地址）"))
         } catch {
-            log("启动失败：\(error.localizedDescription)")
+            lastError937 = "启动失败：\(error.localizedDescription)"
+            log(lastError937!)
             isRunning = false
         }
     }
@@ -61,7 +68,9 @@ final class YUEWiFiTransferServer {
     func toggle(_ on: Bool) { on ? start() : stop() }
 
     func refreshAddress() {
-        address = YUENetworkUtils.wifiIPv4Address().map { "http://\($0):\(Self.port)" }
+        address = YUENetworkUtils.wifiIPv4Address().map {
+            "http://\($0):\(Self.port)/" + (token937.isEmpty ? "" : "?t=\(token937)")   // 937 地址带访问码
+        }
     }
 
     func clearLogs() { logs.removeAll() }
@@ -75,11 +84,13 @@ final class YUEWiFiTransferServer {
 
     private func handleState(ready: Bool, error: String?) {
         if let error {
+            lastError937 = error   // 937 页面明说（端口占用等）
             log(error)
             server = nil
             isRunning = false
             UIApplication.shared.isIdleTimerDisabled = false
         } else if ready {
+            lastError937 = nil
             refreshAddress()
         }
     }

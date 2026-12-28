@@ -37,6 +37,7 @@ enum YUEBridge {
     static func start() {
         guard !started else { return }
         started = true
+        if let n = cacheNotice937 { library.corruptNotice937 = n; library.importError = n }   // 937 损坏明说
         // 原 YueApp.init：注册导入过的自定义字体
         YUEFontManager.shared.registerAllImportedFonts()
         resync()
@@ -66,13 +67,39 @@ enum YUEBridge {
     // MARK: 缓存（drive.json）
 
     private static var cacheURL: URL { YUEFileLocations.documents.appendingPathComponent("drive.json") }
+    /// 937 drive.json 损坏提示（start 时转到 library 明说）；备份失败则暂停写 drive.json
+    private static var cacheNotice937: String?
+    private static var cacheBlocked937 = false
     private static func loadCache() -> [String: YUEBook] {
-        guard let d = try? Data(contentsOf: YUEFileLocations.documents.appendingPathComponent("drive.json")),
-              let m = try? JSONDecoder().decode([String: YUEBook].self, from: d) else { return [:] }
-        return m
+        let url = YUEFileLocations.documents.appendingPathComponent("drive.json")
+        guard let d = try? Data(contentsOf: url) else {
+            if FileManager.default.fileExists(atPath: url.path) {
+                cacheBlocked937 = true
+                cacheNotice937 = "网盘书缓存文件读不出来，已暂停写入以免覆盖原件，请重启 App 再试。"
+            }
+            return [:]
+        }
+        if let m = try? JSONDecoder().decode([String: YUEBook].self, from: d) { return m }
+        // 937 损坏：逐本抢救 + 备份原件 + 明说，不再静默清缓存覆盖
+        var salvaged: [String: YUEBook] = [:]
+        if let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+            for (k, v) in obj {
+                if let data = try? JSONSerialization.data(withJSONObject: v),
+                   let b = try? JSONDecoder().decode(YUEBook.self, from: data) { salvaged[k] = b }
+            }
+        }
+        do {
+            let bak = try YUECorruptBackup937.backup(url)
+            cacheNotice937 = "网盘书缓存文件损坏，已备份原件（\(bak?.lastPathComponent ?? "备份")），抢救回 \(salvaged.count) 本。备份不会自动删除。"
+        } catch {
+            cacheBlocked937 = true
+            cacheNotice937 = "网盘书缓存文件损坏且备份失败（\(error.localizedDescription)），已暂停写入以免覆盖原件，抢救回 \(salvaged.count) 本。"
+        }
+        return salvaged
     }
     private static var cacheSave: Task<Void, Never>?
     private static func saveCache() {
+        guard !cacheBlocked937 else { return }   // 937 损坏未备份：不覆盖原件
         cacheSave?.cancel()
         let m = cache, url = cacheURL
         cacheSave = Task { @MainActor in
@@ -86,11 +113,20 @@ enum YUEBridge {
 
     // MARK: ReadingStore → 阅的 Book
 
+    /// 937 占位章标题：详情目录不再显示「共 0 章」误导，明说打开后解析
+    static let placeholderChapter937 = "打开后解析章节"
+    static func isPlaceholder937(_ b: YUEBook) -> Bool {
+        (b.sourceKey?.hasPrefix("hark|") ?? false) && b.chapters.count == 1
+            && b.chapters[0].title == placeholderChapter937 && b.chapters[0].text.isEmpty && b.chapters[0].href == nil
+    }
+
     /// 还没打开过的网盘书：只有书名 / 作者 / 封面，章节等第一次打开时解析
     private static func placeholder(id: UUID, readId: String, title: String, author: String?, format: YUEBookFormat, added: Date) -> YUEBook {
         var b = YUEBook(id: id, title: title, author: (author?.isEmpty == false ? author! : "未知作者"),
-                        coverHex: YUEBookParser.stableColor(for: title), chapters: [], addedAt: added,
-                        format: format, sourceKey: "hark|" + readId)
+                        coverHex: YUEBookParser.stableColor(for: title),
+                        chapters: [YUEChapter(id: 0, title: placeholderChapter937, text: "")],   // 937 占位章，详情不显共0章
+                        addedAt: added, format: format, sourceKey: "hark|" + readId,
+                        summary: "网盘书，第一次打开时下载并解析章节。")
         let cover = YUEFileLocations.bookDirectoryURL(for: id).appendingPathComponent(driveCoverFile)
         if FileManager.default.fileExists(atPath: cover.path) {
             b.coverFile = driveCoverFile
@@ -143,7 +179,7 @@ enum YUEBridge {
 
     private static func needsCover(_ id: UUID) -> Bool {
         guard let b = library.books.first(where: { $0.id == id }) else { return false }
-        return b.coverFile == nil && b.chapters.isEmpty
+        return b.coverFile == nil && (b.chapters.isEmpty || isPlaceholder937(b))   // 937 占位书也要补封面
     }
 
     private static func enqueueCover(_ id: UUID) {
@@ -178,23 +214,29 @@ enum YUEBridge {
     static func needsOpen(_ id: UUID) -> Bool {
         guard ids.contains(id) else { return false }
         guard let b = library.books.first(where: { $0.id == id }) else { return true }
-        if b.chapters.isEmpty { return true }
+        if b.chapters.isEmpty || isPlaceholder937(b) { return true }   // 937 占位书打开要先下载解析
         if let u = b.fileURL, !FileManager.default.fileExists(atPath: u.path) { return true }   // 解析结果被清掉了
         return false
     }
 
-    static func open(_ id: UUID) async throws -> YUEBook {
+    /// 937 打开网盘书：onProgress937 报下载进度（nil=总量未知/解析中）；cancelOpen937 可取消下载
+    static func open(_ id: UUID, onProgress937: (@MainActor (Double?) -> Void)? = nil) async throws -> YUEBook {
         if !needsOpen(id), let b = library.books.first(where: { $0.id == id }) { return b }
         if let t = inflight[id] { return try await t.value }
-        let t = Task<YUEBook, Error> { @MainActor in try await materialize(id) }
+        let t = Task<YUEBook, Error> { @MainActor in try await materialize(id, onProgress937: onProgress937) }
         inflight[id] = t
         defer { inflight[id] = nil }
-        return try await t.value
+        return try await withTaskCancellationHandler { try await t.value } onCancel: { t.cancel() }
     }
 
-    private static func materialize(_ id: UUID) async throws -> YUEBook {
+    /// 937 取消正在进行的网盘书下载/解析
+    static func cancelOpen937(_ id: UUID) { inflight[id]?.cancel() }
+
+    private static func materialize(_ id: UUID, onProgress937: (@MainActor (Double?) -> Void)? = nil) async throws -> YUEBook {
         guard let s = srcs[id], let r = rid[id] else { throw AppError.message("这本书已不在阅读库里") }
-        let url = try await ReadingFiles.local(s.sid, s.chapter.file)
+        let url = try await ReadingFiles.local(s.sid, s.chapter.file, onProgress937: onProgress937)
+        try Task.checkCancellation()   // 937 下载完、解析前也可取消
+        onProgress937?(nil)
         let fmt = s.format
         let parsed: YUEBook
         do {
@@ -210,7 +252,7 @@ enum YUEBridge {
         b.addedAt = base.addedAt
         b.sourceKey = "hark|" + r
         if !base.author.isEmpty, base.author != "未知作者" { b.author = base.author }
-        if let v = base.summary, !v.isEmpty { b.summary = v }
+        if let v = base.summary, !v.isEmpty, !isPlaceholder937(base) { b.summary = v }   // 937 占位提示不落进真书
         if let v = base.publisher, !v.isEmpty { b.publisher = v }
         if let f = base.coverFile, f != YUEBookParser.coverFileName, f != driveCoverFile || b.coverFile == nil {
             b.coverFile = f; b.coverHex = base.coverHex      // 用户换过的封面 / 原来就有的网盘封面
@@ -283,12 +325,12 @@ enum YUEBridge {
 
     /// 还没打开过的网盘书：书架上的「已读 x%」用 ReadingStore 的进度
     static func placeholderPercent(_ b: YUEBook) -> Double? {
-        guard ids.contains(b.id), b.chapters.isEmpty, let r = rid[b.id], let p = ReadingStore.shared.prog(r) else { return nil }
+        guard ids.contains(b.id), b.chapters.isEmpty || isPlaceholder937(b), let r = rid[b.id], let p = ReadingStore.shared.prog(r) else { return nil }   // 937
         return min(1, max(0, p.percent))
     }
 
     static func didSetProgress(_ b: YUEBook, chapter: Int, offset: Double) {
-        guard let r = rid[b.id], !b.chapters.isEmpty else { return }
+        guard let r = rid[b.id], !b.chapters.isEmpty, !isPlaceholder937(b) else { return }   // 937 占位章不写进度
         var p = ReadingStore.shared.prog(r) ?? ReadProgress()
         if b.format == .pdf {
             p.chapter = 0; p.page = max(0, chapter); p.pages = b.pageCount ?? 0; p.fraction = 0
@@ -321,6 +363,7 @@ enum YUEBridge {
         let b = ReadingStore.shared.book(rb.id) ?? rb
         var r = b.id
         if b.isSeries {
+            guard !b.chapters.isEmpty else { return nil }   // 937 空系列不再越界崩/白屏
             let i = chapter ?? ReadingStore.shared.prog(b.id)?.chapterIndex(in: b) ?? 0
             r = b.id + "#" + b.chapters[min(max(0, i), b.chapters.count - 1)].file.id
         }
@@ -339,28 +382,58 @@ struct YUEBridgeGate<Content: View>: View {
     @ViewBuilder let content: (YUEBook) -> Content
     @State private var ready: YUEBook?
     @State private var failure: String?
+    @State private var progress937: Double? = nil   // 937 下载进度，nil=总量未知/解析中
+    @State private var attempt937 = 0               // 937 重试计数，驱动 .task 重跑
+    @State private var cancelled937 = false
 
     var body: some View {
         if let ready {
             content(ready)
+        } else if !YUEBridge.needsOpen(book.id),
+                  let b = library.books.first(where: { $0.id == book.id }),
+                  !b.chapters.isEmpty, !YUEBridge.isPlaceholder937(b) {
+            content(b)
         } else if !YUEBridge.needsOpen(book.id) {
-            content(library.books.first { $0.id == book.id && !$0.chapters.isEmpty } ?? book)
+            // 937 本地书章节为空：明说，不白屏进阅读器
+            VStack(spacing: 16) {
+                Image(systemName: "book.closed").font(.system(size: 34)).foregroundStyle(.secondary)
+                Text("《\(book.title)》没有可阅读的章节，可能是文件损坏或内容为空。")
+                    .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button("关闭") { dismiss() }
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemBackground).ignoresSafeArea())
         } else {
             VStack(spacing: 16) {
                 if let failure {
                     Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)   // 818 largeTitle@large=34 固定
                     Text(failure).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)   // 818 footnote@large=13 固定
-                    Button("关闭") { dismiss() }
+                    HStack(spacing: 20) {
+                        Button("重试") {   // 937 失败/取消后可重试，不用退出重进
+                            failure = nil; cancelled937 = false; progress937 = nil; attempt937 += 1
+                        }
+                        Button("关闭") { dismiss() }
+                    }
+                    .font(.system(size: 15))
                 } else {
-                    ProgressView()
-                    Text("正在打开《\(book.title)》…").font(.system(size: 13)).foregroundStyle(.secondary)   // 818 同上固定
+                    ProgressView(value: progress937)   // 937 有进度显进度条，未知总量转圈
+                        .frame(width: 220)
+                    Text(progress937.map { "正在下载《\(book.title)》… \(Int($0 * 100))%" }
+                         ?? "正在打开《\(book.title)》…")
+                        .font(.system(size: 13)).foregroundStyle(.secondary)   // 818 同上固定
+                    Button("取消下载") {   // 937 可取消
+                        cancelled937 = true
+                        YUEBridge.cancelOpen937(book.id)
+                    }
+                    .font(.system(size: 15))
                 }
             }
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemBackground).ignoresSafeArea())
             .overlay(alignment: .topLeading) {
-                Button { dismiss() } label: {
+                Button { YUEBridge.cancelOpen937(book.id); dismiss() } label: {
                     Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                         .frame(width: 34, height: 34)
                         .glass(in: Circle(), interactive: true)
@@ -370,9 +443,15 @@ struct YUEBridgeGate<Content: View>: View {
                 .hit44(5)
                 .padding(.horizontal, 16).padding(.top, 6)
             }
-            .task {
-                do { ready = try await YUEBridge.open(book.id) }
-                catch { failure = error.localizedDescription }
+            .task(id: attempt937) {
+                guard ready == nil, failure == nil else { return }
+                do {
+                    ready = try await YUEBridge.open(book.id) { frac in progress937 = frac }
+                } catch is CancellationError {
+                    failure = cancelled937 ? "已取消下载。" : "打开已取消。"
+                } catch {
+                    failure = cancelled937 ? "已取消下载。" : "打开失败：\(error.localizedDescription)"
+                }
             }
         }
     }
@@ -421,20 +500,42 @@ struct YUEBridgeReader: View {
     @Environment(\.dismiss) private var dismiss
     @State private var book: YUEBook?
 
+    @State private var notFound937 = false   // 937 外书找不到时明说，不白屏、不静默关
+    @State private var attempt937 = 0
+
     var body: some View {
         Group {
             if let book {
                 YUEBookReader(book: book)
+            } else if notFound937 {
+                VStack(spacing: 16) {
+                    Image(systemName: "book.closed").font(.system(size: 34)).foregroundStyle(.secondary)
+                    Text("《\(readBook.title)》已不在阅读库里，可能已被删除或文件源已移除。")
+                        .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    HStack(spacing: 20) {
+                        Button("重试") { notFound937 = false; attempt937 += 1 }
+                        Button("关闭") { dismiss() }
+                    }
+                    .font(.system(size: 15))
+                }
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.systemBackground).ignoresSafeArea())
             } else {
-                Color(.systemBackground).ignoresSafeArea()
+                VStack(spacing: 16) {
+                    ProgressView()
+                    Text("正在打开《\(readBook.title)》…").font(.system(size: 13)).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(.systemBackground).ignoresSafeArea())
             }
         }
         .environmentObject(YUEBridge.library)
         .environmentObject(YUEBridge.stats)
         .dynamicTypeSize(.large)   // 二级呈现（阅读器）字号锁定
-        .task {
+        .task(id: attempt937) {
             guard book == nil else { return }
-            if let b = YUEBridge.book(for: readBook, chapter: chapter) { book = b } else { dismiss() }
+            if let b = YUEBridge.book(for: readBook, chapter: chapter) { book = b } else { notFound937 = true }
         }
     }
 }

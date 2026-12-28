@@ -111,6 +111,8 @@ final class RemoteZip: @unchecked Sendable {
                 guard rec.count >= 56, ReadZip.u32(rec, 0) == 0x0606_4b50 else { return nil }
                 total = ReadZip.u64(rec, 32); cdSize = ReadZip.u64(rec, 40); cdOff = ReadZip.u64(rec, 48)
             }
+            // 940 条目数上限防 zip bomb（远程只读目录，不整本下载）
+            guard total <= 20_000 else { return nil }
             guard cdSize > 0, cdSize < 64 * 1024 * 1024 else { return nil }
             let cd: [UInt8]
             if cdOff >= base, cdOff + cdSize <= base + UInt64(t.count) {
@@ -128,7 +130,8 @@ final class RemoteZip: @unchecked Sendable {
 
     /// 读取一个条目
     func data(_ e: ReadZip.Entry) async -> Data? {
-        guard e.csize < 64 * 1024 * 1024 else { return nil }
+        // 940 单条上限：stored 条目 usize/csize 都查，不绕过
+        guard e.csize < 64 * 1024 * 1024, e.usize <= 256 * 1024 * 1024 else { return nil }
         let slack = 1024
         guard let d = await read(e.offset, 30 + Int(e.csize) + slack), d.count >= 30 else { return nil }
         let h = [UInt8](d.prefix(30))
@@ -141,7 +144,8 @@ final class RemoteZip: @unchecked Sendable {
             guard let x = await read(e.offset + UInt64(skip), Int(e.csize)), x.count == Int(e.csize) else { return nil }
             comp = x
         }
-        return try? ReadZip.inflate(comp, e)
+        guard let out = try? ReadZip.inflate(comp, e), out.count <= 256 * 1024 * 1024 else { return nil }
+        return out
     }
 
     var imageEntries: [ReadZip.Entry] {

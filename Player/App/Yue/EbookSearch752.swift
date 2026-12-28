@@ -18,6 +18,7 @@ struct EbookSearch752: View {
     @State private var reading: YUEBook?
     @State private var path752 = NavigationPath()   // 右滑退出只在搜索根页生效，推了详情/作者走系统返回
     @FocusState private var focused: Bool
+    @State private var didAutoFocus937 = false   // 937 只首次进页自动弹键盘，详情返回不重弹
     @Namespace private var zoomNS   // 作者页封面 zoom 转场（本栈自己的 Namespace）
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -27,8 +28,26 @@ struct EbookSearch752: View {
         return library.books.filter { YUEZhFold.contains([$0.title, $0.author], query: trimmed) }
     }
 
+    /// 937 iPad 结果列宽：原恒 3 列 92 宽靠左，iPad 640 容器右半空置；
+    /// 宽容器加列（≥560 五列、≥460 四列，同书架 791 口径），手机 92×128 不变
+    private var columnCount937: Int {
+        let win = Device.windowSize.width
+        let container = min(win > 0 ? win : UIScreen.main.bounds.width, 640)
+        if container >= 560 { return 5 }
+        if container >= 460 { return 4 }
+        return 3
+    }
+    private var coverSize937: CGSize {
+        if columnCount937 == 3 { return CGSize(width: S750(92), height: S750(128)) }
+        let win = Device.windowSize.width
+        let container = min(win > 0 ? win : UIScreen.main.bounds.width, 640)
+        let n = CGFloat(columnCount937)
+        let w = max(0, (container - S750(28) * 2 - S750(29) * (n - 1)) / n)
+        return CGSize(width: w, height: w * 128 / 92)
+    }
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.fixed(S750(92)), spacing: S750(29), alignment: .top), count: 3)
+        Array(repeating: GridItem(.fixed(coverSize937.width), spacing: S750(29), alignment: .top),
+              count: columnCount937)
     }
 
     var body: some View {
@@ -69,7 +88,13 @@ struct EbookSearch752: View {
         .dynamicTypeSize(.large)
         .fullScreenCover(item: $reading) { YUEBookReader(book: $0).environmentObject(stats).dynamicTypeSize(.large) }
         .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true }
+            // 937 返回自动弹键盘修：onAppear 在详情/作者 pop 回来时也触发，
+            // 原每次都重弹键盘盖住结果；只首次进页弹，已推子页也不弹
+            guard !didAutoFocus937 else { return }
+            didAutoFocus937 = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                if path752.isEmpty { focused = true }
+            }
         }
     }
 
@@ -176,7 +201,11 @@ struct EbookSearch752: View {
     @ViewBuilder
     private var content: some View {
         if trimmed.isEmpty {
-            hint(icon: "books.vertical", title: "输入书名或作者", subtitle: "共 \(library.shelfBookCount) 本书")
+            // 937 只有示例书时「共 0 本书」像空库：示例书可搜，明说
+            hint(icon: "books.vertical", title: "输入书名或作者",
+                 subtitle: library.shelfBookCount == 0 && !library.books.isEmpty
+                     ? "书架里只有示例书，可搜示例书名试试"
+                     : "共 \(library.shelfBookCount) 本书")
         } else if results.isEmpty {
             hint(icon: "magnifyingglass", title: "没有找到“\(trimmed)”", subtitle: "换个书名或作者试试")
         } else {
@@ -207,10 +236,10 @@ struct EbookSearch752: View {
                     )
                     .overlay(RoundedRectangle(cornerRadius: EbookSize750.coverRadius, style: .continuous)
                         .strokeBorder(EbookInk750.border, lineWidth: 1))
-                    .frame(width: S750(92), height: S750(128))
+                    .frame(width: coverSize937.width, height: coverSize937.height)
                     .shadow(color: EbookInk750.shadow, radius: S750(6), y: S750(3))
             } else {
-                BookCover750(book: b, size: CGSize(width: S750(92), height: S750(128)))
+                BookCover750(book: b, size: coverSize937)
             }
             Text(b.title)
                 .font(.system(size: S750(14), weight: .semibold))
@@ -223,7 +252,7 @@ struct EbookSearch752: View {
                 .lineLimit(1)
                 .padding(.top, S750(2))
         }
-        .frame(width: S750(92), alignment: .leading)
+        .frame(width: coverSize937.width, alignment: .leading)
         .contentShape(Rectangle())
     }
 

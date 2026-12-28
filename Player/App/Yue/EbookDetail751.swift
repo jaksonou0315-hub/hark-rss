@@ -66,6 +66,8 @@ struct EbookDetailView751: View {
     @State private var coverImg: UIImage?
     @State private var heldBottomHide = false   // 本页是否已 acquire 藏底栏（引用计数配对）
     @State private var fileSize751: String?     // 文件大小后台算好缓存，不在 body 里同步遍历目录
+    @State private var openingChapter937 = false   // 937 点章预打开中（防连点/进度先清）
+    @State private var openChapterError937: String?   // 937 点章打开失败明说，进度不动
     private let previewChapterCount = 3
 
     private var current: YUEBook { library.books.first { $0.id == book.id } ?? book }
@@ -131,6 +133,23 @@ struct EbookDetailView751: View {
                 .dynamicTypeSize(.large).sheetSize623(.large)
         }
         .task(id: b.id) { await loadFileSize751(b) }
+        .alert("打开失败", isPresented: Binding(
+            get: { openChapterError937 != nil },
+            set: { if !$0 { openChapterError937 = nil } })) {
+            Button("好") { openChapterError937 = nil }
+        } message: {
+            Text(openChapterError937 ?? "")
+        }
+    }
+
+    /// 937 桥接占位书（网盘书还没打开解析）章节为空不是「共 0 章」：
+    /// 文案明说打开后解析，不误导成空书/没目录
+    private func isUnparsedBridge937(_ b: YUEBook) -> Bool {
+        b.chapters.isEmpty && YUEBridge.isBridged(b.id)
+    }
+    private func chapterCountText937(_ b: YUEBook) -> String {
+        if isUnparsedBridge937(b) { return "打开后解析目录" }
+        return b.format == .pdf ? "共 \(b.pageCount ?? 0) 页" : "共 \(b.chapters.count) 章"
     }
 
     // MARK: 顶部：模糊封面背景 + 封面 + 书名
@@ -168,7 +187,7 @@ struct EbookDetailView751: View {
                     HStack(spacing: S750(6)) {
                         Chip751(text: b.format.displayName)
                         Chip751(text: "已读 \(percent)%")
-                        Chip751(text: b.format == .pdf ? "共 \(b.pageCount ?? 0) 页" : "共 \(b.chapters.count) 章")
+                        Chip751(text: chapterCountText937(b))
                     }
                     .padding(.top, S750(4))
                 }
@@ -336,13 +355,21 @@ struct EbookDetailView751: View {
         let visible = tocExpanded ? Array(b.chapters.enumerated())
                                   : Array(b.chapters.enumerated().prefix(previewChapterCount))
         return VStack(alignment: .leading, spacing: S750(10)) {
-            DetailHeader751(title: "目录",
-                            trailing: b.format == .pdf ? "共 \(b.pageCount ?? 0) 页" : "共 \(b.chapters.count) 章") {
-                withAnimation(.snappy) { tocExpanded.toggle() }
+            // 937 目录展开钮：原「共 N 章 ›」是展开钮却看不出、≤3 章点了没反应；
+            // 可展开时文案随状态（共 N 章/收起），不可展开只显文案不挂钮
+            if b.chapters.count > previewChapterCount {
+                DetailHeader751(title: "目录",
+                                trailing: tocExpanded ? "收起" : chapterCountText937(b)) {
+                    withAnimation(.snappy) { tocExpanded.toggle() }
+                }
+            } else {
+                DetailHeader751(title: "目录", trailing: chapterCountText937(b), action: nil)
             }
             VStack(spacing: 0) {
                 if b.chapters.isEmpty {
-                    Text("这本书没有目录，可点下方按钮开始阅读。")
+                    Text(isUnparsedBridge937(b)
+                         ? "这本书还没解析，点下方「开始阅读」打开后会自动生成目录。"
+                         : "这本书没有目录，可点下方按钮开始阅读。")
                         .font(.system(size: S750(14)))
                         .foregroundStyle(EbookInk750.secondary)
                         .padding(.vertical, S750(11))
@@ -373,6 +400,8 @@ struct EbookDetailView751: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .disabled(openingChapter937)   // 937 预打开中防连点多章
+                        .opacity(openingChapter937 ? 0.55 : 1)
                         if i != visible.last?.offset { Divider().overlay(EbookInk750.border) }
                     }
                     if b.chapters.count > previewChapterCount {
@@ -404,8 +433,28 @@ struct EbookDetailView751: View {
     }
 
     private func openChapter(_ b: YUEBook, _ c: YUEChapter) {
-        library.update(b, chapter: b.format == .pdf ? (c.pageIndex ?? 0) : c.id, offset: 0)
-        onRead(b)
+        // 937 点章先清进度修：原先写进度（offset 清零）再打开，网盘书下载/解析
+        // 失败时人没进阅读器、原进度却已丢。需预打开的先真打开，成功才写进度
+        // 并进阅读器；失败明说、进度原样保留。已解析本地书打开不会失败，直走。
+        guard !openingChapter937 else { return }
+        let target937 = b.format == .pdf ? (c.pageIndex ?? 0) : c.id
+        if YUEBridge.needsOpen(b.id) {
+            openingChapter937 = true
+            Task { @MainActor in
+                do {
+                    _ = try await YUEBridge.open(b.id)
+                    openingChapter937 = false
+                    library.update(b, chapter: target937, offset: 0)
+                    onRead(b)
+                } catch {
+                    openingChapter937 = false
+                    openChapterError937 = "没能打开《\(b.title)》：\(error.localizedDescription)。阅读进度未改动，可检查网络后重试。"
+                }
+            }
+        } else {
+            library.update(b, chapter: target937, offset: 0)
+            onRead(b)
+        }
     }
 
     // MARK: 底部：收藏 + 继续阅读
@@ -565,20 +614,27 @@ private struct Chip751: View {
 private struct DetailHeader751: View {
     var title: String
     var trailing: String
-    var action: () -> Void
+    var action: (() -> Void)?   // 937 nil=纯文案不挂钮（目录不可展开时不做死钮）
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(title).font(EbookText750.section).foregroundStyle(EbookInk750.primary)
             Spacer()
-            Button(action: action) {
-                HStack(spacing: S750(2)) {
-                    Text(trailing)
-                    Image(systemName: "chevron.right").font(.system(size: S750(11), weight: .semibold))
+            if let action {
+                Button(action: action) {
+                    HStack(spacing: S750(2)) {
+                        Text(trailing)
+                        Image(systemName: "chevron.right").font(.system(size: S750(11), weight: .semibold))
+                    }
+                    .font(.system(size: S750(14)))
+                    .foregroundStyle(EbookInk750.tertiary)
+                    .contentShape(Rectangle())
                 }
-                .font(.system(size: S750(14)))
-                .foregroundStyle(EbookInk750.tertiary)
+                .buttonStyle(.plain)
+            } else {
+                Text(trailing)
+                    .font(.system(size: S750(14)))
+                    .foregroundStyle(EbookInk750.tertiary)
             }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, EbookSize750.margin)
     }

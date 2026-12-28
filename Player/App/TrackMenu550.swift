@@ -15,15 +15,28 @@ final class MusicToast851: ObservableObject {
     @Published private(set) var text: String?
     private var gen = 0
     private init() {}
-    func show(_ t: String) {
+    func show(_ t: String, seconds: Double = 2.2) {
         gen += 1
         let g = gen
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { text = t }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(max(0.5, seconds) * 1_000_000_000))
             guard g == MusicToast851.shared.gen else { return }
             withAnimation(.easeOut(duration: 0.25)) { MusicToast851.shared.text = nil }
         }
+    }
+}
+
+/// 933 详情/菜单「重新读取标签」统一反馈：开始有提示、进度走底部胶囊
+/// （scanning）、结果 toast 明说（原 lastResult 只在频道主页小字，详情零提示）
+@MainActor
+func readTagsToast933(_ tracks: [MusicTrack], title: String) {
+    guard !tracks.isEmpty else { MusicToast851.shared.show("没有可读取标签的内容"); return }
+    MusicToast851.shared.show("正在读取 \(title) 的标签…")
+    Task { @MainActor in
+        await MusicStore.shared.readTags(tracks: tracks, title: title)
+        let st = tracks.first.flatMap { MusicStore.store(folderId: $0.folderId) } ?? MusicStore.shared
+        MusicToast851.shared.show(st.lastResult ?? "\(title)标签读取完成", seconds: 3.5)
     }
 }
 
@@ -50,22 +63,91 @@ final class TrackMenu550Center: ObservableObject {
     }
 
     @Published private(set) var item: Item?
+    /// 935 代次 + 待办任务：关菜单延迟执行的呈现类动作、延迟打开的
+    /// 新菜单都带代次；期间用户又开/关菜单，旧的作废，不迟到弹出
+    /// 盖住新菜单、也不把新菜单清掉。
+    private var gen935 = 0
+    private var pendingShow935: Task<Void, Never>?
+    private var pendingPresent935: Task<Void, Never>?
+    private var gateToken941: UUID?   // 941 MenuGate 持有者 token（原布尔匿名计数）
+    private var lastClose935 = Date.distantPast
 
     func show(_ newItem: Item) {
-        if item == nil { MenuGate.opened() }   // 开着锁后台刷新，菜单不跳
+        gen935 += 1
+        pendingPresent935?.cancel(); pendingPresent935 = nil
+        pendingShow935?.cancel(); pendingShow935 = nil
+        let gen = gen935
+        // 935 已有菜单开着、或刚关不足 0.45 秒（系统 sheet 还在收）：
+        // 先关旧的、等收完再开新的，直接替换会被系统吞且状态卡住
+        let wait935: Double
+        if item != nil {
+            closeCurrent935()
+            wait935 = 0.45
+        } else {
+            wait935 = max(0, 0.45 - Date().timeIntervalSince(lastClose935))
+        }
+        if wait935 <= 0 {
+            present935(newItem)
+        } else {
+            pendingShow935 = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(wait935 * 1_000_000_000))
+                guard !Task.isCancelled, gen == gen935 else { return }
+                pendingShow935 = nil
+                present935(newItem)
+            }
+        }
+    }
+
+    private func present935(_ newItem: Item) {
+        if gateToken941 == nil { gateToken941 = MenuGate.opened(tracked: true) }   // 开着锁后台刷新，菜单不跳
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { item = newItem }
     }
 
-    func close() {
+    private func closeCurrent935() {
         guard item != nil else { return }
-        MenuGate.closed()
+        if let t = gateToken941 { gateToken941 = nil; MenuGate.closed(t) }
+        lastClose935 = Date()
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { item = nil }
     }
 
-    /// 关菜单后再执行（删除确认/编辑弹窗/推入歌手页不被菜单动画盖住）
+    func close() {
+        gen935 += 1
+        pendingShow935?.cancel(); pendingShow935 = nil
+        pendingPresent935?.cancel(); pendingPresent935 = nil
+        closeCurrent935()
+    }
+
+    /// 935 按 id 关：旧菜单迟到的关闭回调（SystemSheet623 下滑后
+    /// 0.35 秒）不许清掉这期间新开的菜单
+    func close935(ifID id: UUID) {
+        guard item?.id == id else { return }
+        close()
+        // 本回调是下滑后延迟 0.35 秒才到的，收起动画其实已走完，
+        // 上次关闭时刻按回调前 0.35 秒算，立刻重开不用再等一轮
+        lastClose935 = Date().addingTimeInterval(-0.35)
+    }
+
+    /// 关菜单后再执行非呈现动作（下一首/收藏/缓存/歌单等）：延迟只为
+    /// 等菜单动画，期间开了新菜单也照常执行，功能不丢。
     func run(_ action: @escaping () -> Void) {
         close()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完
+    }
+
+    /// 935 关菜单后再执行呈现类动作（删除确认/编辑弹窗/推入歌手专辑/
+    /// 搜歌词）：带代次，延迟期间用户又开新菜单或关菜单则作废，
+    /// 不迟到弹出盖住新菜单（旧版无代次，旧动作会打在新状态上）。
+    func runPresenting935(_ action: @escaping () -> Void) {
+        close()
+        gen935 += 1
+        let gen = gen935
+        pendingPresent935?.cancel()
+        pendingPresent935 = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled, gen == gen935 else { return }
+            pendingPresent935 = nil
+            action()
+        }
     }
 }
 
@@ -127,7 +209,7 @@ struct TrackMenu550Host: View {
                     // 652 播放页三点菜单按新 HTML：623 fixed 62% 贴底盖底栏、底 #1c1c1f，
                     // 内容内部滚动可上拉 large；歌曲行菜单仍走 MusicSheet552 fit 不变
                     SystemSheet623(size: .fixed, glass787: true,   // 787 玻璃底圆角38无presentationBackground
-                                   onClose: { center.close() }) {
+                                   onClose: { center.close935(ifID: item.id) }) {   // 935 旧菜单迟到关闭不误清新菜单
                         ScrollView(showsIndicators: false) {
                             VStack(spacing: 0) { playerContent552(item) }
                                 .padding(.horizontal, 16)
@@ -143,22 +225,27 @@ struct TrackMenu550Host: View {
                         .dynamicTypeSize(.large)   // 字号锁定
                         .foregroundStyle(Color.white)
                     }
+                    .id(item.id)   // 935 同行菜单：换菜单换身份
                 } else {
                     // 781 把打开时捕获的白页标记传给 MusicSheet552：白页白底深字、深页原深底；
                     // 菜单内头/快捷/分组/行/子行走 MusicSheet552 组件的白分支（粉心见 rowContent552）
-                    MusicSheet552(tint: tint552, glass787: true, onClose: { center.close() }) {
+                    MusicSheet552(tint: tint552, glass787: true, onClose: { center.close935(ifID: item.id) }) {
                         rowContent552(item)
                     }
                     .environment(\.isWhitePage758, item.white781)
+                    .id(item.id)   // 935 换菜单换身份：旧 sheet 视图不复用，新菜单必呈现
                 }
             }
         }
+        // 933 音乐/有声书播放覆盖层打开时忙碌胶囊也挂这里（根层在覆盖层之上）；
+        // 没打开时频道主页/推入页各有自己的，不重复叠
+        .modifier(ScanCapsule933(bottom933: 110, enabled933: MusicExpand.shared.presented))
         .overlay(alignment: .top) {
             if let t = toast851.text {
                 Text(t)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.white)
-                    .lineLimit(2).multilineTextAlignment(.center)
+                    .lineLimit(4).multilineTextAlignment(.center)   // 933 长结果（刮削/导入汇总）不截断
                     .padding(.horizontal, 15).padding(.vertical, 8)
                     .background(Capsule().fill(Color.black.opacity(0.72)))
                     .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
@@ -260,19 +347,19 @@ struct TrackMenu550Host: View {
             if showArtist(item) {
                 MusicSheetSep552()
                 MusicSheetRow552(title: "前往歌手", icon: "person") {
-                    center.run { gotoArtist(item) }
+                    center.runPresenting935 { gotoArtist(item) }
                 }
             }
             if let onGoto = item.onGoto, !isRadio(t) {
                 MusicSheetSep552()
                 MusicSheetRow552(title: "前往专辑", icon: "record.circle") {
-                    center.run { onGoto(.album(t.albumKey)) }
+                    center.runPresenting935 { onGoto(.album(t.albumKey)) }
                 }
             }
             if let onLyrics = item.onLyrics {
                 MusicSheetSep552()
                 MusicSheetRow552(title: "在线搜索歌词", icon: "text.magnifyingglass") {
-                    center.run(onLyrics)
+                    center.runPresenting935(onLyrics)
                 }
             }
         }
@@ -338,13 +425,13 @@ struct TrackMenu550Host: View {
             MusicSheetGroup552(flat652: true) {
                 if let onGoto = item.onGoto, !isRadio(t) {
                     MusicSheetRow552(title: "前往专辑", icon: "record.circle", flat652: true) {
-                        center.run { onGoto(.album(t.albumKey)) }
+                        center.runPresenting935 { onGoto(.album(t.albumKey)) }
                     }
                     if showArtist(item) { MusicSheetSep552(flat652: true) }
                 }
                 if showArtist(item) {
                     MusicSheetRow552(title: "前往歌手", icon: "person", flat652: true) {
-                        center.run { gotoArtist(item) }
+                        center.runPresenting935 { gotoArtist(item) }
                     }
                 }
             }
@@ -353,7 +440,7 @@ struct TrackMenu550Host: View {
         MusicSheetGroup552(flat652: true) {
             if let onLyrics = item.onLyrics {
                 MusicSheetRow552(title: "搜索歌词", icon: "text.magnifyingglass", flat652: true) {
-                    center.run(onLyrics)
+                    center.runPresenting935(onLyrics)
                 }
                 MusicSheetSep552(flat652: true)
             }
@@ -418,18 +505,18 @@ struct TrackMenu550Host: View {
             }
             if metaOpen {
                 if let onEdit = item.onEdit {
-                    MusicSheetSubRow552(title: "编辑标签", icon: "pencil") { center.run(onEdit) }
+                    MusicSheetSubRow552(title: "编辑标签", icon: "pencil") { center.runPresenting935(onEdit) }
                 } else {
                     MusicSheetSubRow552(title: "编辑标签", icon: "pencil") {
-                        center.run { MusicEditCenter.shared.show(.track(t), white785: item.white781) }   // 785 白页行菜单进编辑弹窗白底，播放页菜单恒深
+                        center.runPresenting935 { MusicEditCenter.shared.show(.track(t), white785: item.white781) }   // 785 白页行菜单进编辑弹窗白底，播放页菜单恒深
                     }
                     MusicSheetSubRow552(title: "刮削元数据", icon: "wand.and.stars") {
-                        center.run { MusicEditCenter.shared.show(.scrape(t), white785: item.white781) }   // 785 同上刮削弹窗
+                        center.runPresenting935 { MusicEditCenter.shared.show(.scrape(t), white785: item.white781) }   // 785 同上刮削弹窗
                     }
                 }
                 MusicSheetSubRow552(title: "重新读取标签", icon: "tag") {
                     center.run {
-                        Task { await MusicStore.shared.readTags(tracks: [t], title: "「\(t.title)」") }
+                        readTagsToast933([t], title: "「\(t.title)」")
                     }
                 }
             }
@@ -441,7 +528,7 @@ struct TrackMenu550Host: View {
     private func deleteGroup552(_ t: MusicTrack, flat652: Bool = false) -> some View {
         MusicSheetGroup552(last: true, flat652: flat652) {
             MusicSheetRow552(title: "删除源文件…", icon: "trash", red: true, flat652: flat652) {
-                center.run { MusicDeleteCenter.shared.request([t]) }
+                center.runPresenting935 { MusicDeleteCenter.shared.request([t]) }
             }
         }
     }

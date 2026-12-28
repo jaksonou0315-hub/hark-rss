@@ -84,7 +84,8 @@ struct YUEBook: Identifiable, Hashable, Codable {
         case summary, publisher, metadataFetched, isFavorite, favoritedAt
     }
 
-    var wordCount: Int { chapters.reduce(0) { $0 + $1.text.count } }
+    /// 937 字数缓存：详情/剩余时间反复读时不再逐字数全书（按 id+章节指纹缓存，内容变指纹变）
+    var wordCount: Int { YUEWordCountCache937.count(for: self) }
 
     /// Documents/Books/<id>/（不自动创建）
     var directoryURL: URL { YUEFileLocations.bookDirectoryURL(for: id) }
@@ -146,7 +147,60 @@ struct YUEProgress: Codable, Hashable {
     var lastRead: Date? = nil
 }
 
+
+// MARK: - 937 数据安全：损坏文件备份 + 字数缓存
+
+/// 937 损坏 JSON 不再静默清库覆盖：先把原文件复制成带时间戳的 .corrupt 副本（永不自动删），
+/// 备份成功才允许新数据写回原文件；备份失败则阻止覆盖，宁可不写也不毁原件。
+enum YUECorruptBackup937 {
+    /// 返回备份 URL；文件不存在返回 nil（不是损坏）；备份失败抛错
+    static func backup(_ url: URL) throws -> URL? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return nil }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        var dest = url.appendingPathExtension("corrupt-" + f.string(from: Date()))
+        var n = 1
+        while fm.fileExists(atPath: dest.path) {
+            n += 1
+            dest = url.appendingPathExtension("corrupt-" + f.string(from: Date()) + "-\(n)")
+        }
+        try fm.copyItem(at: url, to: dest)
+        return dest
+    }
+}
+
+/// 937 全书字数缓存（线程安全）：指纹 = 章数 + 各章 UTF-16 长度（O(章数)，不逐字）；
+/// 指纹不变直接回缓存的逐字计数，详情页重绘/剩余时间不再全书 reduce。
+enum YUEWordCountCache937 {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [UUID: (Int, Int)] = [:]
+    static func count(for b: YUEBook) -> Int {
+        var h = Hasher(); h.combine(b.chapters.count)
+        for c in b.chapters { h.combine(c.text.utf16.count); h.combine(c.title.utf16.count) }
+        let fp = h.finalize()
+        lock.lock()
+        if let hit = cache[b.id], hit.0 == fp { lock.unlock(); return hit.1 }
+        lock.unlock()
+        let n = b.chapters.reduce(0) { $0 + $1.text.count }
+        lock.lock()
+        if cache.count > 200 { cache.removeAll() }
+        cache[b.id] = (fp, n)
+        lock.unlock()
+        return n
+    }
+}
+
 // MARK: - 书库（本地 JSON 持久化）
+
+/// 941 存档代次（锁保护）：后台写队列可直接复检，不再 main.sync——
+/// flush 要进同一串行队列 sync 等待，后台任务若再 main.sync 会与主线程互等死锁
+private final class YUESaveGen941: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
+    func isCurrent(_ gen: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return gen == value }
+}
 
 @MainActor
 final class YUELibrary: ObservableObject {
@@ -158,6 +212,18 @@ final class YUELibrary: ObservableObject {
     @Published var importingCount = 0
     @Published var importError: String?
     @Published var lastImportMessage: String?
+    // 933 导入结果序号（同文案重复导入也要弹提示）+ 联网补全进度/结果（离页在频道层显示）
+    @Published var importSeq933 = 0
+    @Published var metadataBusy933 = 0
+    @Published var metadataResult933: String? = nil
+    @Published var metadataSeq933 = 0
+    /// 937 library.json 损坏提示（已备份/抢救结果）；非 nil 时界面应明说，用户确认后清
+    @Published var corruptNotice937: String? = nil
+    /// 937 损坏且备份失败：禁止 save() 覆盖原文件，直到备份成功/用户确认
+    private var saveBlocked937 = false
+    private var saveTask937: Task<Void, Never>?
+    private let saveGen937 = YUESaveGen941()   // 941 锁保护代次（后台复检不占主线程）
+    private static let saveQueue937 = DispatchQueue(label: "yue.library.save937", qos: .utility)
 
     /// 供 Wi‑Fi 传书等非 SwiftUI 代码访问当前书库
     static weak var current: YUELibrary?
@@ -171,18 +237,117 @@ final class YUELibrary: ObservableObject {
     }
 
     init() {
-        if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Store.self, from: d) {
-            books = s.books; progress = s.progress; bookmarks = s.bookmarks ?? [:]; highlights = s.highlights ?? [:]
+        // 937 C1：文件不存在 = 首启（示例书）；文件在但读不出 = 损坏——备份原件、逐本抢救、
+        // 明说提示，绝不再静默清库塞示例书再被下一次 save() 覆盖原件。
+        if let d = try? Data(contentsOf: url) {
+            if let s = try? JSONDecoder().decode(Store.self, from: d) {
+                books = s.books; progress = s.progress; bookmarks = s.bookmarks ?? [:]; highlights = s.highlights ?? [:]
+            } else {
+                let salvaged = Self.salvage937(d)
+                books = salvaged.0; progress = salvaged.1; bookmarks = salvaged.2; highlights = salvaged.3
+                do {
+                    let bak = try YUECorruptBackup937.backup(url)
+                    corruptNotice937 = "书库文件损坏，已备份原件（\(bak?.lastPathComponent ?? "备份")），抢救回 \(books.count) 本书。备份不会自动删除。"
+                } catch {
+                    saveBlocked937 = true
+                    corruptNotice937 = "书库文件损坏且备份失败（\(error.localizedDescription)），已暂停写入以免覆盖原件，抢救回 \(books.count) 本书。"
+                }
+                importError = corruptNotice937
+            }
+        } else if FileManager.default.fileExists(atPath: url.path) {
+            // 文件在但读不了（权限/IO）：同样不塞示例书、不覆盖
+            saveBlocked937 = true
+            corruptNotice937 = "书库文件读不出来，已暂停写入以免覆盖原件，请重启 App 再试。"
+            importError = corruptNotice937
         } else {
             books = YUESampleBooks.all
         }
         YUELibrary.current = self
+        // 937 C2：进后台/被终止前把防抖中的写盘刷掉，进度不丢
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification,
+                     UIApplication.willResignActiveNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flushSave937() }
+            }
+        }
     }
 
+    /// 937 逐条抢救：整包解码失败时，books/progress/bookmarks/highlights 逐项解，坏的丢、好的留
+    private static func salvage937(_ d: Data) -> ([YUEBook], [UUID: YUEProgress], [UUID: [YUEBookmark]], [UUID: [YUEHighlight]]) {
+        guard let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return ([], [:], [:], [:]) }
+        let dec = JSONDecoder()
+        func one<T: Decodable>(_ v: Any, _ t: T.Type) -> T? {
+            guard let data = try? JSONSerialization.data(withJSONObject: v) else { return nil }
+            return try? dec.decode(t, from: data)
+        }
+        let books = (obj["books"] as? [Any] ?? []).compactMap { one($0, YUEBook.self) }
+        var progress: [UUID: YUEProgress] = [:]
+        for (k, v) in obj["progress"] as? [String: Any] ?? [:] {
+            if let id = UUID(uuidString: k), let p = one(v, YUEProgress.self) { progress[id] = p }
+        }
+        var bookmarks: [UUID: [YUEBookmark]] = [:]
+        for (k, v) in obj["bookmarks"] as? [String: Any] ?? [:] {
+            if let id = UUID(uuidString: k), let m = one(v, [YUEBookmark].self) { bookmarks[id] = m }
+        }
+        var highlights: [UUID: [YUEHighlight]] = [:]
+        for (k, v) in obj["highlights"] as? [String: Any] ?? [:] {
+            if let id = UUID(uuidString: k), let m = one(v, [YUEHighlight].self) { highlights[id] = m }
+        }
+        return (books, progress, bookmarks, highlights)
+    }
+
+    /// 937 用户确认损坏提示后调用：清提示；若此前因备份失败暂停写入，先重试备份，成功才恢复并落盘
+    func acknowledgeCorrupt937() {
+        if saveBlocked937 {
+            do { _ = try YUECorruptBackup937.backup(url); saveBlocked937 = false }
+            catch { corruptNotice937 = "备份仍失败（\(error.localizedDescription)），继续暂停写入以免覆盖原件。"; return }
+        }
+        corruptNotice937 = nil
+        flushSave937()
+    }
+
+    /// 937 C2 防抖后台写：翻页改进度不再每页同步全量编码（含 TXT 全文）冻主线程；
+    /// 1.2 秒内多次 save 合并成一次后台串行写，进后台/终止由 flushSave937 立即刷盘。
     func save() {
+        guard !saveBlocked937 else { return }
+        let gen = saveGen937.next()
+        saveTask937?.cancel()
+        saveTask937 = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.writeNow937(gen: gen)
+        }
+    }
+
+    /// 立即写盘（进后台/终止/用户确认损坏后）：取消防抖，进同一串行队列并等待——
+    /// 已在写的旧快照先写完、排队的旧快照复检作废，最新最后落盘，旧不覆盖新
+    /// （941 此前主线程直写与后台旧写竞态，后写完的旧快照会盖掉 flush 的新快照）
+    func flushSave937() {
+        saveTask937?.cancel(); saveTask937 = nil
+        guard !saveBlocked937 else { return }
+        let gen = saveGen937.next()
+        let genBox941 = saveGen937
+        let s = snapshot937(), url = url
+        Self.saveQueue937.sync {
+            guard genBox941.isCurrent(gen), let d = try? JSONEncoder().encode(s) else { return }
+            try? d.write(to: url, options: .atomic)
+        }
+    }
+
+    private func snapshot937() -> Store {
         // Hark 影音：网盘电子书由 YUEBridge 管（drive.json），不写进 library.json
-        let s = Store(books: books.filter { !YUEBridge.isBridged($0.id) }, progress: progress, bookmarks: bookmarks, highlights: highlights)
-        if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
+        Store(books: books.filter { !YUEBridge.isBridged($0.id) }, progress: progress, bookmarks: bookmarks, highlights: highlights)
+    }
+
+    private func writeNow937(gen: Int) {
+        let s = snapshot937(), url = url
+        let genBox941 = saveGen937
+        Self.saveQueue937.async {
+            // 941 串行队列 + 锁代次复检（不 main.sync，flush 在同队列 sync 等待不死锁）：
+            // 排队中的旧快照作废；已在写的旧快照写完后 flush 的新快照才落盘
+            guard genBox941.isCurrent(gen), let d = try? JSONEncoder().encode(s) else { return }
+            try? d.write(to: url, options: .atomic)
+        }
     }
 
     func progress(of b: YUEBook) -> YUEProgress { progress[b.id] ?? YUEProgress() }
@@ -211,7 +376,7 @@ final class YUELibrary: ObservableObject {
             }
         }
         books[i] = book
-        save()
+        flushSave937()   // 937 编辑信息是结构变更，立即落盘不防抖
         YUEBridge.didUpdate(book)                                    // Hark 影音：网盘书的修改存 drive.json
     }
 
@@ -260,7 +425,7 @@ final class YUELibrary: ObservableObject {
 
     func remove(_ b: YUEBook) {
         YUEBridge.delete(b)                                          // Hark 影音：网盘书 = 移出阅读库，网盘文件不动
-        books.removeAll { $0.id == b.id }; progress[b.id] = nil; bookmarks[b.id] = nil; highlights[b.id] = nil; save()
+        books.removeAll { $0.id == b.id }; progress[b.id] = nil; bookmarks[b.id] = nil; highlights[b.id] = nil; flushSave937()   // 937 删书立即落盘
         YUECoverArt.forget(b)
         YUEFileLocations.removeBookFiles(for: b.id)          // EPUB 解压内容 / PDF / 封面图
     }

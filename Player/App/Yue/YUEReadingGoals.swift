@@ -263,7 +263,9 @@ struct YUEGoalSettings: View {
                 Image(systemName: "books.vertical")
                     .font(.system(size: 18)).foregroundStyle(YUEPkg621.amber)
                     .frame(width: 30, alignment: .leading)
-                Text("每年读完 \(stats.yearlyGoal) 本")
+                Text(stats.yearlyGoal <= 1 ? "每年读完 \(stats.yearlyGoal) 本（已是最少）"
+                     : (stats.yearlyGoal >= 100 ? "每年读完 \(stats.yearlyGoal) 本（已是最多）"
+                        : "每年读完 \(stats.yearlyGoal) 本"))
                     .font(.system(size: 16)).foregroundStyle(YUEPkg621.ink)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
@@ -305,7 +307,8 @@ struct YUEGoalSettings: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain).disabled(disabled)
-        .accessibilityLabel(label).hit44(4)
+        .accessibilityLabel(label)
+        .accessibilityHint(disabled ? "已到可调范围的尽头" : "").hit44(4)
     }
 }
 

@@ -49,7 +49,7 @@ struct SourceHub816: View {
                          subtitle: fileSubtitle, route: .files)
                     card(icon: "server.rack", colors: [Color(red: 0.42, green: 0.20, blue: 0.72), .indigo], title: "服务器",
                          subtitle: serverSubtitle, route: .servers,
-                         dot: serverList.isEmpty ? nil : (serverOnline > 0 ? Color.green : Color.orange))
+                         dot: serverList.isEmpty ? nil : (serverOnline == serverList.count ? Color.gray : Color.orange))   // 933 凭令牌不亮绿点，未真检测是灰点
                     card(icon: "tv.fill", colors: [Color(red: 0.78, green: 0.32, blue: 0), Color(red: 0.78, green: 0.12, blue: 0.38)], title: "直播源",
                          subtitle: liveSubtitle, route: .live,
                          badge: live.visibleChannels830.isEmpty ? nil : "● LIVE")

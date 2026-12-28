@@ -211,6 +211,7 @@ struct YUENotesSheet: View {
     @State private var query = ""
     @State private var filter = 0   // 0 全部 1 划线 2 想法
     @State private var recentFirst = false   // false 按章节顺序 true 最近优先
+    @State private var exportError937: String? = nil   // 937 导出失败明说（原 completion 直接丢弃）
     private let ink = Color(red: 0.30, green: 0.20, blue: 0.12)
     private let subInk = Color(red: 0.55, green: 0.44, blue: 0.34)
     private let peach = Color(red: 0.63, green: 0.41, blue: 0.25)   // 810 peach加深，白字2.13→4.6
@@ -247,7 +248,19 @@ struct YUENotesSheet: View {
         .fileExporter(isPresented: $exporting,
                       document: YUEMarkdownDocument(text: library.notesMarkdown(for: book)),
                       contentType: YUEMarkdownDocument.markdownType,
-                      defaultFilename: "\(book.title)-笔记") { _ in }
+                      defaultFilename: "\(book.title)-笔记") { result in
+            // 937 导出失败明说原因；用户自己取消不报错
+            if case .failure(let e) = result {
+                let ns937 = e as NSError
+                if !(ns937.domain == NSCocoaErrorDomain && ns937.code == NSUserCancelledError) {
+                    exportError937 = "导出失败：\(e.localizedDescription)"
+                }
+            }
+        }
+        .alert("导出失败", isPresented: Binding(get: { exportError937 != nil },
+                                              set: { if !$0 { exportError937 = nil } })) {
+            Button("好") { exportError937 = nil }
+        } message: { Text(exportError937 ?? "") }
         .sheet(item: $editing) { h in YUEHighlightEditorSheet(highlight: h, book: book).dynamicTypeSize(.large).sheetSize623(.large) }
     }
 
@@ -277,13 +290,20 @@ struct YUENotesSheet: View {
 
     private func exportMenu<MenuLabel: View>(@ViewBuilder label: () -> MenuLabel) -> some View {
         Menu {
+            // 937 没笔记时导出项禁用并说明，不导出一份只有标题的空文件装成功
+            if all.isEmpty {
+                Text("暂无笔记可导出")
+            }
             ShareLink(item: library.notesMarkdown(for: book)) {
                 Label("分享 Markdown", systemImage: "square.and.arrow.up")
             }
+            .disabled(all.isEmpty)
             Button { UIPasteboard.general.string = library.notesMarkdown(for: book) } label: {
                 Label("拷贝 Markdown", systemImage: "doc.on.doc")
             }
+            .disabled(all.isEmpty)
             Button { exporting = true } label: { Label("存储为 .md 文件", systemImage: "folder") }
+                .disabled(all.isEmpty)
         } label: { label() }
     }
 
@@ -329,7 +349,7 @@ struct YUENotesSheet: View {
                         .contentShape(Capsule())
                 }
                 .glass(in: Capsule(), tint: peach.opacity(0.35), interactive: true)
-                Text("Markdown").font(.caption).foregroundStyle(subInk)
+                Text(all.isEmpty ? "暂无笔记" : "Markdown").font(.caption).foregroundStyle(subInk)
             }
             .frame(maxWidth: .infinity)
             .padding(.leading, 12)
@@ -419,7 +439,7 @@ struct YUENotesSheet: View {
             Spacer()
         } else {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 12) {   // 937 笔记多时懒加载
                     HStack(spacing: 8) {
                         RoundedRectangle(cornerRadius: 2).fill(peach).frame(width: 4, height: 20)
                         Text("章节笔记").font(.system(size: 17, weight: .bold, design: .serif)).foregroundStyle(ink)
@@ -485,9 +505,8 @@ struct YUENotesSheet: View {
     }
 
     private func row(_ h: YUEHighlight) -> some View {
-        // 1.23.420 点一下笔记直接进编辑页；跳原文保留在长按菜单
-        Button { editing = h } label: {
-            HStack(alignment: .top, spacing: 12) {
+        // 1.23.420 点一下笔记直接进编辑页；937 跳原文做成卡内显性按钮（原只藏长按菜单找不到）
+        HStack(alignment: .top, spacing: 12) {
                 RoundedRectangle(cornerRadius: 3).fill(Color(hex: h.colorHex)).frame(width: 5)
                 VStack(alignment: .leading, spacing: 7) {
                     Text(chapterTitle(h.chapter))
@@ -510,6 +529,20 @@ struct YUENotesSheet: View {
                             .font(.caption2.weight(.semibold)).foregroundStyle(peach)
                             .padding(.horizontal, 9).frame(height: 22)
                             .background { Capsule().fill(peach.opacity(0.18)) }
+                        // 937 跳原文显性入口
+                        Button {
+                            dismiss()
+                            go(h)
+                        } label: {
+                            Label("跳到原文", systemImage: "book")
+                                .font(.caption.weight(.semibold)).foregroundStyle(peach)
+                                .padding(.horizontal, 10).frame(height: 26)
+                                .background { Capsule().fill(peach.opacity(0.16)) }
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .hit44(9)
+                        .accessibilityLabel("跳到原文")
                     }
                     .font(.caption).foregroundStyle(subInk)
                 }
@@ -517,10 +550,9 @@ struct YUENotesSheet: View {
             .padding(12)
             .background { RoundedRectangle(cornerRadius: 17, style: .continuous).fill(Color.white.opacity(0.42)) }
             .contentShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .glass(in: RoundedRectangle(cornerRadius: 17, style: .continuous), tint: creamTint.opacity(0.16))
-        .accessibilityHint("点按编辑笔记")
+            .onTapGesture { editing = h }
+            .glass(in: RoundedRectangle(cornerRadius: 17, style: .continuous), tint: creamTint.opacity(0.16))
+            .accessibilityHint("点按编辑笔记，点跳到原文回正文")
         .contextMenu {
             Button { editing = h } label: { Label("编辑笔记与颜色", systemImage: "square.and.pencil") }
             Button { go(h); dismiss() } label: { Label("跳到原文", systemImage: "book") }

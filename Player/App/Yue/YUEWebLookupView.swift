@@ -271,8 +271,12 @@ struct YUEWebLookupView: View {
                 }
                 .disabled(!model.canGoBack)
                 .opacity(model.canGoBack ? 1 : 0.35)
-                .accessibilityLabel("网页后退").hit44(10)   // 663 后退钮宽24扩命中区
-                Button { model.webView?.reload() } label: {
+                .accessibilityLabel("网页后退")
+                .accessibilityHint(model.canGoBack ? "" : "已经是第一页，不能后退").hit44(10)
+                Button {
+                    // 933 还没加载出页面时刷新=重新打开搜索，不再点了没反应
+                    if let wv = model.webView, wv.url != nil { wv.reload() } else { load() }
+                } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 18, weight: .medium))   // 621 刷新18
                         .frame(width: 24, height: 44).contentShape(Rectangle())
                 }
@@ -346,6 +350,21 @@ struct YUEWebLookupView: View {
                     .progressViewStyle(.linear)
                     .tint(Self.peach)
             }
+            // 933 断网不再只剩空白页：错误字 + 重新加载
+            if let e = model.loadError933, !model.loading {
+                VStack(spacing: 12) {
+                    Image(systemName: "wifi.slash").font(.system(size: 30)).foregroundStyle(Self.peach)
+                    Text("网页加载失败").font(.system(size: 17, weight: .semibold)).foregroundStyle(Self.ink)
+                    Text(e).font(.system(size: 14)).foregroundStyle(Self.gray)
+                        .multilineTextAlignment(.center).padding(.horizontal, 24)
+                    Button("重新加载") { load() }
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 20).frame(height: 40)
+                        .background(Self.peach, in: Capsule()).buttonStyle(.plain).hit44(2)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.white)
+            }
         }
         .background(Color.white)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -407,20 +426,33 @@ struct YUEWebLookupView: View {
     }
 
     private func load() {
-        guard let url = searchURL() else { return }
+        guard let url = searchURL() else { notice = "先输入书名，再查找"; return }
         model.load(url)
     }
 
     private func readPage() async {
-        guard let wv = model.webView else { return }
+        guard let wv = model.webView, wv.url != nil else {
+            notice = model.loadError933.map { "网页还没加载出来（\($0)），重新加载后再读取" } ?? "网页还没加载出来，稍等或点刷新后再读取"
+            return
+        }
+        // 937 页面还在加载时读取只会读到半截/空，原报「此页没有读到」误导；
+        // JS 执行失败也与真没信息分开明说
+        if model.loading {
+            notice = "网页还在加载，等加载完再点「读取」。"
+            return
+        }
         reading = true
         defer { reading = false }
-        let result = try? await wv.evaluateJavaScript(YUEWebBookScraper.script)
-        let info = YUEWebBookScraper.parse((result as? String) ?? "")
-        if info.isEmpty {
-            notice = "此页没有读到书籍信息"
-        } else {
-            found = info
+        do {
+            let result = try await wv.evaluateJavaScript(YUEWebBookScraper.script)
+            let info = YUEWebBookScraper.parse((result as? String) ?? "")
+            if info.isEmpty {
+                notice = "此页没有读到书籍信息，换到书籍详情页再读取。"
+            } else {
+                found = info
+            }
+        } catch {
+            notice = "读取失败：\(error.localizedDescription)。刷新网页后再试。"
         }
     }
 }
@@ -432,10 +464,12 @@ final class YUEWebLookupModel {
     var loading = false
     var progress: Double = 0
     var canGoBack = false
+    var loadError933: String? = nil   // 933 网页加载失败原因
     @ObservationIgnored weak var webView: WKWebView?
     @ObservationIgnored private var pending: URL?
 
     func load(_ url: URL) {
+        loadError933 = nil
         if let wv = webView { wv.load(URLRequest(url: url)) } else { pending = url }
     }
 
@@ -491,6 +525,25 @@ struct YUEWebLookupWebView: UIViewRepresentable {
                     Task { @MainActor in self?.model.canGoBack = b }
                 },
             ]
+        }
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            model.loadError933 = nil
+        }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            model.loadError933 = nil
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            report933(error)
+        }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            report933(error)
+        }
+        private func report933(_ error: Error) {
+            let e = error as NSError
+            if e.domain == NSURLErrorDomain, e.code == NSURLErrorCancelled { return }
+            model.loading = false
+            model.loadError933 = e.localizedDescription
         }
 
         /// target=_blank 的链接（百度结果、豆瓣部分链接）在当前页打开
@@ -567,9 +620,10 @@ struct YUEWebLookupConfirmView: View {
                     if applying {
                         ProgressView()
                     } else {
-                        Button("填入") { Task { await apply() } }
+                        Button(pick.isEmpty ? "先勾选" : "填入") { Task { await apply() } }
                             .bold()
                             .disabled(pick.isEmpty)
+                            .accessibilityHint(pick.isEmpty ? "先勾选要填入的内容" : "")
                     }
                 }
             }

@@ -68,6 +68,19 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     private var pausedForPreview = false
 
     private var idleRelease: Task<Void, Never>?
+    private var emptyStreak937 = 0   // 937 连续空章计数，防无限跳章
+    private var emptySynthStreak937 = 0   // 937 Kokoro/Edge 连续空合成计数
+
+    /// 937 Edge 合成带 20 秒超时（原 EdgeTTS 无超时会无限等）
+    private struct EdgeResult937: Sendable { var samples: [Float]; var sr: Int }
+    nonisolated private static func edgeSynth937(_ text: String, voice: String, speed: Double) async -> (samples: [Float], sr: Int)? {
+        let r = try? await yueWithTimeout937(20, "Edge 人声连接超时") { () async throws -> EdgeResult937? in
+            guard let v = await EdgeTTS.shared.synth(text, voice: voice, speed: speed) else { return nil }
+            return EdgeResult937(samples: v.0, sr: v.1)
+        }
+        guard let v = r ?? nil else { return nil }
+        return (v.samples, v.sr)
+    }
 
     private override init() {
         super.init()
@@ -140,9 +153,14 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         sSentences = KokoroText.sentences(text)
         sNext = 0; sCur = 0; sIds = [:]
         if sSentences.isEmpty {
+            // 937 H6 空章明说并跳下一章；连空 50 章停下，不无限跳
+            emptyStreak937 += 1
+            if emptyStreak937 > 50 { emptyStreak937 = 0; notice = "这一章没有可朗读的文字，已停止朗读"; stop(); return }
+            notice = "这一章没有可朗读的文字，已跳到下一章"
             ReadAfter.run(0.05) { ReadingSpeech.shared.chapterDone() }
             return
         }
+        emptyStreak937 = 0
         sPump()
     }
 
@@ -390,9 +408,13 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         kNext = 0; kQueued = 0; kBusy = false
         if kSentences.isEmpty {
             preparing = false
+            emptyStreak937 += 1   // 937 H6 空章明说
+            if emptyStreak937 > 50 { emptyStreak937 = 0; notice = "这一章没有可朗读的文字，已停止朗读"; stop(); return }
+            notice = "这一章没有可朗读的文字，已跳到下一章"
             ReadAfter.run(0.05) { ReadingSpeech.shared.chapterDone() }
             return
         }
+        emptyStreak937 = 0
         preparing = true
         kPump()
     }
@@ -422,8 +444,8 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         if Self.engineChoice == 2 {
             let v = EdgeVoices.current, sp = Self.speed
             Task.detached(priority: .userInitiated) {
-                let r = await EdgeTTS.shared.synth(text, voice: v, speed: sp)
-                finish(r?.0, r?.1 ?? 0)
+                let r = await Self.edgeSynth937(text, voice: v, speed: sp)   // 937 20 秒超时
+                finish(r?.samples, r?.sr ?? 0)
             }
         } else {
             KokoroEngine.shared.synth(text, sid: Self.voice, speed: Float(Self.speed)) { samples, sr in finish(samples, sr) }
@@ -443,10 +465,24 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             return
         }
         if !samples.isEmpty {
+            emptySynthStreak937 = 0
             kCache[i] = (samples, sr)
             let keep = kCur - 1
             kCache = kCache.filter { $0.key >= keep }
             schedule(samples, sr: sr, gen: gen, idx: i)
+        } else {
+            // 937 合成出空音频不再静默跳句：连空 3 句明说并改系统语音读剩下的
+            emptySynthStreak937 += 1
+            if emptySynthStreak937 >= 3 {
+                emptySynthStreak937 = 0
+                notice = Self.engineChoice == 2 ? "Edge 人声连续没有合成出声音，已改用系统语音"
+                                                : "Kokoro 人声连续没有合成出声音，已改用系统语音"
+                let rest = kSentences[min(i, kSentences.count)...].joined(separator: "\n")
+                tearDownKokoro()
+                systemSpeak(rest)
+                updateNowPlaying()
+                return
+            }
         }
         kPump()
     }
@@ -530,12 +566,12 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             let v = EdgeVoices.current, sp = Self.speed
             let text = v.hasPrefix("en") ? "Hello, this is the Microsoft Edge online voice." : (v.hasPrefix("ja") ? "こんにちは、エッジのオンライン音声です。" : "你好，这是 Edge 在线人声。窗外下着小雨，正适合安静地读一本书。")
             Task.detached(priority: .userInitiated) {
-                let r = await EdgeTTS.shared.synth(text, voice: v, speed: sp)
+                let r = await Self.edgeSynth937(text, voice: v, speed: sp)   // 937 试听也带超时
                 await MainActor.run {
                     let me = ReadingSpeech.shared
                     guard me.pGen == gen else { return }
-                    guard let r, !r.0.isEmpty else { me.previewing = false; me.notice = "Edge 人声连接失败（需要联网）"; return }
-                    me.playPreview(r.0, sr: Double(r.1), gen: gen)
+                    guard let r, !r.samples.isEmpty else { me.previewing = false; me.notice = "Edge 人声连接失败或超时（需要联网）"; return }
+                    me.playPreview(r.samples, sr: Double(r.sr), gen: gen)
                 }
             }
         } else if kokoroWanted {
@@ -551,7 +587,7 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
                     guard me.pGen == gen else { return }
                     guard let samples, !samples.isEmpty else {
                         me.previewing = false
-                        if samples == nil { me.notice = "Kokoro 人声加载失败" }
+                        me.notice = samples == nil ? "Kokoro 人声加载失败" : "Kokoro 没有合成出声音"   // 937 空合成也明说
                         return
                     }
                     me.playPreview(samples, sr: Double(sr), gen: gen)
@@ -562,7 +598,10 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
             u.voice = AVSpeechSynthesisVoice(language: "zh-CN")
             u.rate = Self.systemRate
             previewSynth.speak(u)
-            ReadAfter.run(6) { ReadingSpeech.shared.previewing = false }
+            // 937 试听状态按文字长度估时长收尾，不再固定 6 秒提前/迟迟不收
+            let est937 = max(4, Double(u.speechString.count) / 4.5 / Self.speed + 1)
+            let gen937 = pGen
+            ReadAfter.run(est937) { if ReadingSpeech.shared.pGen == gen937 { ReadingSpeech.shared.previewing = false } }
         }
     }
 
@@ -582,12 +621,12 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         if vid.hasPrefix("e:") {
             let v = String(vid.dropFirst(2))
             Task.detached(priority: .userInitiated) {
-                let r = await EdgeTTS.shared.synth(text, voice: v, speed: sp)
+                let r = await Self.edgeSynth937(text, voice: v, speed: sp)   // 937 试听也带超时
                 await MainActor.run {
                     let me = ReadingSpeech.shared
                     guard me.pGen == gen else { return }
-                    guard let r, !r.0.isEmpty else { me.previewing = false; me.notice = "Edge 人声连接失败（需要联网）"; return }
-                    me.playPreview(r.0, sr: Double(r.1), gen: gen)
+                    guard let r, !r.samples.isEmpty else { me.previewing = false; me.notice = "Edge 人声连接失败或超时（需要联网）"; return }
+                    me.playPreview(r.samples, sr: Double(r.sr), gen: gen)
                 }
             }
         } else if vid.hasPrefix("k:"), let sid = Int(vid.dropFirst(2)) {
@@ -596,7 +635,7 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
                 Task { @MainActor in
                     let me = ReadingSpeech.shared
                     guard me.pGen == gen else { return }
-                    guard let samples, !samples.isEmpty else { me.previewing = false; if samples == nil { me.notice = "Kokoro 人声加载失败" }; return }
+                    guard let samples, !samples.isEmpty else { me.previewing = false; me.notice = samples == nil ? "Kokoro 人声加载失败" : "Kokoro 没有合成出声音"; return }   // 937
                     me.playPreview(samples, sr: Double(sr), gen: gen)
                 }
             }
@@ -651,16 +690,19 @@ final class ReadingSpeech: NSObject, ObservableObject, AVSpeechSynthesizerDelega
         }
     }
 
-    /// 按段落切成不超过约 400 字的块
+    /// 按段落切成不超过约 400 字的块；937 单行超长（无换行长段）先按句切，不再整块塞给合成
     static func chunks(_ text: String) -> [String] {
         var out: [String] = []
         var cur = ""
         for line in text.split(separator: "\n") {
             let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if t.isEmpty { continue }
-            if cur.count + t.count > 400, !cur.isEmpty { out.append(cur); cur = "" }
-            cur += (cur.isEmpty ? "" : "\n") + t
-            if cur.count > 400 { out.append(cur); cur = "" }
+            let pieces937 = t.count > 400 ? KokoroText.sentences(t) : [t]
+            for piece in pieces937 {
+                if cur.count + piece.count > 400, !cur.isEmpty { out.append(cur); cur = "" }
+                cur += (cur.isEmpty ? "" : "\n") + piece
+                if cur.count > 400 { out.append(cur); cur = "" }
+            }
         }
         if !cur.isEmpty { out.append(cur) }
         return out

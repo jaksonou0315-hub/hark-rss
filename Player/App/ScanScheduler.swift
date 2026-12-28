@@ -652,11 +652,12 @@ final class ScanCenter: ObservableObject {
 /// Lets other files start a one-folder crawl without exposing CrawlRun.
 enum CrawlRunHandle {
     @MainActor static func make(center: ScanCenter, source: MediaSource, db: SnapshotDB, gate: SourceGate, force: Bool = false,
-                                newOnly: Bool = false, progress: @escaping (String) -> Void) -> (RemoteFile?) async -> Void {
+                                newOnly: Bool = false, progress: @escaping (String) -> Void) -> (RemoteFile?) async -> [String] {
         { dir in
             let run = CrawlRun(center: center, source: source, db: db, gate: gate, force: force, newOnly: newOnly, snapOnly: false, progress: progress)
             run.enqueue(dir: dir, depth: 0, type: .userTriggered)
             await run.run()
+            return run.errors   // 933 单文件夹重扫失败要明说，原先错误被丢弃、调用方一律报完成
         }
     }
 }

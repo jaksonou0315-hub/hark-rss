@@ -128,6 +128,15 @@ struct ReadBookmark: Codable, Hashable, Identifiable {
 
 // MARK: - Store
 
+/// 941 存档代次（锁保护）：后台写队列可直接复检，不再 main.sync——
+/// flush 要进同一串行队列 sync 等待，后台任务若再 main.sync 会与主线程互等死锁
+private final class ReadingSaveGen941: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
+    func isCurrent(_ gen: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return gen == value }
+}
+
 @MainActor
 final class ReadingStore: ObservableObject {
     static let shared = ReadingStore()
@@ -137,6 +146,14 @@ final class ReadingStore: ObservableObject {
     @Published private(set) var status: String?
     /// 1.23.212：状态属于哪个频道（漫画/电子书），只在自己的页面显示
     @Published private(set) var statusKind: ReadKind?
+    /// 933 上一轮队列的最终结果（失败/部分失败也留着，不再 status 一清就无处看）
+    @Published private(set) var lastResult933: String?
+    /// 937 阅读库文件损坏提示（已备份原件/抢救结果）；备份失败时对应文件暂停写入
+    @Published private(set) var corruptNotice937: String?
+    private var blockedFiles937: Set<String> = []
+    private let libGen937 = ReadingSaveGen941()   // 941 锁保护代次（后台复检不占主线程）
+    private let progGen941 = ReadingSaveGen941()  // 941 进度/书签补代次（此前无代次，旧快照可盖 flush）
+    private static let writeQueue937 = DispatchQueue(label: "reading.write937", qos: .utility)
     /// 进度不发布（阅读时每翻一页都改，不让书架跟着重绘）；关掉阅读器时 touch() 一次
     private(set) var progress: [String: ReadProgress] = [:]
     private(set) var bookmarks: [String: [ReadBookmark]] = [:]
@@ -152,13 +169,75 @@ final class ReadingStore: ObservableObject {
 
     private struct Saved: Codable { var folders: [ReadFolder]; var books: [ReadBook] }
 
+    /// 937 损坏文件处理：备份原件（带时间戳、永不自动删）+ 明说；备份失败则暂停写该文件，绝不静默清库覆盖
+    private func noteCorrupt937(_ url: URL, _ what: String, salvaged: Int) {
+        do {
+            let bak = try YUECorruptBackup937.backup(url)
+            let msg = "\(what)文件损坏，已备份原件（\(bak?.lastPathComponent ?? "备份")），抢救回 \(salvaged) 条。备份不会自动删除。"
+            corruptNotice937 = msg; lastResult933 = msg
+        } catch {
+            blockedFiles937.insert(url.lastPathComponent)
+            let msg = "\(what)文件损坏且备份失败（\(error.localizedDescription)），已暂停写入以免覆盖原件，抢救回 \(salvaged) 条。"
+            corruptNotice937 = msg; lastResult933 = msg
+        }
+    }
+
+    /// 940 匹配锁定表（meta.json）等外部文件损坏时借同一提示通道明说
+    func noteCorrupt940(_ msg: String) {
+        corruptNotice937 = msg; lastResult933 = msg
+    }
+
     private init() {
         let dec = JSONDecoder()
-        if let d = try? Data(contentsOf: Self.libFile), let s = try? dec.decode(Saved.self, from: d) { folders = s.folders; books = s.books }
+        // 937 C1：文件在但解不出 = 损坏，备份+逐条抢救+明说；不再静默当空库、更不让下一次 save 覆盖原件
+        if let d = try? Data(contentsOf: Self.libFile) {
+            if let s = try? dec.decode(Saved.self, from: d) { folders = s.folders; books = s.books }
+            else {
+                let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+                func items<T: Decodable>(_ key: String, _ t: T.Type) -> [T] {
+                    (obj?[key] as? [Any] ?? []).compactMap { v in
+                        (try? JSONSerialization.data(withJSONObject: v)).flatMap { try? dec.decode(t, from: $0) }
+                    }
+                }
+                folders = items("folders", ReadFolder.self)
+                books = items("books", ReadBook.self)
+                noteCorrupt937(Self.libFile, "阅读书库", salvaged: books.count)
+            }
+        } else if FileManager.default.fileExists(atPath: Self.libFile.path) {
+            blockedFiles937.insert(Self.libFile.lastPathComponent)
+            corruptNotice937 = "阅读书库文件读不出来，已暂停写入以免覆盖原件，请重启 App 再试。"
+            lastResult933 = corruptNotice937
+        }
         applyTitles()
         ReadDirs.set(folders)
-        if let d = try? Data(contentsOf: Self.progFile), let p = try? dec.decode([String: ReadProgress].self, from: d) { progress = p }
-        if let d = try? Data(contentsOf: Self.markFile), let m = try? dec.decode([String: [ReadBookmark]].self, from: d) { bookmarks = m }
+        if let d = try? Data(contentsOf: Self.progFile) {
+            if let p = try? dec.decode([String: ReadProgress].self, from: d) { progress = p }
+            else {
+                let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:]
+                for (k, v) in obj {
+                    if let data = try? JSONSerialization.data(withJSONObject: v),
+                       let p = try? dec.decode(ReadProgress.self, from: data) { progress[k] = p }
+                }
+                noteCorrupt937(Self.progFile, "阅读进度", salvaged: progress.count)
+            }
+        }
+        if let d = try? Data(contentsOf: Self.markFile) {
+            if let m = try? dec.decode([String: [ReadBookmark]].self, from: d) { bookmarks = m }
+            else {
+                let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:]
+                for (k, v) in obj {
+                    if let data = try? JSONSerialization.data(withJSONObject: v),
+                       let m = try? dec.decode([ReadBookmark].self, from: data) { bookmarks[k] = m }
+                }
+                noteCorrupt937(Self.markFile, "阅读书签", salvaged: bookmarks.count)
+            }
+        }
+        // 937 C2：进后台/终止前刷盘（此前 flushNow 无人调用，防抖中的进度靠运气）
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flushNow() }
+            }
+        }
         ReadingCache.trimSoon(delay: 20)      // 1.23.198 启动后按上限清一次
         // 1.23.214 漫画封面改规则（跳过白页 / 内页，系列取第 1 话）：旧封面重新生成一次
         if !UserDefaults.standard.bool(forKey: "reading.cover.v214") {
@@ -248,22 +327,51 @@ final class ReadingStore: ObservableObject {
         }
         if changed { books = arr }
     }
+    // 937 网盘电子书删除墓碑：删掉的书/卷记下来，重扫同一文件夹不再扫回来；
+    // 用户明确重新添加该文件夹（add）或重新导入（addImported）才清除。只管电子书，不动漫画。
+    private static let tombKey937 = "reading.ebookTombstones937"
+    private var tombstones937: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: Self.tombKey937) as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.tombKey937) }
+    }
+    private func addTombstone937(_ key: String, folderId: String) {
+        var m = tombstones937
+        m[key] = folderId
+        if m.count > 5000 { for k in Array(m.keys.prefix(m.count - 5000)) { m[k] = nil } }
+        tombstones937 = m
+    }
+    private func clearTombstones937(folderId: String) {
+        var m = tombstones937
+        let before = m.count
+        m = m.filter { $0.value != folderId }
+        if m.count != before { tombstones937 = m }
+    }
+
     func removeEbook(_ id: String) {
         if let b = book(id) { removeBook(b); return }
         guard let h = id.range(of: "#") else { return }
         let sid = String(id[..<h.lowerBound]), fid = String(id[h.upperBound...])
         guard let i = books.firstIndex(where: { $0.id == sid }) else { return }
         if books[i].chapters.count <= 1 { removeBook(books[i]); return }
+        addTombstone937(id, folderId: books[i].folderId)   // 937 删这一卷：重扫不回来
         books[i].chapters.removeAll { $0.file.id == fid }
         progress[id] = nil; bookmarks[id] = nil
         saveLibrary(); saveProgressSoon()
     }
 
     private func saveLibrary() {
+        guard !blockedFiles937.contains(Self.libFile.lastPathComponent) else { return }   // 937 损坏未备份：不覆盖原件
         applyTitles()
         let s = Saved(folders: folders, books: books)
         let url = Self.libFile
-        Task.detached(priority: .utility) { if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) } }
+        let gen = libGen937.next()
+        let genBox941 = libGen937
+        // 941 串行队列+锁代次复检（不 main.sync，flush 在同队列 sync 等待不死锁）：
+        // 排队中的旧快照作废；已在写的旧快照写完后 flush 的新快照才落盘
+        Self.writeQueue937.async {
+            guard genBox941.isCurrent(gen), let d = try? JSONEncoder().encode(s) else { return }
+            try? d.write(to: url, options: .atomic)
+        }
     }
     private var progSave: Task<Void, Never>?
     private func saveProgressSoon() {
@@ -273,9 +381,16 @@ final class ReadingStore: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             let p = self.progress, m = self.bookmarks
             let pf = Self.progFile, mf = Self.markFile
-            Task.detached(priority: .utility) {
-                if let d = try? JSONEncoder().encode(p) { try? d.write(to: pf, options: .atomic) }
-                if let d = try? JSONEncoder().encode(m) { try? d.write(to: mf, options: .atomic) }
+            let blocked = self.blockedFiles937
+            // 941 进度/书签补代次：快照取好时领代次，写前复检，排队中的旧进度不盖 flush 的新进度
+            let gen = self.progGen941.next()
+            let genBox941 = self.progGen941
+            Self.writeQueue937.async {
+                guard genBox941.isCurrent(gen) else { return }
+                if !blocked.contains(pf.lastPathComponent),
+                   let d = try? JSONEncoder().encode(p) { try? d.write(to: pf, options: .atomic) }
+                if !blocked.contains(mf.lastPathComponent),
+                   let d = try? JSONEncoder().encode(m) { try? d.write(to: mf, options: .atomic) }
             }
         }
     }
@@ -397,12 +512,29 @@ final class ReadingStore: ObservableObject {
     func touch() { objectWillChange.send() }
 
     func marks(_ id: String) -> [ReadBookmark] { bookmarks[id] ?? [] }
-    /// 1.23.198 退到后台：进度 / 书签立即写盘
+    /// 1.23.198 退到后台：进度 / 书签立即写盘；937 连书库一起刷、损坏未备份的文件不覆盖
+    /// 941 进同一串行队列并等待（书库+进度/书签都领新代次）：已在写的旧快照先写完、
+    /// 排队的旧快照复检作废，最新最后落盘——此前主线程直写会与后台旧写竞态被旧覆盖
     func flushNow() {
-        progSave?.cancel()
+        progSave?.cancel(); progSave = nil
+        let libGen = libGen937.next()
+        let progGen = progGen941.next()
+        let libBox941 = libGen937, progBox941 = progGen941
+        applyTitles()
+        let s = Saved(folders: folders, books: books)
         let p = progress, m = bookmarks
-        if let d = try? JSONEncoder().encode(p) { try? d.write(to: Self.progFile, options: .atomic) }
-        if let d = try? JSONEncoder().encode(m) { try? d.write(to: Self.markFile, options: .atomic) }
+        let blocked = blockedFiles937
+        let pf = Self.progFile, mf = Self.markFile, lf = Self.libFile
+        Self.writeQueue937.sync {
+            if progBox941.isCurrent(progGen) {
+                if !blocked.contains(pf.lastPathComponent),
+                   let d = try? JSONEncoder().encode(p) { try? d.write(to: pf, options: .atomic) }
+                if !blocked.contains(mf.lastPathComponent),
+                   let d = try? JSONEncoder().encode(m) { try? d.write(to: mf, options: .atomic) }
+            }
+            if libBox941.isCurrent(libGen), !blocked.contains(lf.lastPathComponent),
+               let d = try? JSONEncoder().encode(s) { try? d.write(to: lf, options: .atomic) }
+        }
     }
     func addMark(_ id: String, _ m: ReadBookmark) { bookmarks[id, default: []].append(m); saveProgressSoon() }
     func removeMark(_ id: String, _ mid: UUID) { bookmarks[id]?.removeAll { $0.id == mid }; saveProgressSoon() }
@@ -423,6 +555,7 @@ final class ReadingStore: ObservableObject {
     func add(source: MediaSource, dir: RemoteFile?, kind: ReadKind) -> String {
         ReadChannel.leaveOthers(source, dir)     // 1.23.190 一个文件夹只属于一个频道：进阅读库 = 移出影视收藏 / 音乐库
         let f = ReadFolder(sourceId: source.id, sourceName: source.name, dir: dir, kind: kind)
+        if kind == .ebook { clearTombstones937(folderId: f.id) }   // 937 明确重新添加文件夹：删过的书允许回来
         if let i = folders.firstIndex(where: { $0.id == f.id }) {
             folders[i] = f
             books.removeAll { $0.folderId == f.id && $0.kind != kind }
@@ -445,8 +578,10 @@ final class ReadingStore: ObservableObject {
     /// 1.23.198 文件源被删除：这个源的阅读文件夹、书、进度、书签、信息、封面、下载的文件全部清掉
     func removeSource(_ sid: UUID) {
         let gone = books.filter { $0.sourceId == sid }
+        let queuedGone933 = queue.filter { $0.sourceId == sid }
         folders.removeAll { $0.sourceId == sid }
         queue.removeAll { $0.sourceId == sid }
+        for f in queuedGone933 { resolveWaiters933(f.id, "「\(f.name)」的文件源已删除，扫描已取消") }
         books.removeAll { $0.sourceId == sid }
         for b in gone { purge(b) }
         let tag = "|" + sid.uuidString + "|"
@@ -457,6 +592,7 @@ final class ReadingStore: ObservableObject {
 
     /// 1.23.218 从「文件」导入的书入库
     func addImported(_ b: ReadBook) {
+        var m = tombstones937; if m.removeValue(forKey: b.id) != nil { tombstones937 = m }   // 937 明确重新导入：清墓碑
         books.removeAll { $0.id == b.id }
         books.append(b)
         saveLibrary()
@@ -464,6 +600,9 @@ final class ReadingStore: ObservableObject {
 
     func removeBook(_ b: ReadBook) {
         let ids = Set(merged().members[b.id] ?? [b.id])
+        // 937 电子书删了记墓碑（整本），重扫不回来；漫画不记（逻辑不动）
+        for x in books where ids.contains(x.id) && x.kind == .ebook { addTombstone937(x.id, folderId: x.folderId) }
+        if b.kind == .ebook { addTombstone937(b.id, folderId: b.folderId) }
         for x in books where ids.contains(x.id) { ReadImported.deleteFiles(x) }     // 1.23.218 本机导入的删副本
         if ids.count > 1 { for id in ids where id != b.id { progress[id] = nil; bookmarks[id] = nil; ReadingCovers.forget(id) } }
         books.removeAll { ids.contains($0.id) }
@@ -543,8 +682,10 @@ final class ReadingStore: ObservableObject {
             if file.isDir, !Self.hier(file) { for f in folders where f.sourceId == source && !(f.dir.map { Self.disjoint($0, file) } ?? false) { enqueue(f) } }
             return 0
         }
+        let queuedGone933 = queue.filter { goneFolderIds.contains($0.id) }
         folders.removeAll { goneFolderIds.contains($0.id) }
         queue.removeAll { goneFolderIds.contains($0.id) }
+        for f in queuedGone933 { resolveWaiters933(f.id, "「\(f.name)」已移除，扫描已取消") }
         books = next
         for b in gone { purge(b) }
         saveLibrary(); saveProgressSoon()
@@ -582,6 +723,7 @@ final class ReadingStore: ObservableObject {
 
     private var queue: [ReadFolder] = []
     private var scanning = false
+    private var waiters933: [UUID: [CheckedContinuation<String, Never>]] = [:]
 
     func enqueue(_ f: ReadFolder) {
         if !queue.contains(where: { $0.id == f.id }) { queue.append(f); ReadImport.shared.folder(f, .queued) }
@@ -590,13 +732,36 @@ final class ReadingStore: ObservableObject {
         Task { await runQueue() }
     }
 
+    /// 933 入队并等这个文件夹扫完，返回真实结果（完成/部分/失败），调用方不再入队就报完成
+    func enqueueAndWait933(_ f: ReadFolder) async -> String {
+        await withCheckedContinuation { cont in
+            waiters933[f.id, default: []].append(cont)
+            enqueue(f)
+            // 已不在队列也不在扫（刚被移除等）：立刻回，不悬空
+            if !scanning, !queue.contains(where: { $0.id == f.id }) {
+                resolveWaiters933(f.id, "「\(f.name)」没有进入扫描队列")
+            }
+        }
+    }
+    private func resolveWaiters933(_ id: UUID, _ msg: String) {
+        for c in waiters933.removeValue(forKey: id) ?? [] { c.resume(returning: msg) }
+    }
+
     private func runQueue() async {
+        var done933 = 0, failed933 = 0, partial933 = 0
+        var lastMsg933: String? = nil
         while !queue.isEmpty {
             let f = queue.removeFirst()
             statusKind = f.kind
             status = "正在扫描「\(f.name)」…"
             ReadImport.shared.folder(f, .parsing)
-            guard let src = SourceStore.shared.source(f.sourceId) else { ReadImport.shared.folder(f, .failed, error: "文件源已被删除"); continue }
+            guard let src = SourceStore.shared.source(f.sourceId) else {
+                ReadImport.shared.folder(f, .failed, error: "文件源已被删除")
+                failed933 += 1
+                lastMsg933 = "「\(f.name)」扫描失败：文件源已被删除"
+                resolveWaiters933(f.id, lastMsg933!)
+                continue
+            }
             let p = SourceStore.shared.provider(for: src)
             do {
                 let r = try await ReadingScanner.scan(p, f)
@@ -614,22 +779,48 @@ final class ReadingStore: ObservableObject {
                 if !r.complete { st += "（部分子文件夹没读到，已保留原有的书）" }
                 if r.unsupported > 0 { st += "，跳过 \(r.unsupported) 个分卷 RAR" }
                 status = st
+                done933 += 1
+                if !r.complete { partial933 += 1 }
+                lastMsg933 = r.complete ? "「\(f.name)」重新扫描完成：\(found.count) 本" : st
+                resolveWaiters933(f.id, lastMsg933!)
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
             } catch {
                 status = "扫描失败：\(error.localizedDescription)"
                 ReadImport.shared.folder(f, .failed, error: error.localizedDescription)
+                failed933 += 1
+                lastMsg933 = "「\(f.name)」扫描失败：\(error.localizedDescription)"
+                resolveWaiters933(f.id, lastMsg933!)
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
             }
+        }
+        // 933 队列收尾留最终结果：多夹汇总失败/部分，单夹就是它自己的结果
+        if done933 + failed933 > 1 {
+            lastResult933 = "阅读重新扫描结束：完成 \(done933) 个文件夹"
+                + (partial933 > 0 ? "（\(partial933) 个部分没读到，已保留原有的书）" : "")
+                + (failed933 > 0 ? "，失败 \(failed933) 个" : "")
+        } else if let lastMsg933 {
+            lastResult933 = lastMsg933
         }
         status = nil
         statusKind = nil
         scanning = false
+        // 933 收尾瞬间新入队的别丢：scanning 已关但队列非空就接着跑
+        if !queue.isEmpty { scanning = true; Task { await runQueue() } }
     }
 
     private func merge(_ found: [ReadBook], _ f: ReadFolder, complete: Bool, alias: [String: String] = [:], listed: Set<String> = [], seen: Set<String> = []) {
         guard folders.contains(where: { $0.id == f.id }) else { return }   // 扫描期间被移除了
         let old = Dictionary(books.filter { $0.folderId == f.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let fresh = found.map { b -> ReadBook in var b = b; if let o = old[b.id] { b.added = o.added }; return b }
+        // 937 墓碑过滤：用户删掉的网盘电子书/卷，重扫不再回来（只电子书）
+        let tombs937 = f.kind == .ebook ? tombstones937 : [:]
+        let found937: [ReadBook] = tombs937.isEmpty ? found : found.compactMap { b in
+            guard b.kind == .ebook else { return b }
+            if tombs937[b.id] != nil { return nil }
+            var b = b
+            b.chapters.removeAll { tombs937[b.id + "#" + $0.file.id] != nil }
+            return b.chapters.isEmpty ? nil : b
+        }
+        let fresh = found937.map { b -> ReadBook in var b = b; if let o = old[b.id] { b.added = o.added }; return b }
         // 1.23.193 以前每一卷 / 每一话单独一本：合成系列后把最近读的那一卷的进度接过来
         let sidStr = f.sourceId.uuidString
         for b in fresh where b.chapters.count > 1 && progress[b.id] == nil {
@@ -752,6 +943,7 @@ enum ReadingScanner {
         var calls = 0
         var sid = UUID()
         var incomplete = false      // 1.23.198 有子文件夹列表出错 / 超过上限没走完
+        var depthNoted940 = false   // 940 超深提示只报一次，不刷屏扫描详情
         var unsupported = 0         // 1.23.198 跳过的 CBR / RAR（1.23.217 起只剩分卷 RAR 的后续卷）
         var skipped: [String] = []
         // 1.23.243 扫描详情实时进度 + 已列出的文件夹 / 见到的文件（判断删掉的书）
@@ -1078,6 +1270,18 @@ enum ReadingScanner {
         if depth < 6 {
             // 1.23.190 子文件夹自己登记在阅读库（另一种：漫画 ⇄ 电子书，或同类的单独条目）→ 交给它自己的扫描，这里不进
             for sub in dirs where ReadDirs.kind(acc.sid, sub.id) == nil && !skip.contains(sub.id) { try await walk(p, sub, chain: here, depth: depth + 1, kind: kind, acc) }
+        } else {
+            // 940 扫描深度超 6 层：没走到的子文件夹置 incomplete 并明说。
+            // 原来静默截断还报 complete，merge 按「扫全了」把深层旧书当已删除误删；
+            // incomplete 时 merge 只增不删（gone 判定也要求父文件夹被列出，深层书不会误判）
+            let deeper = dirs.filter { ReadDirs.kind(acc.sid, $0.id) == nil && !skip.contains($0.id) }
+            if !deeper.isEmpty {
+                acc.incomplete = true
+                if !acc.depthNoted940 {
+                    acc.depthNoted940 = true
+                    acc.fail(deeper[0].name, "文件夹太深（超过 6 层），里面的书这次没扫到；已有的书不会被删，把文件夹挪浅一点再刷新就能扫到")
+                }
+            }
         }
     }
 
@@ -1112,14 +1316,13 @@ enum ReadingFiles {
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }()
-    nonisolated private static let session: URLSession = {
-        let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 60
-        c.timeoutIntervalForResource = 3600
-        c.httpCookieStorage = nil
-        return URLSession(configuration: c)
-    }()
+    // 937 HTTP 下载改走 ReadingDownload937（带进度/可取消），旧无进度 session 已删
     private static var inflight: [String: Task<URL, Error>] = [:]
+    /// 937 下载进度回调（key=缓存文件名）；Double 为 0...1，nil=总量未知只能转圈
+    private static var progressSinks937: [String: [@MainActor (Double?) -> Void]] = [:]
+    private static func report937(_ key: String, _ frac: Double?) {
+        for sink in progressSinks937[key] ?? [] { sink(frac) }
+    }
 
     nonisolated static func localURL(_ sid: UUID, _ f: RemoteFile) -> URL {
         if sid == ReadImported.sid { return ReadImported.dir.appendingPathComponent(f.path) }     // 1.23.218 从「文件」导入的本机副本
@@ -1162,20 +1365,27 @@ enum ReadingFiles {
         }
     }
 
-    /// 下载到本地缓存（已有就直接用）
-    static func local(_ sid: UUID, _ f: RemoteFile) async throws -> URL {
+    /// 下载到本地缓存（已有就直接用）。937 onProgress937 报进度（nil=未知总量）；
+    /// 调用方 Task 取消时下载一并取消（HTTP/SMB/解开目录逐项检查，fetchData 型源等它返回后丢弃）。
+    static func local(_ sid: UUID, _ f: RemoteFile,
+                      onProgress937: (@MainActor (Double?) -> Void)? = nil) async throws -> URL {
         let u = localURL(sid, f)
-        if isCached(sid, f) { ReadingCache.touch(u); return u }
+        if isCached(sid, f) { onProgress937?(1); ReadingCache.touch(u); return u }
         let key = u.lastPathComponent
-        if let t = inflight[key] { return try await t.value }
+        if let onProgress937 { progressSinks937[key, default: []].append(onProgress937) }
+        defer { if onProgress937 != nil { progressSinks937[key] = nil } }
+        if let t = inflight[key] {
+            // 937 已在下载：等它，但本调用取消时不连带取消别人的下载，只放弃等待
+            return try await withTaskCancellationHandler { try await t.value } onCancel: {}
+        }
         guard let src = SourceStore.shared.source(sid) else { throw AppError.message("文件源已不存在") }
         let p = SourceStore.shared.provider(for: src)
         let smb = p as? SMBProvider
         // 1.23.198 网盘调用照旧在主线程发起（只 await，不阻塞），读写文件全部放到后台线程
-        let t = Task<URL, Error> { @MainActor in try await fetch(p, smb, f, u) }
+        let t = Task<URL, Error> { @MainActor in try await fetch(p, smb, f, u, key937: key) }
         inflight[key] = t
         defer { inflight[key] = nil }
-        let r = try await t.value
+        let r = try await withTaskCancellationHandler { try await t.value } onCancel: { t.cancel() }
         ReadingCache.trimSoon(delay: 5)
         return r
     }
@@ -1183,17 +1393,22 @@ enum ReadingFiles {
     private static func io<T: Sendable>(_ w: @escaping () throws -> T) async throws -> T {
         try await Task.detached(priority: .utility) { try w() }.value
     }
-    private static func fetch(_ p: SourceProvider, _ smb: SMBProvider?, _ f: RemoteFile, _ u: URL) async throws -> URL {
+    private static func fetch(_ p: SourceProvider, _ smb: SMBProvider?, _ f: RemoteFile, _ u: URL, key937: String = "") async throws -> URL {
         let fm = FileManager.default
         if f.isDir {
             // 1.23.194 网盘里是解开的 EPUB 目录：整个拉到 ReadEpub 的解压目录，再写占位文件
             let root = u.deletingLastPathComponent().appendingPathComponent("epub-" + u.deletingPathExtension().lastPathComponent, isDirectory: true)
             try? fm.removeItem(at: root)
             var n = 0
+            var totalBytes937: Int64 = 0
             var truncated = false
             func pull(_ d: RemoteFile, _ rel: String) async throws {
                 for it in try await p.list(d) {
+                    try Task.checkCancellation()   // 937 可取消
                     n += 1; if n > 3000 { truncated = true; return }
+                    totalBytes937 += max(0, it.size)
+                    if totalBytes937 > 2_147_483_648 { throw AppError.message("这本书解开后超过 2 GB，已停止下载") }   // 937 总量上限
+                    report937(key937, nil)
                     let r = rel.isEmpty ? it.name : rel + "/" + it.name
                     if it.isDir { try await pull(it, r); continue }
                     let to = root.appendingPathComponent(r)
@@ -1238,6 +1453,7 @@ enum ReadingFiles {
                     guard !d.isEmpty else { break }
                     try await io { try h.write(contentsOf: d) }
                     off += UInt64(d.count)
+                    report937(key937, total > 0 ? Double(off) / Double(total) : nil)   // 937 下载进度
                 }
                 try? h.close()
             } else {
@@ -1249,7 +1465,7 @@ enum ReadingFiles {
         // 1.23.235 旧扫描把 123 上解开的 EPUB 文件夹存成了文件：下载前问一次 123，是文件夹就整个拉
         if let p123 = p as? Pan123Provider, await p123.isFolder(f) {
             var d = f; d.isDir = true; d.meta["t123"] = "1"
-            return try await fetch(p, smb, d, u)
+            return try await fetch(p, smb, d, u, key937: key937)
         }
         let m = try await p.playable(f)
         if m.url.isFileURL {
@@ -1259,7 +1475,11 @@ enum ReadingFiles {
         }
         var r = URLRequest(url: m.url)
         for (k, v) in m.headers { r.setValue(v, forHTTPHeaderField: k) }
-        let (tmp, resp) = try await session.download(for: r)
+        // 937 带进度的下载（delegate 报已下/总量，任务取消即取消下载）；总量未知时用文件大小兜底
+        let dl937 = ReadingDownload937(expected: f.size) { frac in
+            Task { @MainActor in report937(key937, frac) }
+        }
+        let (tmp, resp) = try await dl937.run(r)
         if let code = (resp as? HTTPURLResponse)?.statusCode, code >= 400 {
             try? fm.removeItem(at: tmp)
             // 有的源直链不给下载，退回 fetchData（在后台线程写盘）
@@ -1277,6 +1497,57 @@ enum ReadingFiles {
         let p = SourceStore.shared.provider(for: src)
         return try await p.list(dir).filter { !$0.isDir && ReadExt.isImage($0.name) && !$0.name.hasPrefix(".") }
             .sorted { ReadExt.natural($0.name, $1.name) }
+    }
+}
+
+
+/// 937 带进度/可取消的 HTTP 下载（URLSessionDownloadDelegate）
+final class ReadingDownload937: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let expected: Int64
+    private let onProgress: @Sendable (Double?) -> Void
+    private var cont: CheckedContinuation<(URL, URLResponse), Error>?
+    private var task: URLSessionDownloadTask?
+    private var session937: URLSession?
+    private let lock = NSLock()
+    init(expected: Int64, onProgress: @escaping @Sendable (Double?) -> Void) {
+        self.expected = expected; self.onProgress = onProgress
+    }
+    func run(_ req: URLRequest) async throws -> (URL, URLResponse) {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<(URL, URLResponse), Error>) in
+                lock.lock(); cont = c; lock.unlock()
+                let cfg = URLSessionConfiguration.default
+                cfg.timeoutIntervalForRequest = 60
+                cfg.timeoutIntervalForResource = 3600
+                cfg.httpCookieStorage = nil
+                let sess = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+                session937 = sess
+                let t = sess.downloadTask(with: req)
+                lock.lock(); task = t; lock.unlock()
+                t.resume()
+            }
+        } onCancel: { [weak self] in self?.task?.cancel() }
+    }
+    private func finish(_ r: Result<(URL, URLResponse), Error>) {
+        lock.lock(); let c = cont; cont = nil; lock.unlock()
+        session937?.finishTasksAndInvalidate(); session937 = nil
+        switch r { case .success(let v): c?.resume(returning: v); case .failure(let e): c?.resume(throwing: e) }
+    }
+    func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : expected
+        onProgress(total > 0 ? min(1, Double(totalBytesWritten) / Double(total)) : nil)
+    }
+    func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        // 临时文件回调返回后即删：先拷到自己的临时位置再交回
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("hark-dl937-" + UUID().uuidString)
+        do {
+            try FileManager.default.moveItem(at: location, to: dest)
+            finish(.success((dest, downloadTask.response ?? URLResponse())))
+        } catch { finish(.failure(error)) }
+    }
+    func urlSession(_ s: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error { finish(.failure(error)) }
     }
 }
 

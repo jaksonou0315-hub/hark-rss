@@ -15,6 +15,7 @@ struct SettingsView: View {
     @State private var page: Page?
     @State private var dest: Dest?
     @ObservedObject private var fsync890 = FSyncBridge890.shared.engine   // 890 多设备同步行 iCloud 状态小字
+    @ObservedObject private var downloads933 = DownloadStore.shared   // 933 下载管理行排队/下载中提示
     @AppStorage(MetaSource.key) private var metaSource = "tmdb"
     @AppStorage("scan.low115") private var low115 = true
 
@@ -64,6 +65,7 @@ struct SettingsView: View {
                         .frame(minHeight: SettingsMetrics.rowHeightWithSubtitle)
                         SettingsNavRow(icon: ("arrow.left.arrow.right", .teal), title: "测试连接",
                                        value: testing ? "测试中…" : nil) {
+                            guard !testing else { return }   // 933 测试中连点不叠请求
                             Task {
                                 testing = true
                                 do { try await TMDB.test(); tmdbStatus = "✅ Key 可用" } catch { tmdbStatus = "❌ \(error.localizedDescription)" }
@@ -85,7 +87,9 @@ struct SettingsView: View {
                         SettingsNavRow(icon: ("rectangle.on.rectangle", .purple), title: "系列与版本") { dest = .collections }
                         SettingsNavRow(icon: ("text.bubble.fill", .cyan), title: "弹幕") { dest = .danmaku }
                         SettingsNavRow(icon: ("arrow.triangle.2.circlepath", .blue), title: "多设备同步",
-                                       value: fsync890.isConnected ? "iCloud" : nil) { dest = .sync }
+                                       subtitle: fsync890.errorMessage.map { "同步出错：\($0)" }
+                                           ?? (fsync890.isSyncing ? "同步中…" : nil),
+                                       value: fsync890.isSyncing ? "同步中" : (fsync890.errorMessage != nil ? "出错" : (fsync890.isConnected ? "iCloud" : nil))) { dest = .sync }
                     }
 
                     SettingsSection(title: "媒体库 · \(library.items.count.formatted()) 部影片 · \(fileCount.formatted()) 个文件") {
@@ -94,14 +98,24 @@ struct SettingsView: View {
                         }
                         SettingsToggleRow(icon: ("checkmark.shield.fill", .teal), title: "115 低频扫描",
                                           subtitle: "降低风控", isOn: $low115)
-                        SettingsNavRow(icon: ("arrow.down", .indigo), title: "下载管理") { dest = .downloads }
+                        SettingsNavRow(icon: ("arrow.down", .indigo), title: "下载管理",
+                                       subtitle: downloads933.lastError ?? downloads933.lastNotice933,
+                                       value: downloads933.progress.isEmpty ? nil
+                                           : (downloads933.queuedCount933 > 0
+                                              ? "下载中 \(downloads933.activeCount933) · 排队 \(downloads933.queuedCount933)"
+                                              : "下载中 \(downloads933.activeCount933)")) { dest = .downloads }
                         SettingsNavRow(icon: ("stethoscope", .red), title: "扫描诊断") { dest = .diagnostics }
                         SettingsNavRow(icon: ("arrow.uturn.backward", .gray), title: "恢复已移除",
+                                       subtitle: library.scanning ? "正在扫描，恢复后扫完自动接着扫" : nil,
                                        value: library.removedCount > 0 ? "\(library.removedCount)" : nil) {
                             library.restoreRemoved()
                             Task { await library.scan(force: false) }
                         }
-                        SettingsDestructiveRow(title: "完整重新扫描…",
+                        SettingsDestructiveRow(title: library.scanning ? "完整重新扫描（扫描中…）" : "完整重新扫描…",
+                                               subtitle: library.scanning
+                                                   ? (library.live.line ?? "正在扫描，扫完才能再扫")
+                                                   : library.lastResult,
+                                               disabled: library.scanning,
                                                confirmTitle: "完整重新扫描？",
                                                confirmMessage: "会重新列出全部来源并核对影片，片库大时需要一些时间。") {
                             Task { await library.scan(force: true, manual: true) }
@@ -188,6 +202,12 @@ struct SettingsView: View {
                            badgeBg: Color(red: 0.15, green: 0.50, blue: 0.20), detail: "TMDB 海报\n豆瓣评分与简介")   // 810 豆瓣绿加深
             }
             .padding(.horizontal, SettingsMetrics.hPadding)
+            if library.doubanRunning {
+                Text("正在补全豆瓣资料，还剩约 \(library.doubanLeft933) 部…")
+                    .font(.system(size: SettingsMetrics.footerSize))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, SettingsMetrics.hPadding + 16)
+            }
             Text("选豆瓣时，海报、分类和剧集仍来自 TMDB，评分和简介换成豆瓣的，找不到时沿用 TMDB。后台会逐部查豆瓣资料，豆瓣类型含「同性」的会归到 BL。")
                 .font(.system(size: SettingsMetrics.footerSize))
                 .foregroundStyle(.secondary)
@@ -198,6 +218,7 @@ struct SettingsView: View {
     private func sourceCard(isDouban: Bool, badge: String, badgeFg: Color, badgeBg: Color, detail: String) -> some View {
         let on = isDouban ? metaSource == "douban" : metaSource != "douban"
         return Button {
+            if isDouban, on, library.doubanRunning { return }   // 933 补全中连点不叠任务，状态看下方提示
             withAnimation(.snappy) { metaSource = isDouban ? "douban" : "tmdb" }
             if isDouban { Task { await library.enrichDouban() } }
         } label: {
@@ -1096,6 +1117,9 @@ struct StorageDetailView: View {
     @State private var rows: [Row] = []
     @State private var ask: Row?
     @State private var askAll = false
+    @State private var clearing933 = false   // 933 清理中禁用行/全部清理，防连点
+    @State private var clearNote933: String?
+    @ObservedObject private var kokoro933 = ReadingKokoro.shared   // 933 朗读模型下载入口
 
     static func kinds() -> [Row] {
         let fm = FileManager.default
@@ -1158,29 +1182,46 @@ struct StorageDetailView: View {
                     PlainRow687(title: "正在测量…") { ProgressView().tint(.green) }
                 } else {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { idx, r in
-                        PlainRow687(title: r.id) {
-                            Text(fmt(r.bytes))
-                                .font(.system(size: SettingsMetrics.valueSize).monospacedDigit())
-                                .foregroundStyle(.primary.opacity(0.6))
+                        PlainRow687(title: r.id, subtitle: r.id == "朗读人声模型" ? kokoroNote933 : nil) {
+                            HStack(spacing: 10) {
+                                if r.id == "朗读人声模型", !kokoro933.isReady {
+                                    Button(kokoroButton933) { kokoro933.startDownload() }
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(.green)
+                                        .disabled(kokoro933.phase == .downloading || kokoro933.phase == .extracting)
+                                }
+                                Text(fmt(r.bytes))
+                                    .font(.system(size: SettingsMetrics.valueSize).monospacedDigit())
+                                    .foregroundStyle(.primary.opacity(0.6))
+                            }
                         }
                         .contentShape(Rectangle())
-                        .onTapGesture { ask = r }
-                        .onLongPressGesture { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); ask = r }
+                        .opacity(clearing933 ? 0.5 : 1)
+                        .onTapGesture { if !clearing933, !(r.id == "朗读人声模型" && !kokoro933.isReady && r.bytes == 0) { ask = r } }
+                        .onLongPressGesture { if !clearing933 { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); ask = r } }
+                    }
+                    if let clearNote933 {
+                        Text(clearNote933).font(.system(size: 13)).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16).padding(.vertical, 10)
                     }
                 }
             }
 
             SettingsSection(footer: "清理海报、图片、音乐封面、视频、字幕、阅读和数据请求缓存（清掉海报后首页会重新下载）；文档、下载和 AI 模型不受影响。", dividerInset: 16) {
                 Button(role: .destructive) { askAll = true } label: {
-                    Text("清理全部缓存")
+                    Text(clearing933 ? "清理中…" : (rows.isEmpty ? "清理全部缓存（测量中…）" : "清理全部缓存"))
                         .font(.system(size: SettingsMetrics.titleSize, weight: .medium))
                         .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .buttonStyle(.plain)
+                .disabled(clearing933 || rows.isEmpty)
+                .opacity(clearing933 || rows.isEmpty ? 0.4 : 1)
             }
         }
-        .task { await measure() }
+        .task { kokoro933.refresh(); await measure() }
+        .onChange(of: kokoro933.phase) { _, _ in Task { await measure() } }
         .alert("要清理 \(ask?.id ?? "") 吗？", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } })) {
             Button("取消", role: .cancel) { ask = nil }
             Button("清理", role: .destructive) { if let r = ask { clear([r]) }; ask = nil }
@@ -1189,7 +1230,7 @@ struct StorageDetailView: View {
             else if ask?.id == "离线下载" { Text("已下载的视频会被删除。") }
             else if ask?.id == "有声书本机缓存" { Text("缓存到本机的有声书章节会被删除，以后播放改为在线读取。") }
             else if ask?.id == "漫画 AI 模型" { Text("删除漫画上色和画质增强模型（约 80 MB），下次在阅读器打开对应开关时重新下载。") }
-            else if ask?.id == "朗读人声模型" { Text("删除 Kokoro 人声模型（含下载了一半的包），电子书朗读改用系统语音；以后可在朗读设置里重新下载（约 348 MB）。") }
+            else if ask?.id == "朗读人声模型" { Text("删除 Kokoro 人声模型（含下载了一半的包），电子书朗读改用系统语音；以后可回本页点「下载」重新下载（约 348 MB）。") }
         }
         .alert("要清理全部缓存吗？", isPresented: $askAll) {
             Button("取消", role: .cancel) {}
@@ -1197,31 +1238,83 @@ struct StorageDetailView: View {
         }
     }
 
-    private func clear(_ list: [Row]) {
-        let fm = FileManager.default
-        for r in list {
-            if r.id == "图片缓存" { URLCache.shared.removeAllCachedResponses() }
-            if r.id == "海报缓存" { PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset(); continue }
-            if r.id == "阅读封面" { ReadingCovers.clearMemory() }
-            if r.id == "音乐封面缓存" { ArtworkManager.clearMemory() }
-            if r.id == "MV 缩略图" { MVThumbs.clear(); continue }   // 791 连内存缓存一起清（原只删目录，图还留在内存显）
-            if r.id == "阅读在线封面" { BgmImages.clearMemory() }
-            if r.id == "清除阅读缓存（合计）" { ReadingCovers.clearMemory(); BgmImages.clearMemory(); ReadingCache.clearAll(); continue }   // 785 合计行
-            if r.id == "朗读人声模型" { ReadingKokoro.shared.deleteModel(); continue }
-            if r.id == "漫画 AI 模型" { for m in MYZModel.allCases { MYZModels.shared.delete(m) }; continue }
-            if r.id == "漫画 AI 处理缓存" { MYZAICache.clear(); continue }
-            if r.id == "漫画元数据缓存" { MYZScraper.shared.clearAll(); continue }
-            for d in r.dirs {
-                var isDir: ObjCBool = false
-                guard fm.fileExists(atPath: d.path, isDirectory: &isDir) else { continue }
-                if isDir.boolValue {
-                    // 图片缓存 = Caches minus the poster folder, which has its own row
-                    for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent != PosterCache.dir.lastPathComponent && !(r.id == "图片缓存" && Self.ownRows.contains(u.lastPathComponent)) { try? fm.removeItem(at: u) }
-                } else { try? fm.removeItem(at: d) }
-            }
+    private var kokoroNote933: String? {
+        switch kokoro933.phase {
+        case .ready: return "已下载，电子书朗读可用"
+        case .downloading:
+            let pct = kokoro933.total > 0 ? Int(Double(kokoro933.received) / Double(kokoro933.total) * 100) : 0
+            return "下载中 \(pct)%（\(fmt(kokoro933.received)) / \(fmt(kokoro933.total))）"
+        case .extracting: return "解压中 \(Int(kokoro933.extractProgress * 100))%"
+        case .paused: return "已暂停，已下 \(fmt(kokoro933.received))，点「继续下载」断点续传"
+        case .failed(let m): return m
+        case .none: return "未下载，点右侧「下载」获取离线人声（约 348 MB）"
         }
-        if list.contains(where: { $0.id == "有声书本机缓存" }) { MusicOffline.shared.reindex() }
-        Task { await measure() }
+    }
+    private var kokoroButton933: String {
+        switch kokoro933.phase {
+        case .downloading: return "下载中…"
+        case .extracting: return "解压中…"
+        case .paused: return "继续下载"
+        case .failed: return "重试下载"
+        default: return "下载"
+        }
+    }
+
+    /// 933 清理：通用目录删除放后台，忙/失败明说（原主线程同步删+try? 吞错）
+    private func clear(_ list: [Row]) {
+        guard !clearing933 else { return }
+        clearing933 = true
+        clearNote933 = "正在清理…"
+        Task {
+            var failed933 = 0
+            var generic933: [Row] = []
+            for r in list {
+                if r.id == "图片缓存" { URLCache.shared.removeAllCachedResponses() }
+                if r.id == "海报缓存" { PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset() }
+                if r.id == "阅读封面" || r.id == "清除阅读缓存（合计）" { ReadingCovers.clearMemory() }
+                if r.id == "音乐封面缓存" { ArtworkManager.clearMemory() }
+                if r.id == "阅读在线封面" || r.id == "清除阅读缓存（合计）" { BgmImages.clearMemory() }
+                switch r.id {
+                case "朗读人声模型":
+                    if kokoro933.phase == .extracting { failed933 += 1 } else { kokoro933.deleteModel() }
+                case "漫画 AI 模型":
+                    for m in MYZModel.allCases { MYZModels.shared.delete(m) }
+                case "漫画 AI 处理缓存":
+                    MYZAICache.clear()
+                case "漫画元数据缓存":
+                    MYZScraper.shared.clearAll()
+                case "MV 缩略图":
+                    MVThumbs.clear()
+                default:
+                    generic933.append(r)
+                }
+            }
+            let ownRows933 = Self.ownRows
+            let posterName933 = PosterCache.dir.lastPathComponent
+            failed933 += await Task.detached(priority: .utility) { () -> Int in
+                let fm = FileManager.default
+                var failed = 0
+                for r in generic933 {
+                    for d in r.dirs {
+                        var isDir: ObjCBool = false
+                        guard fm.fileExists(atPath: d.path, isDirectory: &isDir) else { continue }
+                        if isDir.boolValue {
+                            for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? []
+                            where u.lastPathComponent != posterName933 && !(r.id == "图片缓存" && ownRows933.contains(u.lastPathComponent)) {
+                                do { try fm.removeItem(at: u) } catch { failed += 1 }
+                            }
+                        } else {
+                            do { try fm.removeItem(at: d) } catch { failed += 1 }
+                        }
+                    }
+                }
+                return failed
+            }.value
+            if list.contains(where: { $0.id == "有声书本机缓存" }) { MusicOffline.shared.reindex() }
+            clearing933 = false
+            clearNote933 = failed933 == 0 ? "清理完成" : "清理完成，\(failed933) 项没删掉（可能正在使用），稍后再试"
+            await measure()
+        }
     }
 
     private func measure() async {

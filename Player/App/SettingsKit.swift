@@ -217,6 +217,8 @@ struct SettingsValueRow: View {
 
 struct SettingsDestructiveRow: View {
     let title: String
+    var subtitle: String? = nil      // 933 禁用/忙时写明原因
+    var disabled = false
     let confirmTitle: String
     let confirmMessage: String
     let action: () -> Void
@@ -224,9 +226,10 @@ struct SettingsDestructiveRow: View {
 
     var body: some View {
         Button { asking = true } label: {
-            SettingsRowLayout(title: title, titleColor: .red) { EmptyView() }
+            SettingsRowLayout(title: title, subtitle: subtitle, titleColor: disabled ? .secondary : .red) { EmptyView() }
         }
         .buttonStyle(.plain)
+        .disabled(disabled)
         .confirmationDialog(confirmTitle, isPresented: $asking, titleVisibility: .visible) {
             Button(title, role: .destructive, action: action)
             Button("取消", role: .cancel) {}

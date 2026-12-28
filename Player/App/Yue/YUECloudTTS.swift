@@ -41,12 +41,28 @@ protocol YUECloudTTS {
 }
 
 enum YUETTSError: LocalizedError {
-    case badResponse(String), noAudio
+    case badResponse(String), noAudio, timeout937(String)
     var errorDescription: String? {
         switch self {
         case .badResponse(let s): return "语音服务出错：\(s)"
         case .noAudio: return "没有收到音频"
+        case .timeout937(let s): return s   // 937 超时明说，不再无限等
         }
+    }
+}
+
+/// 937 异步超时：超时抛 timeout937，原任务取消
+func yueWithTimeout937<T: Sendable>(_ seconds: Double, _ what: String,
+                                    _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await work() }
+        group.addTask {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            throw YUETTSError.timeout937(what)
+        }
+        guard let first = try await group.next() else { throw YUETTSError.noAudio }
+        group.cancelAll()
+        return first
     }
 }
 
@@ -69,6 +85,13 @@ struct YUEEdgeTTS: YUECloudTTS {
     }
 
     func synthesize(_ text: String, voice: String, rate: Float) async throws -> Data {
+        // 937 Edge 超时：20 秒没合成完就报错走系统语音兜底，不再无限转圈
+        try await yueWithTimeout937(20, "Edge 人声连接超时（20 秒），已改用系统语音") {
+            try await synthesizeInner937(text, voice: voice, rate: rate)
+        }
+    }
+
+    private func synthesizeInner937(_ text: String, voice: String, rate: Float) async throws -> Data {
         let connID = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         var comps = URLComponents(string: "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1")!
         comps.queryItems = [
@@ -106,6 +129,7 @@ struct YUEEdgeTTS: YUECloudTTS {
 
         var audio = Data()
         while true {
+            try Task.checkCancellation()   // 937 超时/切句取消时退出
             switch try await ws.receive() {
             case .string(let s):
                 if s.contains("Path:turn.end") {
@@ -149,7 +173,9 @@ struct YUEKokoroTTS: YUECloudTTS {
 
     func synthesize(_ text: String, voice: String, rate: Float) async throws -> Data {
         let base = server.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        guard let url = URL(string: base + "/v1/audio/speech") else { throw YUETTSError.badResponse("服务器地址无效") }
+        guard let url = URL(string: base + "/v1/audio/speech"), url.host != nil else {
+            throw YUETTSError.badResponse("Kokoro 服务器地址无效（\(server)），请检查听书设置里的地址")
+        }
         var req = URLRequest(url: url, timeoutInterval: 30)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -157,11 +183,24 @@ struct YUEKokoroTTS: YUECloudTTS {
             "model": "kokoro", "input": text, "voice": voice,
             "response_format": "mp3", "speed": rate, "lang_code": "z",
         ])
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-            throw YUETTSError.badResponse("HTTP \((resp as? HTTPURLResponse)?.statusCode ?? -1)")
+        let data: Data, resp: URLResponse
+        do {
+            (data, resp) = try await URLSession.shared.data(for: req)
+        } catch let e as URLError {
+            // 937 Kokoro 错误可见：连不上/超时分开明说，带地址方便排查
+            switch e.code {
+            case .timedOut: throw YUETTSError.timeout937("Kokoro 服务器响应超时（\(base)），已改用系统语音")
+            case .cannotConnectToHost, .cannotFindHost, .notConnectedToInternet, .networkConnectionLost:
+                throw YUETTSError.badResponse("连不上 Kokoro 服务器（\(base)）：请确认服务已启动、手机与电脑在同一 Wi-Fi")
+            default: throw YUETTSError.badResponse("Kokoro 请求失败：\(e.localizedDescription)")
+            }
         }
-        guard !data.isEmpty else { throw YUETTSError.noAudio }
+        guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+            let detail = String(data: data.prefix(200), encoding: .utf8) ?? ""
+            throw YUETTSError.badResponse("Kokoro 服务器返回 HTTP \(code)" + (detail.isEmpty ? "" : "：\(detail)"))
+        }
+        guard !data.isEmpty else { throw YUETTSError.badResponse("Kokoro 服务器返回了空音频") }
         return data
     }
 }

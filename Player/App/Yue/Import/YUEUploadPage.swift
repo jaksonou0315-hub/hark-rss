@@ -3,6 +3,10 @@ import Foundation
 
 /// Wi-Fi 传书网页（GET / 返回）
 enum YUEUploadPage {
+    /// 937 带访问令牌的上传页：上传/书单请求都带 ?t=
+    static func html(token937: String) -> String {
+        html.replacingOccurrences(of: "__YUE_TOKEN937__", with: token937)
+    }
     static let html = #"""
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -56,6 +60,7 @@ const input = document.getElementById('file');
 const list = document.getElementById('list');
 const allowed = ['txt', 'epub', 'pdf'];
 const queue = [];
+const TOKEN937 = '__YUE_TOKEN937__';
 let busy = false;
 
 document.getElementById('pick').onclick = e => { e.stopPropagation(); input.click(); };
@@ -100,7 +105,7 @@ function next() {
   const form = new FormData();
   form.append('file', file, file.name);
   const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/upload');
+  xhr.open('POST', '/upload?t=' + encodeURIComponent(TOKEN937));
   xhr.upload.onprogress = e => {
     if (e.lengthComputable) {
       const p = Math.round(e.loaded / e.total * 100);
@@ -121,7 +126,7 @@ function next() {
 function done() { busy = false; next(); if (queue.length === 0) setTimeout(loadBooks, 1500); }
 
 function loadBooks() {
-  fetch('/list').then(r => r.json()).then(d => {
+  fetch('/list?t=' + encodeURIComponent(TOKEN937)).then(r => r.json()).then(d => {
     if (d.books && d.books.length)
       document.getElementById('books').textContent = '书架上共 ' + d.books.length + ' 本：' + d.books.slice(0, 30).join('、');
   }).catch(() => {});

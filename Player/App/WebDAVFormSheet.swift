@@ -81,7 +81,18 @@ struct WebDAVFormSheet<Extra: View>: View {
         return joined832.isEmpty ? a : a + "/" + joined832
     }
 
-    private var canSave: Bool { URL(string: fullURL)?.host != nil }
+    private var canSave: Bool {
+        // 933 只填「https」会被拼成 https://https 以前能保存；主机名不能是协议词本身
+        guard let host = URL(string: fullURL)?.host?.lowercased(), !host.isEmpty else { return false }
+        return !["https", "http", "ftp", "webdav", "dav"].contains(host)
+    }
+    /// 933 保存灰时写明缺什么
+    private var missingNote933: String? {
+        if busy { return "正在保存验证，稍等一下" }
+        if address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "还差服务器地址，填好才能保存" }
+        if !canSave { return "地址不对：要填主机名或 IP，如 https://nas.local:5006（只填 https 不行）" }
+        return nil
+    }
 
     var body: some View {
         SourceSheet(title: "WebDAV",
@@ -97,7 +108,7 @@ struct WebDAVFormSheet<Extra: View>: View {
             }
 
             SheetSection(title: "服务器",
-                         note: "群晖、威联通、Nextcloud、坚果云、Alist 都可以，Alist 地址末尾加 /dav。") {
+                         note: missingNote933 ?? "群晖、威联通、Nextcloud、坚果云、Alist 都可以，Alist 地址末尾加 /dav。") {
                 SheetGroup {
                     SheetField(placeholder: "地址，如 https://nas.local:5006", text: $address, keyboard: .URL)
                     SourceSheetDivider831()

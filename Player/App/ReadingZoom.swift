@@ -76,10 +76,14 @@ enum ReadingPeople {
 
 enum ReadingHeroArt {
     nonisolated(unsafe) private static let cache: NSCache<NSString, UIImage> = {
-        let c = NSCache<NSString, UIImage>(); c.countLimit = 12; return c
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 12; c.totalCostLimit = 64 << 20; return c
     }()
     /// 缓存键：文件路径 + 版本号（1.23.270 墨与纸换封面时文件名不变、版本 +1，用版本区分）
-    nonisolated static func key(_ u: URL, _ version: Int) -> String { u.path + "#" + String(version) }
+    /// 940 再带文件大小+修改时间：同路径同版本但文件被换掉（重新刮削/覆盖）不串旧封面
+    nonisolated static func key(_ u: URL, _ version: Int) -> String {
+        let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        return u.path + "#" + String(version) + "#\(v?.fileSize ?? 0)@\(Int(v?.contentModificationDate?.timeIntervalSince1970 ?? 0))"
+    }
     nonisolated static func cached(_ u: URL, version: Int = 0) -> UIImage? { cache.object(forKey: key(u, version) as NSString) }
 
     /// 后台按长边 maxPixel 缩图解码（ImageIO，不整张解大图），结果进内存缓存
@@ -96,7 +100,10 @@ enum ReadingHeroArt {
             guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
             return UIImage(cgImage: cg)
         }.value
-        if let img { cache.setObject(img, forKey: key(u, version) as NSString) }
+        if let img, !Task.isCancelled {
+            let cost = img.cgImage.map { $0.width * $0.height * 4 } ?? (1 << 20)
+            cache.setObject(img, forKey: key(u, version) as NSString, cost: cost)
+        }
         return img
     }
 }

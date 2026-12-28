@@ -4,6 +4,7 @@ import Compression
 
 enum YUEZipError: LocalizedError {
     case notZip, corrupted, unsupportedMethod(Int), encrypted, unsafePath(String), decompressFailed(String)
+    case tooLarge937(String)   // 937 解压总量/单文件/条目数超上限（防 zip 炸弹撑爆存储/内存）
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +14,7 @@ enum YUEZipError: LocalizedError {
         case .encrypted: return "不支持加密的 ZIP"
         case .unsafePath(let p): return "非法路径：\(p)"
         case .decompressFailed(let p): return "解压失败：\(p)"
+        case .tooLarge937(let m): return m
         }
     }
 }
@@ -47,9 +49,17 @@ struct YUEZipReader {
         return entries.first { $0.path.lowercased() == lower }
     }
 
+    /// 937 解压上限：条目数 / 单文件 / 总量
+    static let maxEntries937 = 10_000
+    static let maxEntryBytes937 = 512 * 1024 * 1024
+    static let maxTotalBytes937 = 2 * 1024 * 1024 * 1024
+
     /// 读取单个条目的解压数据
     func extract(_ e: YUEZipEntry) throws -> Data {
         if e.flags & 1 != 0 { throw YUEZipError.encrypted }
+        guard e.uncompressedSize <= Self.maxEntryBytes937 else {
+            throw YUEZipError.tooLarge937("EPUB 里有文件解开后超过 512 MB（\(e.path)），已拒绝导入")
+        }
         let lh = e.localHeaderOffset
         guard lh + 30 <= data.count, u32(lh) == 0x04034b50 else { throw YUEZipError.corrupted }
         let start = lh + 30 + u16(lh + 26) + u16(lh + 28)
@@ -73,8 +83,20 @@ struct YUEZipReader {
 
     /// 解压全部条目到目录（拒绝 .. 与绝对路径）
     func extractAll(to dir: URL) throws {
+        // 937 先按中央目录声明的大小查总量，超限整本拒绝，不解一半撑爆存储
+        guard entries.count <= Self.maxEntries937 else {
+            throw YUEZipError.tooLarge937("EPUB 里文件太多（超过 \(Self.maxEntries937) 个），已拒绝导入")
+        }
+        var declared937 = 0
+        for e in entries where !e.isDirectory {
+            declared937 += e.uncompressedSize
+            guard declared937 <= Self.maxTotalBytes937 else {
+                throw YUEZipError.tooLarge937("EPUB 解开后超过 2 GB，已拒绝导入")
+            }
+        }
         let fm = FileManager.default
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var written937 = 0   // 937 声明大小可能造假，按实际写出再查一遍
         let root = dir.standardizedFileURL.path
         for e in entries {
             let safe = try Self.sanitize(e.path)
@@ -86,7 +108,12 @@ struct YUEZipReader {
                 continue
             }
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try extract(e).write(to: target, options: .atomic)
+            let data937 = try extract(e)
+            written937 += data937.count
+            guard written937 <= Self.maxTotalBytes937 else {
+                throw YUEZipError.tooLarge937("EPUB 解开后超过 2 GB，已拒绝导入")
+            }
+            try data937.write(to: target, options: .atomic)
         }
     }
 
@@ -148,6 +175,9 @@ struct YUEZipReader {
 
     private func inflate(_ src: Data, expected: Int, path: String) throws -> Data {
         if expected == 0 { return Data() }
+        guard expected <= Self.maxEntryBytes937 else {
+            throw YUEZipError.tooLarge937("EPUB 里有文件解开后超过 512 MB（\(path)），已拒绝导入")
+        }
         var capacity = max(expected, 64)
         for _ in 0..<2 {
             var out = Data(count: capacity)
@@ -162,7 +192,9 @@ struct YUEZipReader {
                 out.count = written
                 return out
             }
-            capacity *= 4   // 大小字段可能不可靠，放大重试
+            // 937 大小字段可能不可靠，放大重试但不越单文件上限
+            if capacity >= Self.maxEntryBytes937 { break }
+            capacity = min(capacity * 4, Self.maxEntryBytes937)
         }
         throw YUEZipError.decompressFailed(path)
     }

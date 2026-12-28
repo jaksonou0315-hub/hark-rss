@@ -345,6 +345,8 @@ struct RecentCard750: View {
         .padding(S750(14))
         .frame(width: EbookSize750.recentCard.width, height: EbookSize750.recentCard.height, alignment: .leading)
         .card769(radius: EbookSize750.recentRadius)
+        .contentShape(RoundedRectangle(cornerRadius: EbookSize750.recentRadius, style: .continuous))
+        .onTapGesture { onContinue() }   // 937 整卡可点继续阅读（原只有封面进详情/小钮继续，卡面其余点按无反应；内层钮优先）
     }
 }
 

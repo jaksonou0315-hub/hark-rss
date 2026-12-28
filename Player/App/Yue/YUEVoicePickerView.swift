@@ -135,6 +135,13 @@ struct YUEVoiceAvatar: View {
 struct YUEVoicePickerView: View {
     @ObservedObject var narrator: YUENarrator
     var accent: Color = .accentColor
+
+    // 937 目录 init 时装好，首帧不再闪「没有符合条件的声音」空态（onAppear 仍刷新迁移）
+    init(narrator: YUENarrator, accent: Color = .accentColor) {
+        self.narrator = narrator
+        self.accent = accent
+        _catalog = State(initialValue: YUEVoiceCatalog.all(narrator))
+    }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase795   // 795 回前台刷新引导卡/声音集
 
@@ -354,10 +361,22 @@ struct YUEVoicePickerView: View {
     @ViewBuilder private var content: some View {
         let list = shown
         if list.isEmpty {
-            ContentUnavailableView(emptyTitle, systemImage: tab == .favorites ? "heart" : "waveform",
-                                   description: Text(emptyHint))
-                .foregroundStyle(ink)
-                .frame(maxHeight: .infinity)
+            VStack(spacing: 4) {
+                ContentUnavailableView(emptyTitle, systemImage: tab == .favorites ? "heart" : "waveform",
+                                       description: Text(emptyHint))
+                    .foregroundStyle(ink)
+                // 937 筛选滤空时给清除入口（原收藏/最近被筛选滤空误报「还没有收藏」且无路可退）
+                if hasFilters937 {
+                    Button("清除筛选") {
+                        engineFilter = nil; accentFilter = nil
+                        genderFilter = nil; styleFilter = nil
+                    }
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 20).frame(height: 40)
+                    .background(peach, in: Capsule()).buttonStyle(.plain).hit44(2)
+                }
+            }
+            .frame(maxHeight: .infinity)
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -373,7 +392,11 @@ struct YUEVoicePickerView: View {
         }
     }
 
+    private var hasFilters937: Bool {
+        engineFilter != nil || accentFilter != nil || genderFilter != nil || styleFilter != nil
+    }
     private var emptyTitle: String {
+        if hasFilters937 { return "没有符合条件的声音" }   // 937 筛选滤空不误报还没收藏/没用过
         switch tab {
         case .favorites: return "还没有收藏"
         case .recent: return "还没有用过的声音"
@@ -382,6 +405,7 @@ struct YUEVoicePickerView: View {
     }
 
     private var emptyHint: String {
+        if hasFilters937 { return "换个筛选条件，或清除筛选看全部" }
         switch tab {
         case .favorites: return "点声音右侧的心形收藏"
         case .recent: return "在声音广场选一个声音试试"

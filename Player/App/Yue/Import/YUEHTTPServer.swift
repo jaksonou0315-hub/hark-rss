@@ -8,6 +8,8 @@ final class YUEHTTPServer: @unchecked Sendable {
     static let maxBodySize = 1024 * 1024 * 1024  // 1 GB
 
     let port: UInt16
+    /// 937 访问令牌：同 Wi-Fi 的人没有令牌不能上传/看书单（地址里 ?t= 带上）
+    let token937: String
     /// 日志回调（在内部队列调用）
     var onLog: (@Sendable (String) -> Void)?
     /// 监听状态回调：true = 就绪，false = 停止/失败
@@ -17,7 +19,7 @@ final class YUEHTTPServer: @unchecked Sendable {
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: YUEHTTPConnection] = [:]
 
-    init(port: UInt16 = 8080) { self.port = port }
+    init(port: UInt16 = 8080, token937: String = "") { self.port = port; self.token937 = token937 }
 
     func start() throws {
         guard listener == nil, let nwPort = NWEndpoint.Port(rawValue: port) else { return }
@@ -28,7 +30,16 @@ final class YUEHTTPServer: @unchecked Sendable {
             switch state {
             case .ready: self?.onStateChange?(true, nil)
             case .failed(let e):
-                self?.onStateChange?(false, "监听失败：\(e.localizedDescription)")
+                // 937 端口占用明说，不再笼统「监听失败」
+                let msg: String
+                if case .posix(let code) = e, code == .EADDRINUSE {
+                    msg = "端口 \(self?.port ?? 8080) 被占用：可能传书服务已在运行，或别的 App 占着这个端口。关掉占用它的服务后重试。"
+                } else if case .posix(let code) = e, code == .EACCES {
+                    msg = "没有权限监听端口 \(self?.port ?? 8080)，请重启 App 后重试。"
+                } else {
+                    msg = "监听失败：\(e.localizedDescription)"
+                }
+                self?.onStateChange?(false, msg)
                 self?.stop()
             case .cancelled: self?.onStateChange?(false, nil)
             default: break
@@ -60,9 +71,23 @@ final class YUEHTTPServer: @unchecked Sendable {
 
     fileprivate func handle(_ req: YUEHTTPRequest, respond: @escaping @Sendable (YUEHTTPResponse) -> Void) {
         let path = req.path.components(separatedBy: "?").first ?? req.path
+        // 937 鉴权：所有路由都要带对令牌（?t= 或 X-YUE-Token 头），同 Wi-Fi 的陌生设备进不来
+        let query937 = req.path.components(separatedBy: "?").dropFirst().joined(separator: "?")
+        let given937 = query937.split(separator: "&").first { $0.hasPrefix("t=") }.map { String($0.dropFirst(2)) }
+            ?? req.headers["x-yue-token"] ?? ""
+        guard token937.isEmpty || given937 == token937 else {
+            onLog?("已拒绝未带访问码的访问（\(req.method) \(path)）")
+            if req.method == "GET" {
+                respond(YUEHTTPResponse(status: 403, reason: "Forbidden", contentType: "text/html; charset=utf-8",
+                    body: Data("<meta charset=utf-8><p style='font-family:sans-serif;padding:40px'>需要访问码：请用手机上「Wi-Fi 传书」页显示的完整地址打开（地址里带 ?t= 访问码）。</p>".utf8)))
+            } else {
+                respond(.json(["ok": false, "message": "访问码不对，请用手机上显示的完整地址"], status: 403))
+            }
+            return
+        }
         switch (req.method, path) {
         case ("GET", "/"), ("GET", "/index.html"):
-            respond(.html(YUEUploadPage.html))
+            respond(.html(YUEUploadPage.html(token937: token937)))
         case ("GET", "/list"):
             Task { @MainActor in
                 let titles = YUELibrary.current?.books.map(\.title) ?? []

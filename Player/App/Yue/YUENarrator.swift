@@ -75,6 +75,7 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     private var generation = 0                            // 切句/停止时递增，丢弃过期的网络结果
     private var fetchTask: Task<Void, Never>?
     private var kokoroRestart851: Task<Void, Never>?   // 851 Kokoro 地址改完防抖重播
+    private var emptyStreak937 = 0                    // 937 连续空章计数，防全书空章无限跳
 
     static let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 2.0]
 
@@ -174,21 +175,37 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
     func start(text: String, from sentence: String? = nil) {
         sentences = Self.split(text)
         index = sentence.flatMap { s in sentences.firstIndex { $0.contains(s) || s.contains($0) } } ?? 0
-        claimFocus()                         // Hark 影音
-        isActive = true
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        speakCurrent()
+        begin937()
     }
 
     /// 851 从指定句开始（阅读器按当前页/段/滚动比例算句号传入，不再靠片段搜索误命中重复句）
     func start(text: String, fromSentenceIndex851 idx: Int) {
         sentences = Self.split(text)
         index = max(0, min(idx, max(sentences.count - 1, 0)))
-        claimFocus()
+        begin937()
+    }
+
+    private func begin937() {
+        claimFocus()                         // Hark 影音
         isActive = true
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
+        // 937 H6 空章明说：不再静默无声/假装在读；有下一章就跳过去读，连空 50 章停下明说
+        guard !sentences.isEmpty else {
+            emptyStreak937 += 1
+            if emptyStreak937 <= 50, let next = onChapterEnd?() {
+                lastError = "这一章没有可朗读的文字，已跳到下一章"
+                start(text: next)
+            } else {
+                emptyStreak937 = 0
+                isPlaying = false
+                lastError = "这一章没有可朗读的文字（可能是图片章或内容为空）"
+                stop()
+                lastError = "这一章没有可朗读的文字（可能是图片章或内容为空）"
+            }
+            return
+        }
+        emptyStreak937 = 0
         speakCurrent()
     }
 
@@ -364,7 +381,27 @@ final class YUENarrator: NSObject, ObservableObject, AVSpeechSynthesizerDelegate
             }
             if !buf.trimmingCharacters(in: .whitespaces).isEmpty { out.append((first ? "\u{2029}" : "") + buf) }
         }
-        return out
+        // 937 超长句切分：没有句号的长段（>120 字）按逗号/顿号/冒号再切，硬上限 160 字，
+        // 云端合成不超时、系统语音不一口气读太久；段首标记只留第一片
+        var capped937: [String] = []
+        for sentence in out {
+            let paraMark = sentence.hasPrefix("\u{2029}")
+            let body = paraMark ? String(sentence.dropFirst()) : sentence
+            guard body.count > 120 else { capped937.append(sentence); continue }
+            var piece = "", firstPiece = true
+            func flush937() {
+                let t = piece.trimmingCharacters(in: .whitespaces)
+                if !t.isEmpty { capped937.append((paraMark && firstPiece ? "\u{2029}" : "") + t); firstPiece = false }
+                piece = ""
+            }
+            for ch in body {
+                piece.append(ch)
+                if piece.count >= 80, "，、：:,；;".contains(ch) { flush937() }
+                else if piece.count >= 160 { flush937() }
+            }
+            flush937()
+        }
+        return capped937
     }
 }
 
@@ -626,6 +663,7 @@ struct YUEListenView: View {
         }
         .disabled(!enabled)
         .accessibilityLabel(label)
+        .accessibilityHint(enabled ? "" : "字号已到可调范围的尽头")
     }
 
     /// 声音：图标人在说话（person.wave.2），点开声音广场

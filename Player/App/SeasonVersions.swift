@@ -87,11 +87,12 @@ struct SeasonVersionSheet: View {
                                 }
                                 Spacer(minLength: 8)
                                 Image(systemName: f.versionKey == cur ? "largecircle.fill.circle" : "circle")
-                                    .font(.title3).foregroundStyle(.blue)
+                                    .font(.system(size: 20)).foregroundStyle(.white)   // 942 选中白勾不用系统蓝
                             }
                             .padding(16)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+                            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(f.versionKey == cur ? 0.14 : 0.075)))
+                            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(f.versionKey == cur ? 0.5 : 0.10), lineWidth: 0.7))   // 942 玻璃分组卡取代系统灰卡
                         }
                         .buttonStyle(.plain)
                     }
@@ -100,7 +101,7 @@ struct SeasonVersionSheet: View {
                 // 605 量 ScrollView 内层 VStack 自然高(含16边距, 路径换行也算准)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentH605 = $0 }
             }
-            .background(Color(.systemGroupedBackground))
+            .videoSheet942(poster: Device.isPad ? (item.backdrop ?? item.poster) : (item.poster ?? item.backdrop))   // 942 海报底取代系统 grouped 灰
             .navigationTitle("选择第 \(season ?? 1) 季的版本")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") } }
@@ -117,8 +118,8 @@ struct SeasonVersionSheet: View {
 
     private func row(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(k).font(.caption).foregroundStyle(.secondary)
-            Text(v).font(.subheadline).foregroundStyle(.primary).multilineTextAlignment(.leading)
+            Text(k).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(v).font(.system(size: 15)).foregroundStyle(.primary).multilineTextAlignment(.leading)
         }
     }
 }

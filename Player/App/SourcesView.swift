@@ -41,6 +41,7 @@ struct SourcesView: View {
     @State private var deleting660: MediaSource?   // 660 删来源先确认（长按不再即时删）
     @State private var showAdd = false
     @State private var broken710: [UUID: String] = [:]   // 710 下拉刷新真实登录检测失败原因
+    @State private var checked710: Set<UUID> = []        // 933 真检测成功过的才显在线，凭令牌不算在线
     /// 1.23.487 栈根单份注册：子文件夹递归全靠栈根 BrowseTarget 一份 destination，
     /// 智能文件夹的程序化推入也 append 到这条 path，不再每层 FolderView 各挂 item 推送
     @State private var path487 = NavigationPath()
@@ -159,12 +160,14 @@ struct SourcesView: View {
     }
 
     // MARK: 762 服务器主页新设计（功能全保留：＋菜单、空状态添加、分组、在线/离线、长按编辑删除、下拉真实登录检测）
-    private var onlineCount710: Int { serverList710.filter { brokenReason710($0) == nil }.count }
+    private var onlineCount710: Int { serverList710.filter { brokenReason710($0) == nil && (checked710.contains($0.id) || justAdded710($0)) }.count }
     private var summary710: String {
         let n = serverList710.count
         if n == 0 { return "连接 Emby 或 Jellyfin，直接播放服务器里的影片" }
-        let off = n - onlineCount710
-        return off == 0 ? "\(n) 台服务器 · 全部在线" : "\(n) 台服务器 · \(off) 台离线"
+        let off = serverList710.filter { brokenReason710($0) != nil }.count
+        if off > 0 { return "\(n) 台服务器 · \(off) 台离线" }
+        // 933 没真检测过不报「全部在线」
+        return onlineCount710 == n ? "\(n) 台服务器 · 全部在线" : "\(n) 台服务器 · 下拉检测连接"
     }
 
     private func addMenu710<L: View>(@ViewBuilder label: () -> L) -> some View {
@@ -271,7 +274,8 @@ struct SourcesView: View {
     private func serverRow710(_ s: MediaSource) -> some View {
         let broken = brokenReason710(s)
         let just = justAdded710(s)
-        let color: Color = broken != nil ? .red : .green
+        let online933 = broken == nil && (just || checked710.contains(s.id))
+        let color: Color = broken != nil ? .red : (online933 ? .green : .gray)
         return NavigationLink(value: BrowseTarget(source: s, dir: nil)) {
             HStack(spacing: 14) {
                 SourceIconTile759(symbol: s.kind.icon, tint: s.kind.tint, size: 40)
@@ -285,10 +289,10 @@ struct SourcesView: View {
                 Spacer(minLength: 8)
                 HStack(spacing: 5) {
                     Circle().fill(color).frame(width: 6, height: 6)
-                    Text(broken != nil ? "离线" : (just ? "刚刚添加" : "在线"))
+                    Text(broken != nil ? "离线" : (just ? "刚刚添加" : (online933 ? "在线" : "未检测")))
                         .font(.system(size: 12, weight: .medium))
                 }
-                .foregroundStyle(broken != nil ? Color.red : Color.green.opacity(0.9))
+                .foregroundStyle(broken != nil ? Color.red : (online933 ? Color.green.opacity(0.9) : Color.gray))
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .background(color.opacity(0.12), in: Capsule())
             }
@@ -312,8 +316,10 @@ struct SourcesView: View {
                 let updated = try await EmbyProvider.login(s)
                 store.updateCredentials(updated)
                 broken710[s.id] = nil
+                checked710.insert(s.id)
             } catch {
                 broken710[s.id] = "连接失败，点进去重试"
+                checked710.remove(s.id)
             }
         }
     }
@@ -465,7 +471,7 @@ struct FolderView: View {
                         favs.contains(target.source, target.dir, music: target.music) ? Label("取消收藏此文件夹", systemImage: "star.slash") : Label("收藏此文件夹", systemImage: "star")
                     }
                     if let d = target.dir, !target.music {
-                        Button { library.addFolder(source: target.source, dir: d); toast = "已添加到媒体库，正在扫描" } label: { Label("将此文件夹添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                        Button { toast = library.addFolder(source: target.source, dir: d) } label: { Label("将此文件夹添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
                     }
                     MusicAddMenu(source: target.source, dir: target.dir, title: "将此文件夹添加到音乐库") { toast = $0 }
                     Toggle(isOn: $showAll) { Label("显示全部文件", systemImage: "doc.on.doc") }
@@ -474,7 +480,7 @@ struct FolderView: View {
                         Button {
                             let mu = target.music || MusicDirs.contains(currentSource.id, d.id)
                             toast = "正在重新扫描 \(d.name)…"
-                            Task { await library.rescanDir(source: currentSource, dir: d, music: mu); await load(); toast = "已重新扫描 \(d.name)" }
+                            Task { let r933 = await library.rescanDir(source: currentSource, dir: d, music: mu); await load(); toast = r933 }
                         } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                         if !favs.contains(target.source, d, music: target.music) {
                             Button(role: .destructive) { delTarget = d } label: { Label("删除源文件…", systemImage: "trash") }
@@ -511,7 +517,7 @@ struct FolderView: View {
         Section {
             favButton(f)
             if !mu {
-                Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                Button { toast = library.addFolder(source: target.source, dir: f) } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
             }
             MusicAddMenu(source: target.source, dir: f) { toast = $0 }
             ReadingAddMenu(source: target.source, dir: f) { toast = $0 }   // 1.23.185 阅读
@@ -525,13 +531,13 @@ struct FolderView: View {
         let mu = target.music || MusicDirs.contains(src.id, f.id)
         Section {
             Button {
-                if !mu { toast = "正在重新扫描 \(f.name)…" }
-                Task { await library.rescanDir(source: src, dir: f, music: mu); if !mu { toast = "已重新扫描 \(f.name)" } }
+                toast = "正在重新扫描 \(f.name)…"
+                Task { toast = await library.rescanDir(source: src, dir: f, music: mu) }   // 933 音乐也报真实结果
             } label: { Label(mu ? "重新扫描（音乐库）" : "重新扫描", systemImage: "arrow.clockwise") }
             if !mu {
                 Button {
                     toast = "正在只扫新增 \(f.name)…"
-                    Task { await library.rescanDir(source: src, dir: f, newOnly: true); toast = "已扫完新增 \(f.name)" }
+                    Task { toast = await library.rescanDir(source: src, dir: f, newOnly: true) }
                 } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
             }
         }
@@ -678,7 +684,7 @@ struct FolderView: View {
             .buttonStyle(.plain)
             .lockedContextMenu {
                 if f.isVideo {
-                    Button { library.addFolder(source: target.source, dir: f); toast = "已添加到媒体库，正在扫描" } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
+                    Button { toast = library.addFolder(source: target.source, dir: f) } label: { Label("添加到媒体库", systemImage: "rectangle.stack.badge.plus") }
                 }
                 if ReadExt.isReadable(f) {
                     ReadingAddMenu(source: target.source, dir: f) { toast = $0 }   // 1.23.185 单个漫画 / 电子书文件
@@ -817,7 +823,7 @@ struct SourceEditor: View {
             SourceSheet(title: source.kind.title,
                         cancelEnabled: !(busy || smsBusy),   // 711 保存/登录中禁用取消
                         saveTitle: busy ? "保存中…" : "保存",
-                        saveEnabled: !busy && !source.name.trimmed.isEmpty && !(isServerForm708 && source.host.trimmed.isEmpty),
+                        saveEnabled: !busy && missing933.isEmpty,
                         onCancel: { dismiss() },
                         onSave: { Task { await save() } }) {
                 editorContent831
@@ -825,9 +831,34 @@ struct SourceEditor: View {
         }
     }
 
+    /// 933 保存灰/点保存前写明还差什么（原先保存钮灰着不说原因）
+    private var missing933: [String] {
+        var out: [String] = []
+        if source.name.trimmed.isEmpty { out.append("名称") }
+        if isServerForm708 || source.kind == .cd2 {
+            let h = source.host.trimmed.lowercased()
+            if h.isEmpty { out.append(source.kind == .smb ? "主机地址" : "服务器地址") }
+            else if ["https", "http", "https://", "http://", "smb", "smb://"].contains(h) || h.contains(" ") {
+                out.append("正确的主机名或 IP（只填 https 不行）")
+            }
+        }
+        if source.kind.isMediaServer, source.username.trimmed.isEmpty { out.append("用户名") }
+        if source.kind.needsPasswordLogin {
+            if source.username.trimmed.isEmpty { out.append(source.kind == .pan123 ? "手机号或邮箱" : "邮箱") }
+            if source.password.isEmpty { out.append("密码") }
+        }
+        return out
+    }
+
     @ViewBuilder private var editorContent831: some View {
         if let addError705 {
             AddErrorCard705(reason: addError705) { addRetry705() }
+        }
+        if !missing933.isEmpty {
+            Text("还差：\(missing933.joined(separator: "、"))，填好才能保存")
+                .font(.system(size: 13)).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
         }
         SheetSection(title: "名称") {
             SheetGroup {
@@ -841,7 +872,9 @@ struct SourceEditor: View {
         kindSections831
         advancedSection831()
         if source.kind.needsQRLogin {
-            SheetSection {
+            SheetSection(note: canStartQR ? nil : (source.kind == .aliyun
+                ? "先填上面的 client_id 和 client_secret，扫码登录才能点"
+                : "先填上面的 AppKey 和 SecretKey，扫码登录才能点")) {
                 SheetGroup {
                     SheetActionRow(title: source.isLoggedIn ? "重新扫码登录" : "扫码登录",
                                    systemImage: "qrcode.viewfinder", chevron: false) { showLogin = true }
@@ -1005,7 +1038,11 @@ struct SourceEditor: View {
             }
         case .guangya:
             SheetSection(title: "光鸭云盘 · 短信登录",
-                         note: "非官方接口，与 OpenList 光鸭驱动同一方式。登录后令牌会自动续期。") {
+                         note: (source.extra["phone"] ?? "").trimmed.isEmpty
+                             ? "先填手机号，「发送验证码」才能点。非官方接口，登录后令牌会自动续期。"
+                             : (smsSent && smsCode.trimmed.isEmpty
+                                ? "填短信验证码后点「登录」。非官方接口，登录后令牌会自动续期。"
+                                : "非官方接口，与 OpenList 光鸭驱动同一方式。登录后令牌会自动续期。")) {
                 SheetGroup {
                     SheetField(placeholder: "手机号，如 13800000000", text: binding("phone"), keyboard: .phonePad)
                     SourceSheetDivider831()
@@ -1081,7 +1118,9 @@ struct SourceEditor: View {
             }
         case .box:
             SheetSection(title: "Box",
-                         note: "在 app.box.com/developers/console 新建「Custom App › User Authentication (OAuth 2.0)」，Redirect URI 填 http://localhost，再把 Client ID / Secret 填到这里。") {
+                         note: ((source.extra["clientId"] ?? "").trimmed.isEmpty || (source.extra["clientSecret"] ?? "").trimmed.isEmpty)
+                             ? "先填 Client ID 和 Client Secret，「登录 Box」才能点。在 app.box.com/developers/console 新建「Custom App › User Authentication (OAuth 2.0)」，Redirect URI 填 http://localhost。"
+                             : "在 app.box.com/developers/console 新建「Custom App › User Authentication (OAuth 2.0)」，Redirect URI 填 http://localhost，再把 Client ID / Secret 填到这里。") {
                 SheetGroup {
                     SheetField(placeholder: "Client ID", text: binding("clientId"))
                     SourceSheetDivider831()
@@ -1204,7 +1243,10 @@ struct SourceEditor: View {
             source.host = source.host.trimmed
             source.username = source.username.trimmed
             if source.name.isEmpty { fail708("请填写名称", .name); return }
-            if source.host.isEmpty || source.host.contains(" ") { fail708("请填写正确的主机地址", .host); return }
+            if source.host.isEmpty || source.host.contains(" ")
+                || ["https", "http", "https://", "http://", "smb", "smb://"].contains(source.host.lowercased()) {
+                fail708("请填写正确的主机名或 IP（只填 https 不行）", .host); return
+            }
             if source.kind.isMediaServer, source.username.isEmpty { fail708("请填写用户名", .user); return }
         }
         busy = true

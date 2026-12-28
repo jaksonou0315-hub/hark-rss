@@ -139,7 +139,11 @@ enum YUEEPUBParser {
     }
 
     private static func htmlTitle(_ url: URL) -> String? {
-        guard let data = try? Data(contentsOf: url), let html = String(data: data, encoding: .utf8) else { return nil }
+        // 937 只读文件头找标题，不整章读进内存
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        let data = h.readData(ofLength: 256 * 1024)
+        guard let html = String(data: data, encoding: .utf8) else { return nil }
         return YUEHTMLText.title(fromHTML: html)
     }
 
@@ -160,7 +164,11 @@ enum YUEEPUBParser {
         }
         guard let c = candidate, c.mediaType.hasPrefix("image/") || c.href.lowercased().hasSuffix(".jpg")
                 || c.href.lowercased().hasSuffix(".png") || c.href.lowercased().hasSuffix(".jpeg") else { return nil }
-        return try? Data(contentsOf: dir.appendingPathComponent(c.href))
+        // 937 封面超过 32 MB 不读（异常 EPUB 防内存爆）
+        let coverURL937 = dir.appendingPathComponent(c.href)
+        let coverSize937 = (try? FileManager.default.attributesOfItem(atPath: coverURL937.path)[.size] as? NSNumber)?.int64Value ?? 0
+        guard coverSize937 > 0, coverSize937 <= 32 * 1024 * 1024 else { return nil }
+        return try? Data(contentsOf: coverURL937)
     }
 
     // MARK: - 路径

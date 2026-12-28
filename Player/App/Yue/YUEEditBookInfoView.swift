@@ -32,10 +32,12 @@ struct YUEEditBookInfoView: View {
     @State private var candidates: [YUEMetadataCandidate] = []
     @State private var searching = false
     @State private var searched = false
+    @State private var searchError933: String? = nil   // 933 断网不再空白/装没找到
     @State private var applyingID: UUID?
     @State private var saving = false
     @State private var message: String?
 
+    @State private var confirmDiscard937 = false   // 937 取消时有未保存改动先确认，不静默丢
     @State private var showOnline = false
     // 1.23.584 联网查找弹窗先弹三分之一、抓手上拖展开
     @State private var showWebLookup = false
@@ -91,6 +93,14 @@ struct YUEEditBookInfoView: View {
             }
         }
         .ignoresSafeArea(.keyboard)
+        // 937 有未保存改动时下滑关 sheet 不静默丢改动（走「取消」确认放弃）
+        .interactiveDismissDisabled(isDirty937)
+        .confirmationDialog("放弃未保存的改动？", isPresented: $confirmDiscard937, titleVisibility: .visible) {
+            Button("放弃改动", role: .destructive) { dismiss() }
+            Button("继续编辑", role: .cancel) {}
+        } message: {
+            Text("书名、作者、出版社、简介或封面的改动还没保存，放弃后不会写回书架。")
+        }
         .environment(\.colorScheme, .light)
         .tint(Self.orange)
         .onChange(of: photoItem) { _, item in
@@ -139,7 +149,7 @@ struct YUEEditBookInfoView: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            Button { dismiss() } label: {
+            Button { if isDirty937 { confirmDiscard937 = true } else { dismiss() } } label: {
                 Text("取消").font(.system(size: 16)).foregroundStyle(Self.orange)
                     .frame(height: 44).contentShape(Rectangle()).hit44(6)
             }
@@ -396,6 +406,15 @@ struct YUEEditBookInfoView: View {
         return true
     }
 
+    /// 937 草稿与原书有无差异（取消/下滑关时据此确认，不静默丢改动）
+    private var isDirty937: Bool {
+        hasCoverChange
+            || title != book.title
+            || author != book.author
+            || publisher != (book.publisher ?? "")
+            || summary != (book.summary ?? "")
+    }
+
     /// 预览：新图片 / 默认封面 / 当前封面（详情页同款 YUECover）
     @ViewBuilder private var coverPreview: some View {
         switch coverChange {
@@ -463,6 +482,7 @@ struct YUEEditBookInfoView: View {
         searchGen621 += 1
         let gen = searchGen621
         searching = true
+        searchError933 = nil
         searchTask621 = Task { await search(gen621: gen, override617: override617) }
     }
 
@@ -559,8 +579,16 @@ struct YUEEditBookInfoView: View {
                             }
                             .padding(.horizontal, 16).padding(.vertical, 10)
                         }
+                    } else if let searchError933 {
+                        VStack(spacing: 10) {
+                            statusRow("联网查找失败：\(searchError933)。检查网络后重试。", icon: "wifi.slash")
+                            retryOnline933
+                        }
                     } else if searched && candidates.isEmpty {
-                        statusRow("没有找到匹配的书目，可以改改书名或作者再试。", icon: "book.closed")
+                        VStack(spacing: 10) {
+                            statusRow("没有找到匹配的书目，可以改改书名或作者再试。", icon: "book.closed")
+                            retryOnline933
+                        }
                     } else {
                         ForEach(Array(candidates.enumerated()), id: \.element.id) { i, c in
                             if i > 0 { Rectangle().fill(Self.sep).frame(height: 1).padding(.leading, 16) }
@@ -608,6 +636,14 @@ struct YUEEditBookInfoView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 64)
+    }
+
+    private var retryOnline933: some View {
+        Button("重新查找") { startSearch621(override617: onlineQuery617) }
+            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+            .padding(.horizontal, 20).frame(height: 40)
+            .background(Self.orange, in: Capsule()).buttonStyle(.plain).hit44(2)
+            .padding(.bottom, 12)
     }
 
     private func candidateCard(_ c: YUEMetadataCandidate) -> some View {
@@ -676,12 +712,14 @@ struct YUEEditBookInfoView: View {
     private func search(gen621 gen: Int, override617: String? = nil) async {
         let o = override617?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let result = await YUEMetadataFetcher.search(title: o.isEmpty ? (t.isEmpty ? book.title : t) : o,
-                                                     author: o.isEmpty ? author : "",
-                                                     originalTitle: YUEZhFold.originalTitle(in: summary) ?? YUEZhFold.originalTitle(in: book.summary))
+        let result = await YUEMetadataFetcher.searchDetailed933(
+            title: o.isEmpty ? (t.isEmpty ? book.title : t) : o,
+            author: o.isEmpty ? author : "",
+            originalTitle: YUEZhFold.originalTitle(in: summary) ?? YUEZhFold.originalTitle(in: book.summary))
         // 621 已被新词取消/取代的旧查不写回、不关查找态
         guard gen == searchGen621, !Task.isCancelled else { return }
-        candidates = result
+        candidates = result.list
+        searchError933 = result.error
         searching = false
         searched = true
     }
@@ -701,20 +739,27 @@ struct YUEEditBookInfoView: View {
         applyingID = c.id
         defer { applyingID = nil }
         var applied: [String] = []
+        var coverFailed933 = false
         if let url = c.coverURL {
             if let data = await YUEMetadataFetcher.downloadImage(url) {
                 coverChange = .image(data)
                 applied.append("封面")
-            }
+            } else { coverFailed933 = true }
         }
         if let s = c.summary, !s.isEmpty { summary = s; applied.append("简介") }
         if let p = c.publisher, !p.isEmpty { publisher = p; applied.append("出版社") }
-        if applied.isEmpty { message = "这一项没有可用的封面、简介或出版社" }
+        // 933 封面下载失败不再静默（其余填了也说清）
+        if coverFailed933 {
+            message = applied.isEmpty ? "封面下载失败，请检查网络后重试"
+                                      : "封面下载失败，其余已填入"
+        } else if applied.isEmpty { message = "这一项没有可用的封面、简介或出版社" }
     }
 
     private func save() {
         var b = library.books.first { $0.id == book.id } ?? book
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 937 书名清空原静默保留旧名像没保存成功；明说拦截，其余改动也不先写一半
+        guard !t.isEmpty else { message = "书名不能为空，填好书名后再点「完成」。"; return }
         let a = author.trimmingCharacters(in: .whitespacesAndNewlines)
         let p = publisher.trimmingCharacters(in: .whitespacesAndNewlines)
         let s = summary.trimmingCharacters(in: .whitespacesAndNewlines)

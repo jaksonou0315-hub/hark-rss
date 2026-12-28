@@ -4,12 +4,13 @@ import PDFKit
 import UIKit
 
 enum YUEBookParserError: LocalizedError {
-    case unsupportedFormat(String), pdfUnreadable, pdfLocked
+    case unsupportedFormat(String), pdfUnreadable, pdfLocked, emptyContent937(String)
     var errorDescription: String? {
         switch self {
         case .unsupportedFormat(let e): return "不支持的格式：\(e)"
         case .pdfUnreadable: return "无法打开 PDF 文件"
         case .pdfLocked: return "PDF 已加密，暂不支持"
+        case .emptyContent937(let m): return m   // 937 空内容明说拒绝
         }
     }
 }
@@ -52,6 +53,10 @@ enum YUEBookParser {
 
     private static func makeTXT(id: UUID, src: URL, title: String, sourceKey: String?) throws -> YUEBook {
         let r = try YUETXTParser.parse(fileURL: src)
+        // 937 空 TXT（只有空白/解不出文字）拒绝导入，不再入库一本空书
+        guard !r.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw YUEBookParserError.emptyContent937("这个 TXT 没有可读文字（空文件或编码无法识别），已拒绝导入")
+        }
         let author = guessAuthor(in: r.text)
         return YUEBook(id: id, title: title, author: author.isEmpty ? "未知作者" : author,
                     coverHex: stableColor(for: title),
@@ -120,6 +125,7 @@ enum YUEBookParser {
         }
         guard let doc = PDFDocument(url: dest) else { throw YUEBookParserError.pdfUnreadable }
         if doc.isLocked { throw YUEBookParserError.pdfLocked }
+        guard doc.pageCount > 0 else { throw YUEBookParserError.emptyContent937("这个 PDF 没有页面，已拒绝导入") }   // 937
         let attrs = doc.documentAttributes ?? [:]
         let title = ((attrs[PDFDocumentAttribute.titleAttribute] as? String) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)

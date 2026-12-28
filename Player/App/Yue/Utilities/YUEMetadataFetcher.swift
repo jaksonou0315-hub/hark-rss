@@ -34,8 +34,16 @@ enum YUEMetadataFetcher {
     /// 分阶段：Google（书名+作者）→ Google（仅书名）→ Google（不加 intitle 的自由词）→ Open Library（书名+作者）→ Open Library（仅书名）。
     /// 每阶段各字形并发；结果累积去重，一旦累积结果里有书名/原书名折叠后对得上的就停；最后按匹配度排序（对得上的在前，不丢其它候选）。
     static func search(title: String, author: String? = nil, originalTitle: String? = nil) async -> [YUEMetadataCandidate] {
+        await searchDetailed933(title: title, author: author, originalTitle: originalTitle).list
+    }
+
+    /// 933 带错误版：断网/源不可用与「真没找到」分开，联网查找页据此显错误+重试
+    struct SearchResult933: Sendable { var list: [YUEMetadataCandidate] = []; var error: String? = nil }
+    private struct Fetch933: Sendable { var list: [YUEMetadataCandidate] = []; var error: String? = nil; var reached = false }
+
+    static func searchDetailed933(title: String, author: String? = nil, originalTitle: String? = nil) async -> SearchResult933 {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return [] }
+        guard !t.isEmpty else { return SearchResult933(error: "先输入书名或作者，再查找") }
         let a = normalizedAuthor(author)
         let orig = (originalTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -76,17 +84,28 @@ enum YUEMetadataFetcher {
             withAuthor.map { Job.openLibrary($0.0, $0.1) },
             titles.map { Job.openLibrary($0, "") },
         ]
+        var reachedAny933 = false
+        var firstError933: String? = nil
         for stage in stages where !stage.isEmpty {
-            let results: [[YUEMetadataCandidate]] = await withTaskGroup(of: (Int, [YUEMetadataCandidate]).self) { g in
+            let results: [Fetch933] = await withTaskGroup(of: (Int, Fetch933).self) { g in
                 for (i, job) in stage.enumerated() { g.addTask { (i, await run(job)) } }
-                var r = Array(repeating: [YUEMetadataCandidate](), count: stage.count)
-                for await (i, list) in g { r[i] = list }
+                var r = Array(repeating: Fetch933(), count: stage.count)
+                for await (i, f) in g { r[i] = f }
                 return r
             }
-            for list in results { absorb(list) }
+            for f in results {
+                absorb(f.list)
+                if f.reached { reachedAny933 = true }
+                if firstError933 == nil { firstError933 = f.error }
+            }
             if done() { break }
         }
-        return ranked(acc, title: t, author: a, originalTitle: orig)
+        let list = ranked(acc, title: t, author: a, originalTitle: orig)
+        // 933 一个源都没连上且无结果 = 网络问题，不装「没有找到」
+        if list.isEmpty, !reachedAny933, let e = firstError933 {
+            return SearchResult933(list: [], error: e)
+        }
+        return SearchResult933(list: list)
     }
 
     /// 自动补全用：在候选里挑书名对得上的（简繁、全半角、空白标点不敏感，互相包含）；对不上返回 nil，避免张冠李戴
@@ -124,7 +143,7 @@ enum YUEMetadataFetcher {
         case openLibrary(String, String)
     }
 
-    private static func run(_ job: Job) async -> [YUEMetadataCandidate] {
+    private static func run(_ job: Job) async -> Fetch933 {
         switch job {
         case .google(let t, let a): return await searchGoogleBooks(title: t, author: a)
         case .googleFree(let q): return await searchGoogleBooks(freeText: q)
@@ -171,22 +190,26 @@ enum YUEMetadataFetcher {
         let smallThumbnail: String?
     }
 
-    static func searchGoogleBooks(title: String, author: String) async -> [YUEMetadataCandidate] {
+    private static func searchGoogleBooks(title: String, author: String) async -> Fetch933 {
         var q = "intitle:" + title
         if !author.isEmpty { q += " inauthor:" + author }
         return await googleQuery(q)
     }
 
     /// 不加 intitle/inauthor 的自由检索（译名、带副标题的书名 intitle 常常搜不到）
-    static func searchGoogleBooks(freeText: String) async -> [YUEMetadataCandidate] {
+    private static func searchGoogleBooks(freeText: String) async -> Fetch933 {
         await googleQuery(freeText)
     }
 
-    private static func googleQuery(_ q: String) async -> [YUEMetadataCandidate] {
+    private static func googleQuery(_ q: String) async -> Fetch933 {
         let s = "https://www.googleapis.com/books/v1/volumes?q=\(encode(q))&maxResults=\(maxResults)"
-        guard let url = URL(string: s), let data = await get(url),
-              let r = try? JSONDecoder().decode(GBResponse.self, from: data) else { return [] }
-        return (r.items ?? []).compactMap { item -> YUEMetadataCandidate? in
+        guard let url = URL(string: s) else { return Fetch933(error: "查找地址不对") }
+        let got = await getDetailed933(url)
+        guard let data = got.data else { return Fetch933(error: got.error ?? "连不上 Google Books") }
+        guard let r = try? JSONDecoder().decode(GBResponse.self, from: data) else {
+            return Fetch933(error: "Google Books 返回内容无法解析", reached: true)
+        }
+        let list = (r.items ?? []).compactMap { item -> YUEMetadataCandidate? in
             guard let v = item.volumeInfo, let t = v.title, !t.isEmpty else { return nil }
             let summary = v.summary.map { YUEHTMLText.cleanSummary($0) }
             let publisher = v.publisher?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -197,6 +220,7 @@ enum YUEMetadataFetcher {
                                      coverURL: googleCoverURL(v.imageLinks?.thumbnail ?? v.imageLinks?.smallThumbnail),
                                      source: "Google Books")
         }
+        return Fetch933(list: list, reached: true)
     }
 
     /// http → https；zoom=1 → zoom=2（更清晰）；去掉卷角效果
@@ -210,13 +234,17 @@ enum YUEMetadataFetcher {
 
     // MARK: - Open Library
 
-    static func searchOpenLibrary(title: String, author: String) async -> [YUEMetadataCandidate] {
+    private static func searchOpenLibrary(title: String, author: String) async -> Fetch933 {
         var s = "https://openlibrary.org/search.json?title=\(encode(title))&limit=\(maxResults)"
         if !author.isEmpty { s += "&author=\(encode(author))" }
         s += "&fields=key,title,author_name,publisher,cover_i"
-        guard let url = URL(string: s), let data = await get(url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let docs = json["docs"] as? [[String: Any]] else { return [] }
+        guard let url = URL(string: s) else { return Fetch933(error: "查找地址不对") }
+        let got = await getDetailed933(url)
+        guard let data = got.data else { return Fetch933(error: got.error ?? "连不上 Open Library") }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let docs = json["docs"] as? [[String: Any]] else {
+            return Fetch933(error: "Open Library 返回内容无法解析", reached: true)
+        }
 
         var out: [YUEMetadataCandidate] = []
         var workKeys: [UUID: String] = [:]
@@ -234,7 +262,7 @@ enum YUEMetadataFetcher {
             if let key = d["key"] as? String, key.hasPrefix("/works/") { workKeys[c.id] = key }
             out.append(c)
         }
-        guard !out.isEmpty else { return [] }
+        guard !out.isEmpty else { return Fetch933(reached: true) }
 
         // 搜索结果不含简介：并发读每个作品页的 description
         let summaries: [UUID: String] = await withTaskGroup(of: (UUID, String?).self, returning: [UUID: String].self) { group in
@@ -247,11 +275,12 @@ enum YUEMetadataFetcher {
             }
             return result
         }
-        return out.map { c in
+        let list = out.map { c in
             var c = c
             c.summary = summaries[c.id]
             return c
         }
+        return Fetch933(list: list, reached: true)
     }
 
     /// 作品页 description 可能是字符串，也可能是 {"type": ..., "value": "..."}
@@ -271,15 +300,30 @@ enum YUEMetadataFetcher {
 
     // MARK: - 工具
 
-    private static func get(_ url: URL) async -> Data? {
+    private static func get(_ url: URL) async -> Data? { await getDetailed933(url).data }
+
+    /// 933 带原因版：断网/超时/HTTP 错误分开说
+    private static func getDetailed933(_ url: URL) async -> (data: Data?, error: String?) {
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
-            return data
+            guard let http = response as? HTTPURLResponse else { return (nil, "服务器没有正常响应") }
+            guard (200..<300).contains(http.statusCode) else { return (nil, "服务器返回 \(http.statusCode)") }
+            return (data, nil)
+        } catch let e as URLError {
+            switch e.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
+                return (nil, "现在没有网络连接")
+            case .timedOut:
+                return (nil, "连接超时")
+            case .cancelled:
+                return (nil, "查找已取消")
+            default:
+                return (nil, e.localizedDescription)
+            }
         } catch {
-            return nil
+            return (nil, error.localizedDescription)
         }
     }
 

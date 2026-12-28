@@ -33,11 +33,40 @@ struct YUEAuthorView: View {
     let name: String
     @State private var scroll = ArtistHeaderScroll()
     @State private var shown = false
+    @State private var heldBottomHide937 = false   // 937 本页是否已 acquire 藏底栏
     /// 本页实例标记：栈里同一作者的页面出现两次也不会有两个同 id 的 zoom 来源
     @State private var scope = String(UUID().uuidString.prefix(6))
+    /// 937 作者归集缓存：原 body 每帧（滚动 scroll 更新）全库 collect+署名折叠重算；
+    /// 签名（书 id/作者/书名/封面）不变直接用缓存，书库真变了才重算
+    private final class CollectCache937 {
+        var sig = 0
+        var items: [YUEBook] = []
+        var names: [String] = []
+    }
+    @State private var collectCache937 = CollectCache937()
+
+    private func collected937() -> (items: [YUEBook], names: [String]) {
+        var hasher = Hasher()
+        hasher.combine(name)
+        hasher.combine(library.books.count)
+        for b in library.books {
+            hasher.combine(b.id)
+            hasher.combine(b.author)
+            hasher.combine(b.title)
+            hasher.combine(b.coverFile)
+        }
+        let sig = hasher.finalize()
+        if collectCache937.sig != sig {
+            let w = ReadingPeople.collect(library.books, people: { YUEZhFold.people($0.author) }, for: [name])
+            collectCache937.sig = sig
+            collectCache937.items = w.items
+            collectCache937.names = w.names
+        }
+        return (collectCache937.items, collectCache937.names)
+    }
 
     var body: some View {
-        let w = ReadingPeople.collect(library.books, people: { YUEZhFold.people($0.author) }, for: [name])
+        let w = collected937()
         let title = w.names.first ?? name
         let hero = w.items.first { $0.coverURL != nil } ?? w.items.first
         let isPad = sizeClass == .regular
@@ -108,7 +137,17 @@ struct YUEAuthorView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { ReadingPersonTitle(scroll: scroll, name: title) }
         }
-        .onAppear { if !shown { shown = true } }
+        .toolbar(.hidden, for: .tabBar)   // 937 作者页同详情藏系统底栏
+        .onAppear {
+            if !shown { shown = true }
+            // 937 底栏闪烁修：原作者页不 acquire，详情 disappear release 后
+            // 频道底栏在作者页下冒出来、返回详情又藏；本页同计数器配对，
+            // 详情↔作者互推全程计数≥1 不闪
+            if !heldBottomHide937 { YUEBottomHide734.shared.acquire(); heldBottomHide937 = true }
+        }
+        .onDisappear {
+            if heldBottomHide937 { YUEBottomHide734.shared.release(); heldBottomHide937 = false }
+        }
     }
 
     private func grid(_ books: [YUEBook], isPad: Bool) -> some View {

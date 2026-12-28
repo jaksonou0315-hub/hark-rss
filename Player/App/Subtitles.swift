@@ -364,32 +364,60 @@ enum SubtitleService {
     }
 
     static func search(_ query: String) async -> [OnlineSubtitle] {
-        async let a = searchAssrt(query)
-        async let o = searchOpenSubtitles(query)
-        return (await a) + (await o)
+        await search933(query).results
     }
 
-    private static func searchAssrt(_ q: String) async -> [OnlineSubtitle] {
+    /// 933 搜索失败与真没结果分开：已配置的服务失败要明说，不再装没结果
+    static func search933(_ query: String) async -> (results: [OnlineSubtitle], failure: String?) {
+        async let a = searchAssrt933(query)
+        async let o = searchOpenSubtitles933(query)
+        let ra = await a, ro = await o
+        let failures = [ra.failure, ro.failure].compactMap { $0 }
+        let results = ra.results + ro.results
+        if failures.isEmpty { return (results, nil) }
+        let msg = failures.joined(separator: "；")
+        return (results, results.isEmpty ? "字幕搜索失败：\(msg)" : "部分字幕服务搜索失败：\(msg)")
+    }
+
+    private static func searchAssrt933(_ q: String) async -> (results: [OnlineSubtitle], failure: String?) {
         let token = AppSettings.shared.assrtToken.trimmed
-        guard !token.isEmpty, let u = URL(string: "https://api.assrt.net/v1/sub/search?token=\(token)&q=\(q.urlQueryEncoded)&cnt=20&pos=0") else { return [] }
-        guard let o = try? await HTTP.json(HTTP.request(u)) else { return [] }
-        return (o.dict("sub")?.arr("subs") ?? []).compactMap { s in
+        guard !token.isEmpty else { return ([], nil) }
+        guard let u = URL(string: "https://api.assrt.net/v1/sub/search?token=\(token)&q=\(q.urlQueryEncoded)&cnt=20&pos=0") else {
+            return ([], "射手网地址无效")
+        }
+        let o: [String: Any]
+        do { o = try await HTTP.json(HTTP.request(u)) }
+        catch { return ([], "射手网 \(error.localizedDescription)") }
+        let subs933 = o.dict("sub")?["subs"] as? [[String: Any]]
+        let out933: [OnlineSubtitle] = (subs933 ?? []).compactMap { s in
             guard let id = s.str("id") else { return nil }
             let lang = s.dict("lang")?.str("desc") ?? ""
             return OnlineSubtitle(id: "assrt-\(id)", title: s.str("native_name").flatMap { $0.isEmpty ? nil : $0 } ?? s.str("videoname") ?? "字幕 \(id)",
                                   language: lang, provider: "射手网", ref: id)
         }
+        // 933 服务返回了错误结构（无 sub.subs）不当没结果
+        if subs933 == nil { return ([], "射手网返回异常（Token 可能无效）") }
+        return (out933, nil)
     }
 
-    private static func searchOpenSubtitles(_ q: String) async -> [OnlineSubtitle] {
+    private static func searchOpenSubtitles933(_ q: String) async -> (results: [OnlineSubtitle], failure: String?) {
         let key = AppSettings.shared.openSubtitlesKey.trimmed
+        guard !key.isEmpty else { return ([], nil) }
         let langs = AppSettings.shared.preferredSubLang == "en" ? "en" : "zh-cn,zh-tw,en"
-        guard !key.isEmpty, let u = URL(string: "https://api.opensubtitles.com/api/v1/subtitles?query=\(q.urlQueryEncoded)&languages=\(langs)") else { return [] }
-        guard let o = try? await HTTP.json(HTTP.request(u, headers: ["Api-Key": key, "User-Agent": "HarkPlayer v1.0"])) else { return [] }
-        return o.arr("data").compactMap { d in
+        guard let u = URL(string: "https://api.opensubtitles.com/api/v1/subtitles?query=\(q.urlQueryEncoded)&languages=\(langs)") else {
+            return ([], "OpenSubtitles 地址无效")
+        }
+        let o: [String: Any]
+        do { o = try await HTTP.json(HTTP.request(u, headers: ["Api-Key": key, "User-Agent": "HarkPlayer v1.0"])) }
+        catch { return ([], "OpenSubtitles \(error.localizedDescription)") }
+        guard o["data"] != nil else {
+            return ([], "OpenSubtitles 返回异常\(o.str("message").map { "：\($0)" } ?? "（API Key 可能无效）")")
+        }
+        let out933: [OnlineSubtitle] = o.arr("data").compactMap { d in
             guard let a = d.dict("attributes"), let f = a.arr("files").first, let fid = f.str("file_id") else { return nil }
             return OnlineSubtitle(id: "os-\(fid)", title: a.str("release") ?? f.str("file_name") ?? "字幕", language: a.str("language") ?? "", provider: "OpenSubtitles", ref: fid)
         }
+        return (out933, nil)
     }
 
     /// Download one online subtitle to a local UTF-8 file.

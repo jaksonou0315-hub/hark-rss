@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// iPad 侧边栏的书架分类
 enum YUEShelf: String, CaseIterable, Identifiable {
     case all = "全部书籍", reading = "在读", unread = "未读", done = "已读完"
+    case favorites = "我的收藏"   // 937 iPad 侧栏补收藏入口（原 iPad 无处进收藏）
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -11,6 +12,7 @@ enum YUEShelf: String, CaseIterable, Identifiable {
         case .reading: "book"
         case .unread: "book.closed"
         case .done: "checkmark.circle"
+        case .favorites: "heart"
         }
     }
 }
@@ -31,6 +33,7 @@ struct YUELibraryView: View {
     @State private var homeReading: YUEBook?   // 主页标签单独的阅读器状态，避免两个 fullScreenCover 抢同一状态
     @State private var phonePath613 = NavigationPath()   // 613 首页三点弹窗推页（书架管理/收藏/继续阅读）
     @State private var importError: String?
+    @State private var importNotice933: String? = nil   // 933 成功/跳过重复也要提示
     @State private var pendingRemove: YUEBook?   // 长按删除先二次确认，同首页/书架口径
     @State private var showWiFi = false
     /// 导入后自动联网补全封面与简介（与 Library.autoFetchMetadata 同一个 UserDefaults 键）
@@ -46,6 +49,7 @@ struct YUELibraryView: View {
         case .reading: library.books.filter { let p = library.percent(of: $0); return p > 0 && p < 0.99 }
         case .unread: library.books.filter { library.percent(of: $0) == 0 }
         case .done: library.books.filter { library.percent(of: $0) >= 0.99 }
+        case .favorites: library.favoriteBooks
         }
     }
 
@@ -119,7 +123,8 @@ struct YUELibraryView: View {
                     }
                     HStack {
                         Text(isPad ? (shelf ?? .all).rawValue : "全部书籍").font(.system(.headline, design: .serif).weight(.bold))
-                        Text("\(shown.count)").foregroundStyle(.secondary)
+                        // 937 计数与侧栏徽标同口径不含示例书，示例书另标注（原标题含示例、徽标不含对不上）
+                        Text(countText937).foregroundStyle(.secondary)
                         Spacer()
                         Picker("", selection: $grid) {
                             Image(systemName: "square.grid.2x2").tag(true)
@@ -127,7 +132,9 @@ struct YUELibraryView: View {
                         }
                         .pickerStyle(.segmented).frame(width: 86)
                     }
-                    if grid { gridView } else { listView }
+                    // 937 iPad 空状态：原 shown 为空只剩标题+空白（空库/无收藏/搜不到都无提示无入口）
+                    if shown.isEmpty { padEmpty937 }
+                    else if grid { gridView } else { listView }
                 }
                 .padding(.horizontal, isPad ? 28 : 16).padding(.top, isPad ? 0 : 8).padding(.bottom, 32)
             }
@@ -135,6 +142,7 @@ struct YUELibraryView: View {
             // 从「文件」或其他 App 拖 TXT / EPUB / PDF 到书架即可导入（iPad 分屏好用）
             .dropDestination(for: URL.self) { urls, _ in
                 let ok = urls.filter { YUELibrary.isSupported($0) }
+                if ok.isEmpty, !urls.isEmpty { importError = "不支持的格式（仅 txt / epub / pdf）" }
                 library.importBooks(ok)
                 return !ok.isEmpty
             }
@@ -147,8 +155,22 @@ struct YUELibraryView: View {
             .navigationDestination(for: YUEAuthorRoute.self) { YUEAuthorView(name: $0.name) }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .epub, .pdf], allowsMultipleSelection: true) { r in
                 do { library.importBooks(try r.get()) }
-                catch { importError = error.localizedDescription }
+                catch {
+                    // 933 用户取消不是失败，不误报
+                    if !isReadingImportCancel881(error) { importError = error.localizedDescription }
+                }
             }
+            .onChange(of: library.importSeq933) { _, _ in
+                if let m = library.lastImportMessage, m.contains("导入成功") || m.contains("跳过重复") {
+                    importNotice933 = m
+                library.importError = nil   // 结果文案已含失败项，不再叠第二个弹窗
+                }
+            }
+            .alert("导入结果", isPresented: Binding(
+                get: { importNotice933 != nil },
+                set: { if !$0 { importNotice933 = nil } })) {
+                Button("好") { importNotice933 = nil }
+            } message: { Text(importNotice933 ?? "") }
             .alert("导入失败", isPresented: Binding(
                 get: { importError != nil || library.importError != nil },
                 set: { if !$0 { importError = nil; library.importError = nil } })) {
@@ -171,6 +193,7 @@ struct YUELibraryView: View {
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .glass(in: Capsule())
+                    .allowsHitTesting(false)   // 937 导入进度胶囊纯提示，不挡下方书格点按
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -268,6 +291,57 @@ struct YUELibraryView: View {
         .fullScreenCover(item: $homeReading) { YUEBookReader(book: $0).environmentObject(stats).dynamicTypeSize(.large) }
     }
 
+    private var countText937: String {
+        let own = shown.filter { !library.isSample($0) }.count
+        let sample = shown.count - own
+        return sample > 0 ? "\(own) · 示例 \(sample)" : "\(own)"
+    }
+
+    /// 937 iPad 书架空状态（空库给导入入口，无收藏/分类空/搜不到明说）
+    private var padEmpty937: some View {
+        VStack(spacing: 12) {
+            Image(systemName: shelf == .favorites ? "heart" : "books.vertical")
+                .font(.system(size: 40)).foregroundStyle(Color.yueAccent)
+            Text(padEmptyTitle937).font(.system(size: 17, weight: .semibold, design: .serif))
+            Text(padEmptyHint937).font(.system(size: 13)).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if library.books.isEmpty || library.shelfBookCount == 0 {
+                HStack(spacing: 10) {
+                    Button { importing = true } label: {
+                        Label("从「文件」导入", systemImage: "folder")
+                            .font(.system(size: 13, weight: .medium))
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                    }
+                    .glass(in: Capsule(), interactive: true).hit44(4)
+                    Button { showWiFi = true } label: {
+                        Label("Wi‑Fi 传书", systemImage: "wifi")
+                            .font(.system(size: 13, weight: .medium))
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                    }
+                    .glass(in: Capsule(), interactive: true).hit44(4)
+                }
+            }
+        }
+        .padding(28)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 24)
+    }
+    private var padEmptyTitle937: String {
+        if !query.isEmpty { return "没有找到「\(query)」" }
+        if library.books.isEmpty { return "还没有电子书" }
+        if shelf == .favorites { return "还没有收藏" }
+        if library.shelfBookCount == 0 { return "还没有自己的书" }
+        return "这个分类下还没有书"
+    }
+    private var padEmptyHint937: String {
+        if !query.isEmpty { return "换个书名或作者试试，只搜电子书。" }
+        if library.books.isEmpty { return "从「文件」导入，或用 Wi‑Fi 传书。支持 EPUB、PDF 和 TXT。" }
+        if shelf == .favorites { return "在书架长按一本书点「收藏」，或进书籍详情点星，这里就会出现。" }
+        if library.shelfBookCount == 0 { return "书架里只有示例书（在「全部书籍」里可读），导入你自己的书后会显示在这里。" }
+        return "换个分类看看，或点右上角「＋」导入新书。"
+    }
+
     private func continueCard(_ b: YUEBook) -> some View {
         return Button { reading = b } label: {
             HStack(spacing: 16) {
@@ -337,7 +411,14 @@ struct YUELibraryView: View {
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.lift)                       // iPad 触控板/鼠标悬停浮起
-                .contextMenu { Button("删除", role: .destructive) { pendingRemove = b } }
+                .contextMenu {
+                    // 937 iPad 长按补收藏（原只有删除，收藏只能进详情点星）
+                    Button { library.toggleFavorite(b) } label: {
+                        Label(b.isFavorite ? "取消收藏" : "收藏",
+                              systemImage: b.isFavorite ? "heart.slash" : "heart")
+                    }
+                    Button("删除", role: .destructive) { pendingRemove = b }
+                }
             }
     }
 
@@ -358,7 +439,14 @@ struct YUELibraryView: View {
                     .padding(.vertical, 8)
                 }
                 .buttonStyle(.plain)
-                .contextMenu { Button("删除", role: .destructive) { pendingRemove = b } }
+                .contextMenu {
+                    // 937 iPad 长按补收藏（原只有删除，收藏只能进详情点星）
+                    Button { library.toggleFavorite(b) } label: {
+                        Label(b.isFavorite ? "取消收藏" : "收藏",
+                              systemImage: b.isFavorite ? "heart.slash" : "heart")
+                    }
+                    Button("删除", role: .destructive) { pendingRemove = b }
+                }
                 Divider()
             }
         }

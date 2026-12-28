@@ -24,12 +24,16 @@ struct YUEWiFiTransferView: View {
                     Section {
                         addressCard
                     } footer: {
-                        Text("电脑与手机在同一 Wi‑Fi 下，浏览器打开此地址。传输期间请保持本页面打开，屏幕不会自动锁定。")
+                        Text("电脑与手机在同一 Wi‑Fi 下，浏览器打开此完整地址（带访问码）。没有访问码的人传不了书、也看不到书单。传输期间请保持本页面打开，屏幕不会自动锁定。")
                     }
                 } else {
                     Section {
-                        Text("开启后，在电脑浏览器中即可把 TXT、EPUB、PDF 拖入上传到书架。")
+                        Text("开启后，在电脑浏览器中即可把 TXT、EPUB、PDF 拖入上传到书架。每次开启生成新的 6 位访问码，地址里带着它；同 Wi‑Fi 的人没有访问码无法上传。")
                             .foregroundStyle(.secondary)
+                            .font(.system(size: 13))
+                        if let err = server.lastError937 {
+                            Text(err).foregroundStyle(.red).font(.system(size: 13))   // 937 端口占用等明说
+                        }
                     }
                 }
 
@@ -103,6 +107,10 @@ struct YUEWiFiTransferView: View {
                         Label("刷新", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(YUECapsuleButtonStyle(fill: Color(.secondarySystemFill), foreground: .yueAccent))
+                }
+                if !server.token937.isEmpty {
+                    Text("访问码 \(server.token937)（已包含在地址里）")
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
                 }
             } else {
                 Text("未检测到 Wi-Fi 地址")

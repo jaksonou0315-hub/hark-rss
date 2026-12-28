@@ -271,7 +271,7 @@ struct SubtitleStyleEditor: View {
             FillSlider(title: "粗细", value: Binding(get: { Double(style.weight) }, set: { style.weight = Int($0.rounded()) }),
                        range: 0...3, step: 1) { SubtitleStyle.weightNames[max(0, min(3, Int($0.rounded())))] }
             Text("播放内核粗细只有常规/粗两档（中粗=常规、特粗=粗）；四档只对 AI 字幕全生效")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.system(size: 13)).foregroundStyle(.secondary)
             FillSlider(title: "描边", value: Binding(get: { Double(style.outline) }, set: { style.outline = Int($0.rounded()) }),
                        range: 0...3, step: 1) { SubtitleStyle.outlineNames[max(0, min(3, Int($0.rounded())))] }
             Toggle("字幕背景", isOn: $style.background)
@@ -287,14 +287,14 @@ struct SubtitleStyleEditor: View {
             }
             Picker("字体", selection: $style.font) {
                 Text(SubtitleStyle.defaultFontLabel888).tag("")
-                ForEach(style.availableFonts, id: \.1) { Text($0.0).font(.custom($0.1, size: 17)).tag($0.1) }
+                ForEach(style.availableFonts, id: \.1) { Text($0.0).font(.custom($0.1, size: 15)).tag($0.1) }
             }
             Button { importing = true } label: {
                 Label(importingBusy881 ? "导入字体中…" : "导入字体（.ttf / .otf）…", systemImage: "textformat")
             }
             .disabled(importingBusy881)
             if let importError {
-                Text(importError).font(.footnote)
+                Text(importError).font(.system(size: 13))
                     .foregroundStyle(importHasFailure881 ? .red : .secondary)
             }
             Button("恢复默认样式", role: .destructive) { style.reset() }
@@ -395,24 +395,25 @@ struct FillSlider: View {
     var step: Double = 0
     let label: (Double) -> String
     @State private var dragging = false
+    @Environment(\.colorScheme) private var scheme942   // 942 白底页（设置/播放页字幕样式）滑杆翻深色轨
 
     private var frac: Double { (value - range.lowerBound) / (range.upperBound - range.lowerBound) }
 
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.12))
-                Capsule().fill(Color.white.opacity(dragging ? 0.95 : 0.85))
+                Capsule().fill(scheme942 == .light ? Color.black.opacity(0.08) : Color.white.opacity(0.12))
+                Capsule().fill(scheme942 == .light ? Color.black.opacity(dragging ? 0.85 : 0.72) : Color.white.opacity(dragging ? 0.95 : 0.85))
                     .frame(width: max(g.size.height, g.size.width * frac))
                 HStack {
                     Text(title)
                     Spacer()
                     Text(label(value)).monospacedDigit()
                 }
-                .font(.subheadline.weight(.medium))
+                .font(.system(size: 15, weight: .medium))
                 .padding(.horizontal, 16)
-                .foregroundStyle(.white)
-                .blendMode(.difference)
+                .foregroundStyle(scheme942 == .light ? Color.white : Color.white)
+                .blendMode(.difference)   // 942 深轨白字/浅轨经 difference 显深字，两底都可读
             }
             .compositingGroup()
             .contentShape(Capsule())

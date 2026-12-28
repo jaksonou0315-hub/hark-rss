@@ -380,38 +380,46 @@ struct EbookShelfView753: View {
 
     // MARK: 筛选 + 排序
     private var filterBar: some View {
-        // 776 筛选胶囊整行居中；书架排序钮 overlay 保留右侧，不挤胶囊居中
-        ZStack {
-            HStack(spacing: S750(8)) {
-                Spacer(minLength: 0)
-                if isManage {
-                    ForEach(shelfFilters.indices, id: \.self) { i in
-                        filterCapsule(shelfFilters[i], on: shelfFilter == i, fixed: true) { shelfFilter = i }
+        // 776 筛选胶囊整行居中；937 窄屏排序钮 overlay 会压住「想读」胶囊
+        // （390 宽胶囊行居中右缘≈289、排序钮左缘≈278 重叠且抢点按）：
+        // 宽容器保持居中+右侧排序，窄容器改同行排布（胶囊靠左、排序靠右）不重叠
+        GeometryReader { geo937 in
+            let wide937 = !isManage || geo937.size.width >= S750(224) + S750(96) * 2
+            ZStack {
+                HStack(spacing: S750(8)) {
+                    if wide937 { Spacer(minLength: 0) }
+                    if isManage {
+                        ForEach(shelfFilters.indices, id: \.self) { i in
+                            filterCapsule(shelfFilters[i], on: shelfFilter == i, fixed: true) { shelfFilter = i }
+                        }
+                    } else {
+                        ForEach(favFilters.indices, id: \.self) { i in
+                            filterCapsule(favFilters[i], on: favFilter == i, fixed: false) { favFilter = i }
+                        }
                     }
-                } else {
-                    ForEach(favFilters.indices, id: \.self) { i in
-                        filterCapsule(favFilters[i], on: favFilter == i, fixed: false) { favFilter = i }
-                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-            }
-            if isManage {
-                Button { withAnimation(.snappy) { sort = (sort + 1) % sorts.count } } label: {
-                    HStack(spacing: S750(4)) {
-                        Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: S750(11), weight: .semibold))
-                        Text(sorts[sort])
-                    }
-                    .font(.system(size: S750(12.5)))
-                    .foregroundStyle(EbookHomeInk769.tertiary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("排序，当前\(sorts[sort])")
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                if isManage { sortButton937.frame(maxWidth: .infinity, alignment: .trailing) }
             }
         }
+        .frame(height: S750(28))
         .padding(.horizontal, S750(18))
+    }
+
+    private var sortButton937: some View {
+        Button { withAnimation(.snappy) { sort = (sort + 1) % sorts.count } } label: {
+            HStack(spacing: S750(4)) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: S750(11), weight: .semibold))
+                Text(sorts[sort])
+            }
+            .font(.system(size: S750(12.5)))
+            .foregroundStyle(EbookHomeInk769.tertiary)
+            .frame(height: S750(28))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("排序，当前\(sorts[sort])")
     }
 
     private func filterCapsule(_ title: String, on: Bool, fixed: Bool, action: @escaping () -> Void) -> some View {
@@ -626,6 +634,8 @@ struct EbookShelfView753: View {
 
     private var emptyTitle: String {
         if library.books.isEmpty { return "还没有电子书" }
+        // 937 只有示例书且当前筛选把示例书滤掉：别只说「这个分类下还没有书」像空库
+        if isManage && library.shelfBookCount == 0 { return "还没有自己的书" }
         if !isManage && library.favoriteBooks.isEmpty { return "还没有收藏" }
         return isManage ? "这个分类下还没有书" : "这个时间段还没有收藏的书"
     }
@@ -633,6 +643,9 @@ struct EbookShelfView753: View {
     private var emptyHint: String {
         if library.books.isEmpty {
             return "点下方「导入书籍」或右上角「···」菜单导入新书。支持 EPUB、PDF 和 TXT。"
+        }
+        if isManage && library.shelfBookCount == 0 {
+            return "书架里只有示例书（在「全部」里可读）。点下方「导入书籍」导入你自己的书。"
         }
         if !isManage && library.favoriteBooks.isEmpty {
             return "在书架长按一本书点「收藏」，或进书籍详情点星，这里就会出现。"
@@ -763,6 +776,7 @@ struct EbookShelfView753: View {
         .buttonStyle(.plain)
         .disabled(shown.isEmpty)
         .opacity(shown.isEmpty ? 0.45 : 1)
+        .accessibilityHint(shown.isEmpty ? "当前筛选下没有书，不能全选" : "")
     }
 
     @ViewBuilder private func selectMark(_ on: Bool) -> some View {
@@ -815,7 +829,7 @@ struct EbookShelfView753: View {
     @ViewBuilder private var selectionBar: some View {
         if selecting {
             HStack(spacing: 14) {
-                Text("已选 \(selectedBooks.count) 本")
+                Text(selectedBooks.isEmpty ? "先选书，再操作" : "已选 \(selectedBooks.count) 本")
                     .font(.footnote)
                     .foregroundStyle(EbookInk750.primary)
                     .lineLimit(1)
@@ -894,6 +908,7 @@ struct YUEImportHandling: ViewModifier {
     @Binding var importing: Bool
     @Binding var showWiFi: Bool
     @State private var importError: String?
+    @State private var importNotice933: String? = nil   // 933 成功/跳过重复也要提示
 
     func body(content: Content) -> some View {
         alerts(intake(content))
@@ -910,13 +925,24 @@ struct YUEImportHandling: ViewModifier {
     private func intake<V: View>(_ v: V) -> some View {
         v.dropDestination(for: URL.self) { urls, _ in
             let ok = urls.filter { YUELibrary.isSupported($0) }
+            if ok.isEmpty, !urls.isEmpty { importError = "不支持的格式（仅 txt / epub / pdf）" }
             library.importBooks(ok)
             return !ok.isEmpty
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .epub, .pdf],
                       allowsMultipleSelection: true) { r in
             do { library.importBooks(try r.get()) }
-            catch { importError = error.localizedDescription }
+            catch {
+                // 933 用户取消不是失败，不误报
+                if !isReadingImportCancel881(error) { importError = error.localizedDescription }
+            }
+        }
+        .onChange(of: library.importSeq933) { _, _ in
+            // 933 成功/跳过重复弹结果（纯失败走下面的导入失败弹窗，不重复）
+            if let m = library.lastImportMessage, m.contains("导入成功") || m.contains("跳过重复") {
+                importNotice933 = m
+                library.importError = nil   // 结果文案已含失败项，不再叠第二个弹窗
+            }
         }
     }
 
@@ -931,6 +957,11 @@ struct YUEImportHandling: ViewModifier {
         } message: {
             Text(importError ?? library.importError ?? "")
         }
+        .alert("导入结果", isPresented: Binding(
+            get: { importNotice933 != nil },
+            set: { if !$0 { importNotice933 = nil } })) {
+            Button("好") { importNotice933 = nil }
+        } message: { Text(importNotice933 ?? "") }
     }
 
     @ViewBuilder private var progressBadge: some View {
@@ -945,6 +976,7 @@ struct YUEImportHandling: ViewModifier {
             .background { Capsule().fill(.white.opacity(0.45)) }
             .glass(in: Capsule())
             .padding(.bottom, 24)
+            .allowsHitTesting(false)   // 937 导入进度胶囊纯提示，不挡下方导入卡/书格点按
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }

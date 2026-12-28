@@ -12,15 +12,23 @@ struct YUEPDFReaderView: View {
     let book: YUEBook
     private let tick = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
-    @AppStorage("theme") private var theme: YUEReaderTheme = .paper
-    @AppStorage("mode") private var mode: YUEReadMode = .page
+    // 937 夜间/翻页按格式分开存：PDF 用自己的键（首次从旧共用键迁移），不再串 TXT/EPUB
+    @AppStorage("theme.pdf937") private var theme: YUEReaderTheme = .paper
+    @AppStorage("mode.pdf937") private var mode: YUEReadMode = .page
 
     @State private var document: PDFDocument?
     @State private var loadFailed = false
+    @State private var loadReason937: String? = nil   // 937 失败写明原因（缺失/损坏/加密）
+    @State private var loading937 = true              // 937 后台打开大文件，加载态明示
+    @State private var openSeq937 = 0
     @State private var page = 0
     @State private var jumpToken = 0
     @State private var chrome = false
     @State private var showTOC = false
+    @State private var sliderPage937: Double? = nil
+    @State private var moved937 = false
+    @State private var suppressFinished937 = false
+    @State private var lastActive937 = Date.now
 
     private var pageCount: Int { document?.pageCount ?? (book.pageCount ?? 0) }
     private var accent: Color { Color.bookAccent(book, dark: theme.isDark) }
@@ -38,7 +46,10 @@ struct YUEPDFReaderView: View {
                                    wide: geo.size.width >= 700 && geo.size.width > geo.size.height * 1.1,
                                    background: UIColor(theme.bg),
                                    onPageChange: { pageChanged($0) },
-                                   onTapCenter: { chrome.toggle() })
+                                   onTapCenter: { chrome.toggle() },
+                                   onPrevPage937: { jump(to: page - 1) },   // 937 左右点按翻页
+                                   onNextPage937: { jump(to: page + 1) },
+                                   onTapAny937: { lastActive937 = .now })
                         if theme.isDark {
                             Color(white: 0.92).blendMode(.difference).allowsHitTesting(false)
                         }
@@ -47,7 +58,13 @@ struct YUEPDFReaderView: View {
                     .ignoresSafeArea()
                 } else if loadFailed {
                     ContentUnavailableView("无法打开 PDF", systemImage: "doc.questionmark",
-                                           description: Text("文件可能已被删除，请重新导入"))
+                                           description: Text(loadReason937 ?? "文件可能已被删除，请重新导入"))
+                } else if loading937 {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("正在打开 PDF…").font(.subheadline).foregroundStyle(.secondary)
+                        Text("大文件可能需要几秒").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
 
                 // 页脚（常驻，很淡）
@@ -64,7 +81,8 @@ struct YUEPDFReaderView: View {
                 if chrome || loadFailed { chromeOverlay.transition(.opacity) }
             }
         }
-        .onAppear { open() }
+        .onAppear { migrateFormatPrefs937(); open() }
+        .onDisappear { openSeq937 += 1 }   // 937 关掉后后台打开结果不再回写
         .statusBarHidden(!chrome)
         .tint(accent)
         .preferredColorScheme(theme.isDark ? .dark : .light)
@@ -79,7 +97,10 @@ struct YUEPDFReaderView: View {
             .opacity(0).allowsHitTesting(false)
         }
         .onReceive(tick) { _ in
-            if scenePhase == .active { stats.add(seconds: 15) }
+            // 937 挂机不计时：前台且 3 分钟内有翻页/点按才记
+            if scenePhase == .active && Date.now.timeIntervalSince(lastActive937) < 180 {
+                stats.add(seconds: 15)
+            }
         }
     }
 
@@ -108,19 +129,38 @@ struct YUEPDFReaderView: View {
 
             Spacer()
 
-            if pageCount > 0 {
+            if pageCount > 0 || loadFailed {
                 VStack(spacing: 11) {
                     HStack(spacing: 12) {
-                        Button("上一页") { jump(to: page - 1) }.disabled(page == 0)
+                        Button("上一页") { jump(to: page - 1) }.disabled(page == 0 || loadFailed)
+                        // 937 页码滑杆防抖：拖动只预览页码，松手才跳（原逐格跳页+写进度）
                         Slider(value: Binding(
-                            get: { Double(page) },
-                            set: { jump(to: Int($0.rounded())) }),
-                            in: 0...Double(max(pageCount - 1, 1)), step: 1)
-                        Button("下一页") { jump(to: page + 1) }.disabled(page + 1 >= pageCount)
+                            get: { sliderPage937 ?? Double(page) },
+                            set: { sliderPage937 = $0 }),
+                            in: 0...Double(max(pageCount - 1, 1)), step: 1,
+                            onEditingChanged: { editing in
+                                if !editing, let v = sliderPage937 {
+                                    sliderPage937 = nil
+                                    jump(to: Int(v.rounded()), viaJump937: true)
+                                }
+                            })
+                            .disabled(loadFailed || pageCount <= 1)
+                        Button("下一页") { jump(to: page + 1) }.disabled(page + 1 >= pageCount || loadFailed)
                     }
                     .font(.footnote)
+                    .opacity(loadFailed ? 0.4 : 1)   // 937 失败态禁用看得出来
+                    if let v = sliderPage937 {
+                        Text("第 \(Int(v.rounded()) + 1) / \(pageCount) 页")
+                            .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    // 937 失败态假钮禁用并写因；正常态说明 PDF 无书签/笔记/听书（进度自动保存）
+                    Text(loadFailed ? (loadReason937 ?? "无法打开，已禁用翻页与目录")
+                                    : "进度自动保存 · PDF 暂不支持书签 / 笔记 / 听书")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                     HStack {
                         bottomButton("list.bullet", "目录") { showTOC = true }
+                            .disabled(loadFailed)   // 937 失败态目录禁用，不假装能开
                             .popover(isPresented: $showTOC, arrowEdge: .bottom) {
                                 outline
                                     .dynamicTypeSize(.large)
@@ -130,10 +170,13 @@ struct YUEPDFReaderView: View {
                         bottomButton(theme.isDark ? "sun.max" : "moon", theme.isDark ? "日间" : "夜间") {
                             theme = theme.isDark ? .paper : .night
                         }
+                        .disabled(loadFailed)
                         bottomButton(mode == .page ? "scroll" : "book", mode == .page ? "滚动" : "翻页") {
                             mode = mode == .page ? .scroll : .page
                         }
+                        .disabled(loadFailed)
                     }
+                    .opacity(loadFailed ? 0.4 : 1)
                 }
                 .padding(.horizontal, 15).padding(.top, 11).padding(.bottom, 7)
                 .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -143,11 +186,21 @@ struct YUEPDFReaderView: View {
         }
     }
 
+    /// 937 无大纲时导入层塞了单条「正文」占位，不拿它假装目录
+    private var hasOutline937: Bool {
+        !(book.chapters.count <= 1 && (book.chapters.first?.title == "正文" || book.chapters.isEmpty))
+    }
+
     private var outline: some View {
         NavigationStack {
+            Group {
+            if !hasOutline937 {
+                ContentUnavailableView("这本 PDF 没有大纲目录", systemImage: "list.bullet",
+                                       description: Text("可用下方滑杆或左右点按翻页，进度会自动保存。PDF 暂不支持书签 / 笔记 / 听书。"))
+            } else {
             List(book.chapters) { c in
                 Button {
-                    jump(to: c.pageIndex ?? 0)
+                    jump(to: c.pageIndex ?? 0, viaJump937: true)
                     showTOC = false
                 } label: {
                     HStack {
@@ -158,6 +211,8 @@ struct YUEPDFReaderView: View {
                 }
             }
             .listStyle(.plain)
+            }
+            }
             .navigationTitle("目录")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -176,28 +231,86 @@ struct YUEPDFReaderView: View {
 
     // MARK: 逻辑
 
-    private func open() {
-        guard document == nil else { return }
-        guard let url = book.fileURL, let doc = PDFDocument(url: url) else { loadFailed = true; return }
-        let p = library.progress(of: book)
-        page = max(0, min(p.chapter, doc.pageCount - 1))
-        document = doc
-        jumpToken += 1
-        library.update(book, chapter: page, offset: 0)
+    /// 937 首次打开 PDF 时把旧共用夜间/翻页迁到 PDF 专属键，之后与 TXT/EPUB 互不串
+    private func migrateFormatPrefs937() {
+        let d = UserDefaults.standard
+        if d.object(forKey: "theme.pdf937") == nil,
+           let raw = d.string(forKey: "theme"), let t = YUEReaderTheme(rawValue: raw) { theme = t }
+        if d.object(forKey: "mode.pdf937") == nil,
+           let raw = d.string(forKey: "mode"), let m = YUEReadMode(rawValue: raw) { mode = m }
     }
 
-    private func jump(to p: Int) {
-        guard pageCount > 0 else { return }
-        page = max(0, min(p, pageCount - 1))
+    private func open() {
+        guard document == nil, !loadFailed, openSeq937 == 0 else { return }   // 937 后台打开只启动一次
+        guard let url = book.fileURL else {
+            loadFailed = true; loading937 = false
+            loadReason937 = "这本书的 PDF 文件不存在，请重新导入。"
+            return
+        }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            loadFailed = true; loading937 = false
+            loadReason937 = "PDF 文件已被删除或移动，请重新导入。"
+            return
+        }
+        // 937 H8 后台打开大文件（原主线程 PDFDocument(url:) 大文件打开冻屏）
+        loading937 = true
+        openSeq937 += 1
+        let seq937 = openSeq937
+        let savedPage937 = library.progress(of: book).chapter
+        DispatchQueue.global(qos: .userInitiated).async {
+            let doc = PDFDocument(url: url)
+            DispatchQueue.main.async {
+                guard openSeq937 == seq937 else { return }
+                loading937 = false
+                guard let doc else {
+                    loadFailed = true
+                    loadReason937 = "PDF 文件损坏或格式不受支持，无法打开，请重新导入。"
+                    return
+                }
+                if doc.isEncrypted && doc.isLocked {
+                    loadFailed = true
+                    loadReason937 = "这本 PDF 已加密需要密码，暂不支持打开。"
+                    return
+                }
+                guard doc.pageCount > 0 else {
+                    loadFailed = true
+                    loadReason937 = "这本 PDF 没有可读页面，文件可能已损坏。"
+                    return
+                }
+                // 937 打开不写进度顶最近：只恢复页码，真翻页后才写
+                page = max(0, min(savedPage937, doc.pageCount - 1))
+                lastActive937 = .now
+                document = doc
+                jumpToken += 1
+            }
+        }
+    }
+
+    /// viaJump937：滑杆/目录跳页（跳末页不算读完）；顺序翻页不带标记
+    private func jump(to p: Int, viaJump937: Bool = false) {
+        guard document != nil, pageCount > 0 else { return }
+        let target937 = max(0, min(p, pageCount - 1))
+        lastActive937 = .now
+        suppressFinished937 = viaJump937 && target937 == pageCount - 1
+        let changed937 = target937 != page
+        page = target937
         jumpToken += 1
-        library.update(book, chapter: page, offset: 0)
+        // 937 跳回恢复页不写进度顶最近；真换页才写
+        if changed937 || moved937 {
+            moved937 = true
+            library.update(book, chapter: page, offset: 0)
+        }
+        if !viaJump937 && page >= pageCount - 1 && changed937 { stats.markFinished(book) }
     }
 
     private func pageChanged(_ idx: Int) {
-        guard idx != page else { return }
+        guard pageCount > 0, idx >= 0, idx < pageCount, idx != page else { return }
         page = idx
+        moved937 = true
+        lastActive937 = .now
+        if idx < pageCount - 1 { suppressFinished937 = false }   // 937 离开末页后再翻回算真读完
         library.update(book, chapter: idx, offset: 0)
-        if idx >= pageCount - 1 { stats.markFinished(book) }
+        if idx >= pageCount - 1 && !suppressFinished937 { stats.markFinished(book) }
     }
 }
 
@@ -211,6 +324,9 @@ struct YUEYuePDFView: UIViewRepresentable {
     let background: UIColor
     var onPageChange: (Int) -> Void
     var onTapCenter: () -> Void
+    var onPrevPage937: () -> Void = {}
+    var onNextPage937: () -> Void = {}
+    var onTapAny937: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -224,6 +340,14 @@ struct YUEYuePDFView: UIViewRepresentable {
                                                name: .PDFViewPageChanged, object: v)
         let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tapped(_:)))
         tap.delegate = c
+        tap.cancelsTouchesInView = false
+        // 937 双击缩放不闪工具栏/不误翻页：单击等双击判定失败才触发（双击本身交 PDFView 缩放）
+        let doubleTap937 = UITapGestureRecognizer(target: c, action: #selector(Coordinator.doubleTapped937(_:)))
+        doubleTap937.numberOfTapsRequired = 2
+        doubleTap937.delegate = c
+        doubleTap937.cancelsTouchesInView = false
+        tap.require(toFail: doubleTap937)
+        v.addGestureRecognizer(doubleTap937)
         v.addGestureRecognizer(tap)
         return v
     }
@@ -272,11 +396,25 @@ struct YUEYuePDFView: UIViewRepresentable {
             DispatchQueue.main.async { self.parent.onPageChange(idx) }
         }
 
+        @objc func doubleTapped937(_ g: UITapGestureRecognizer) {
+            parent.onTapAny937()   // 只占位让单击等它失败，缩放由 PDFView 自己处理
+        }
+
         @objc func tapped(_ g: UITapGestureRecognizer) {
             guard let v = pdfView else { return }
+            parent.onTapAny937()
             if v.currentSelection != nil { v.clearSelection(); return }
             let x = g.location(in: v).x / max(v.bounds.width, 1)
-            if x > 0.25 && x < 0.75 { parent.onTapCenter() }
+            // 937 左右点按翻页（原左右点按无反应），中间呼出工具栏；
+            // 放大状态下左右点按不翻页（正在看细节/平移），只认中间
+            let zoomed937 = v.scaleFactor > v.scaleFactorForSizeToFit * 1.05
+            if x <= 0.25 {
+                if !zoomed937 { parent.onPrevPage937() }
+            } else if x >= 0.75 {
+                if !zoomed937 { parent.onNextPage937() }
+            } else {
+                parent.onTapCenter()
+            }
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer,

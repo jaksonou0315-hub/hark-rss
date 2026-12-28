@@ -70,6 +70,18 @@ struct YUEReaderView: View {
     @State private var jumpToken851 = 0
     @State private var flashPara851: Int? = nil  // 851 跳转落点闪烁高亮
     @State private var showListen = false
+    // 937 阅读器全修：段落缓存 / 滑杆防抖 / 打开不顶最近 / 跳章不假读完 / 挂机计时
+    @State private var paragraphs937: [String] = []
+    @State private var sliderChapter937: Double? = nil
+    @State private var repaginateTask937: Task<Void, Never>?
+    @State private var didRestore937 = false
+    @State private var restoredChapter937 = -1
+    @State private var restoredOffset937: Double = 0
+    @State private var restoredPage937 = -1
+    @State private var moved937 = false
+    @State private var suppressFinished937 = false
+    @State private var jumpAt937 = Date.distantPast   // 937 跳章落点布局事件不算真读，0.8 秒后才认翻页/滚动
+    @State private var lastActive937 = Date.now
     @State private var lastListenSync519 = Date.distantPast   // 519 听书进度同步节流
     @FocusState private var focused: Bool
     @StateObject private var narrator = YUENarrator()
@@ -90,7 +102,11 @@ struct YUEReaderView: View {
     /// 当前屏第一页（双页时取偶数页）
     private var basePage: Int { page - page % step }
 
-    private var current: YUEChapter { book.chapters[min(chapter, book.chapters.count - 1)] }
+    /// 937 空章节/越界防护：原 min(chapter, count-1) 在空书时下标 -1 直接崩
+    private var current: YUEChapter {
+        book.chapters.indices.contains(chapter) ? book.chapters[chapter]
+            : (book.chapters.first ?? YUEChapter(id: 0, title: book.title, text: "", href: nil))
+    }
 
     /// 阅读器内所有强调色跟随本书封面色（夜间自动提亮）
     private var accent: Color { Color.bookAccent(book, dark: theme.isDark) }
@@ -130,6 +146,19 @@ struct YUEReaderView: View {
                 .padding(.horizontal, hInset)
                 .opacity(chrome ? 0 : 1)
 
+                // 937 空书明说+关闭可达；空章明说，不再一片空白以为卡死
+                if book.chapters.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "book.closed").font(.system(size: 34)).foregroundStyle(theme.fg.opacity(0.5))
+                        Text("这本书没有解析出章节，无法阅读。").font(.system(size: 14)).foregroundStyle(theme.fg.opacity(0.7))
+                        Button("关闭") { narrator.stop(); dismiss() }.font(.system(size: 15, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if didRestore937 && chapterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("（本章暂无正文）").font(.system(size: 14)).foregroundStyle(theme.fg.opacity(0.5))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
+                }
+
                 if chrome { chromeOverlay.transition(.opacity) }
 
                 if narrator.isActive && !chrome {
@@ -138,8 +167,12 @@ struct YUEReaderView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .onAppear { area = geo.size; restore(); focused = true }
-            .onChange(of: geo.size) { _, s in area = s; repaginate(keep: true) }
+            .onAppear {
+                area = geo.size
+                if !didRestore937 { didRestore937 = true; restore() }   // 937 重复 onAppear 不重置位置/进度
+                focused = true
+            }
+            .onChange(of: geo.size) { _, s in area = s; scheduleRepaginate937() }   // 937 旋转/缩放防抖重分页
         }
         // iPad 外接键盘：← → 和空格翻页
         .focusable()
@@ -165,14 +198,15 @@ struct YUEReaderView: View {
         .tint(accent)
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .animation(.easeOut(duration: 0.2), value: chrome)
-        .onChange(of: fontSize) { _, _ in repaginate(keep: true) }
-        .onChange(of: lineSpacing) { _, _ in repaginate(keep: true) }
+        // 937 字号等滑杆防抖：拖动中不逐格全章重分页，停手约 0.28 秒再排一次
+        .onChange(of: fontSize) { _, _ in scheduleRepaginate937() }
+        .onChange(of: lineSpacing) { _, _ in scheduleRepaginate937() }
         .onChange(of: mode) { _, _ in repaginate(keep: true) }
-        .onChange(of: font) { _, _ in repaginate(keep: true) }
-        .onChange(of: conversion) { _, _ in repaginate(keep: true) }
-        .onChange(of: customFontName) { _, _ in if font == .custom { repaginate(keep: true) } }
-        .onChange(of: letterSpacing) { _, _ in repaginate(keep: true) }
-        .onChange(of: pageMargin) { _, _ in repaginate(keep: true) }
+        .onChange(of: font) { _, _ in scheduleRepaginate937() }
+        .onChange(of: conversion) { _, _ in scheduleRepaginate937() }
+        .onChange(of: customFontName) { _, _ in if font == .custom { scheduleRepaginate937() } }
+        .onChange(of: letterSpacing) { _, _ in scheduleRepaginate937() }
+        .onChange(of: pageMargin) { _, _ in scheduleRepaginate937() }
         // 高亮与笔记、全文搜索（合并书斋）
         .sheet(item: $selecting) { sel in
             YUEPassageSelectSheet(selection: sel, book: book, theme: theme, font: font,
@@ -193,14 +227,26 @@ struct YUEReaderView: View {
         }
         .onChange(of: narrator.index) { _, _ in followNarrator(); syncListenProgress519() }
         .onReceive(tick) { _ in
-            if scenePhase == .active || narrator.isPlaying { stats.add(seconds: 15) }
+            // 937 挂机不计时：前台且 3 分钟内有翻页/滚动/点按才记；听书播放中照记
+            if narrator.isPlaying || (scenePhase == .active && Date.now.timeIntervalSince(lastActive937) < 180) {
+                stats.add(seconds: 15)
+            }
         }
-        .onChange(of: page) { _, _ in checkFinished() }
+        .onChange(of: page) { _, _ in
+            // 937 手滑翻页（非跳章落点）到达末页算读完
+            if suppressFinished937 && Date.now.timeIntervalSince(jumpAt937) > 0.8 { suppressFinished937 = false }
+            checkFinished()
+        }
         .onChange(of: narrator.index) { _, _ in
             if narrator.index + 1 >= narrator.sentences.count { checkFinished() }
         }
         .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) } // 491 锁屏章节名同样清理
-        .onDisappear { if narrator.isActive { library.update(book, chapter: chapter, offset: narrator.progress) }; narrator.stop(); ReadingStore.shared.touch() }
+        .onDisappear {
+            repaginateTask937?.cancel()
+            if narrator.isActive { library.update(book, chapter: chapter, offset: narrator.progress) }
+            narrator.stop()   // 937 关阅读器必停听书（关闭钮处也先停，不等消失动画）
+            ReadingStore.shared.touch()
+        }
         .animation(.easeOut(duration: 0.25), value: narrator.isActive)
     }
 
@@ -226,6 +272,7 @@ struct YUEReaderView: View {
         .tabViewStyle(.page(indexDisplayMode: .never))
         .simultaneousGesture(
             SpatialTapGesture().onEnded { t in
+                lastActive937 = .now
                 if chrome { chrome = false; return }
                 let w = area.width
                 if t.location.x < w / 3 { prev() }
@@ -262,7 +309,8 @@ struct YUEReaderView: View {
     private var scrollReader: some View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
+                // 937 H1 整章懒加载：原 VStack 一次建全部段落 Text，长章打开即卡
+                LazyVStack(alignment: .leading, spacing: 18) {
                     Text(current.displayTitle491).font(font.font(fontSize + 6).weight(.semibold))
                         .foregroundStyle(theme.fg).padding(.bottom, 8).id("top")
                     ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
@@ -280,8 +328,15 @@ struct YUEReaderView: View {
                             .onAppear {
                                 // 851 真实可见段回写（原只写进度不回 scrollTarget，书签恒存章首）
                                 visiblePara851 = i
+                                // 937 打开即写进度顶最近：停在恢复位置附近不写，真滚远了才写
                                 let off = Double(i) / Double(max(paragraphs.count, 1))
-                                library.update(book, chapter: chapter, offset: off)
+                                if moved937 || chapter != restoredChapter937 || abs(off - restoredOffset937) >= 0.02 {
+                                    moved937 = true
+                                    // 937 真滚过内容后到底才算读完（跳章后首屏段落 onAppear 不清标记）
+                                    if Date.now.timeIntervalSince(jumpAt937) > 0.8 { suppressFinished937 = false }
+                                    lastActive937 = .now
+                                    library.update(book, chapter: chapter, offset: off)
+                                }
                             }
                     }
                     if chapter + 1 < book.chapters.count {
@@ -293,12 +348,17 @@ struct YUEReaderView: View {
                         .padding(.vertical, 24)
                     } else {
                         Text("— 全书完 —").font(.footnote).foregroundStyle(theme.fg.opacity(0.5))
-                            .onAppear { stats.markFinished(book) }
+                            .onAppear {
+                                // 937 滑杆/目录跳末章、打开即停在末章底部都不假读完
+                                if !suppressFinished937 && (moved937 || chapter != restoredChapter937) {
+                                    stats.markFinished(book)
+                                }
+                            }
                             .frame(maxWidth: .infinity).padding(.vertical, 32)
                     }
                 }
             }
-            .onTapGesture { chrome.toggle() }
+            .onTapGesture { lastActive937 = .now; chrome.toggle() }
             .onAppear {
                 let i = Int(scrollTarget * Double(paragraphs.count))
                 if i > 0 { proxy.scrollTo(i, anchor: .top) }
@@ -311,11 +371,9 @@ struct YUEReaderView: View {
         }
     }
 
-    private var paragraphs: [String] {
-        chapterText.components(separatedBy: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-    }
+    /// 937 H1 段落缓存：repaginate 时切一次存 paragraphs937，原计算属性每次访问都整章重切分
+    /// （滚动每段 onAppear、书签、定位、跟读都反复切，长章越滚越卡）
+    private var paragraphs: [String] { paragraphs937 }
 
     // MARK: 工具栏
 
@@ -329,7 +387,7 @@ struct YUEReaderView: View {
                 }
                 .padding(.horizontal, 100)
                 HStack {
-                    Button { dismiss() } label: {
+                    Button { narrator.stop(); dismiss() } label: {   // 937 关阅读器先停听书
                         Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
                             .frame(width: 34, height: 34)
                             .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.25), interactive: true)
@@ -354,21 +412,33 @@ struct YUEReaderView: View {
                 HStack(spacing: 12) {
                     Button("上一章") { if chapter > 0 { go(to: chapter - 1, page: 0) } }
                         .disabled(chapter == 0).hit44(10)   // 663 上一章小字扩命中区
+                    // 937 H5 章节滑杆防抖：拖动中只预览目标章，松手才跳（原逐格 go 全章重分页）
                     Slider(value: Binding(
-                        get: { Double(chapter) },
-                        set: { go(to: Int($0.rounded()), page: 0) }),
-                        in: 0...Double(max(book.chapters.count - 1, 1)), step: 1)
+                        get: { sliderChapter937 ?? Double(chapter) },
+                        set: { sliderChapter937 = $0 }),
+                        in: 0...Double(max(book.chapters.count - 1, 1)), step: 1,
+                        onEditingChanged: { editing in
+                            if !editing, let v = sliderChapter937 {
+                                sliderChapter937 = nil
+                                go(to: Int(v.rounded()), page: 0, viaJump937: true)
+                            }
+                        })
                         .tint(Color(red: 0.92, green: 0.58, blue: 0.36))
+                        .disabled(book.chapters.count <= 1)
                     Button("下一章") { if chapter + 1 < book.chapters.count { go(to: chapter + 1, page: 0) } }
                         .disabled(chapter + 1 >= book.chapters.count).hit44(10)   // 663 下一章小字扩命中区
                 }
                 .font(.footnote)
+                if let v = sliderChapter937, book.chapters.indices.contains(Int(v.rounded())) {
+                    Text(book.chapters[Int(v.rounded())].displayTitle491)
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
                 HStack {
                     bottomButton("book", "目录") { showTOC = true }
                         // iPad 弹出气泡，iPhone 自动变成底部弹层
                         .popover(isPresented: $showTOC, arrowEdge: .bottom) {
                             YUETOCSheet(book: book, current: chapter,
-                                     go: { go(to: $0, page: 0) },
+                                     go: { go(to: $0, page: 0, viaJump937: true) },
                                      open: { open($0) })
                                 .dynamicTypeSize(.large)
                                 .yueReaderPopover446(idealWidth: 400, minHeight: 520)
@@ -435,17 +505,30 @@ struct YUEReaderView: View {
     }
 
     /// 跳到某章含有 snippet 的那一页（翻页）或那一段（滚动）
-    private func locate(chapter c: Int, snippet: String) {
-        go(to: c, page: 0)
+    /// 返回是否真定位到（937 搜索定位失败要明说，不静默停章首）
+    @discardableResult
+    private func locate(chapter c: Int, snippet: String) -> Bool {
+        guard book.chapters.indices.contains(c) else { return false }   // 937 笔记/搜索章号越界防护
+        go(to: c, page: 0, viaJump937: true)
         let firstLine = snippet.components(separatedBy: "\n").first ?? snippet
         let cleaned = firstLine.trimmingCharacters(in: CharacterSet(charactersIn: "\u{3000} \t"))
-        let key = YUEChineseConverter.convertPreservingLength(String(cleaned.prefix(12)), mode: conversion)
-        guard !key.isEmpty else { return }
-        if let i = pages.firstIndex(where: { $0.contains(key) }) { page = i; save() }
-        if let i = paragraphs.firstIndex(where: { $0.contains(key) }) {
-            scrollTarget = Double(i) / Double(max(paragraphs.count, 1))
-            jumpScroll851(to: i, flash: true)   // 851 滚动模式真跳到目标段并闪烁落点
+        // 937 笔记跳原文：长键跨页/繁简对不上时逐级缩短再找，原 12 字一击不中就停章首
+        let keys937 = [12, 8, 5].map {
+            YUEChineseConverter.convertPreservingLength(String(cleaned.prefix($0)), mode: conversion)
+        } + [String(cleaned.prefix(8))]
+        var found937 = false
+        for key in keys937 where !key.isEmpty {
+            if let i = pages.firstIndex(where: { $0.contains(key) }) { page = i; save(); found937 = true; break }
         }
+        for key in keys937 where !key.isEmpty {
+            if let i = paragraphs.firstIndex(where: { $0.contains(key) }) {
+                scrollTarget = Double(i) / Double(max(paragraphs.count, 1))
+                jumpScroll851(to: i, flash: true)   // 851 滚动模式真跳到目标段并闪烁落点
+                found937 = true
+                break
+            }
+        }
+        return found937
     }
 
     /// 851 滚动模式跳段（搜索/笔记/书签 flash=true，跟读 flash=false 只跟随）
@@ -465,7 +548,10 @@ struct YUEReaderView: View {
     // MARK: 读完一本
 
     private func checkFinished() {
-        guard chapter == book.chapters.count - 1 else { return }
+        // 937 滑杆/目录/笔记跳到末章不算读完，真翻到末页（next 清标记）才算
+        guard !suppressFinished937, chapter == book.chapters.count - 1 else { return }
+        // 937 打开即恢复到末页不算当场读完（手滑翻到末页 page 已离开恢复页，照常算）
+        if !moved937 && chapter == restoredChapter937 && page == restoredPage937 { return }
         if mode == .page && basePage + step >= pages.count { stats.markFinished(book) }
     }
 
@@ -493,7 +579,8 @@ struct YUEReaderView: View {
 
     /// 打开书签：跳到该章，再找含有片段的那一页
     private func open(_ m: YUEBookmark) {
-        go(to: m.chapter, page: 0)
+        guard book.chapters.indices.contains(m.chapter) else { return }   // 937 书签章号越界防护
+        go(to: m.chapter, page: 0, viaJump937: true)
         if let i = pages.firstIndex(where: { $0.contains(m.snippet) }) { page = i; save() }
         // 851 滚动模式：优先按存的比例落段，其次 snippet；真滚过去并闪烁
         let target851 = m.ratio851.map { Int($0 * Double(paragraphs.count)) }
@@ -507,6 +594,9 @@ struct YUEReaderView: View {
     // MARK: 听书
 
     private func startListening() {
+        guard !chapterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }   // 937 空章不假听书
+        moved937 = true
+        lastActive937 = .now
         chrome = false
         narrator.nowPlaying = (book.title, current.displayTitle491) // 491 锁屏章节名同样清理
         narrator.onChapterEnd = {
@@ -534,8 +624,17 @@ struct YUEReaderView: View {
     private func highlighted(_ text: String) -> AttributedString {
         var a = AttributedString(text)
         // 用户高亮（合并书斋）：按原文在本页里匹配，跨页的高亮只在完整出现的页上显示
-        for h in library.highlights[book.id] ?? [] where h.chapter == chapter {
-            if let r = a.range(of: h.text) { a[r].backgroundColor = Color(hex: h.colorHex, alpha: 0.45) }
+        // 937 同一句在本页出现多次全部上色（原 range(of:) 只染第一处）
+        let ns937 = text as NSString
+        for h in library.highlights[book.id] ?? [] where h.chapter == chapter && !h.text.isEmpty {
+            var search937 = NSRange(location: 0, length: ns937.length)
+            while search937.length > 0 {
+                let found937 = ns937.range(of: h.text, options: [], range: search937)
+                guard found937.location != NSNotFound else { break }
+                if let r = Range(found937, in: a) { a[r].backgroundColor = Color(hex: h.colorHex, alpha: 0.45) }
+                let next937 = found937.location + max(found937.length, 1)
+                search937 = NSRange(location: next937, length: max(ns937.length - next937, 0))
+            }
         }
         let s = narrator.current.replacingOccurrences(of: "\u{2029}", with: "")
         guard narrator.isActive, !s.isEmpty, let r = a.range(of: s) else { return a }
@@ -574,11 +673,27 @@ struct YUEReaderView: View {
 
     private func restore() {
         let p = library.progress(of: book)
-        chapter = min(p.chapter, book.chapters.count - 1)
-        scrollTarget = p.offset
+        // 937 越界防护：空书/负章号/offset 超 1 都钳住；打开不写进度（原 update 把 lastRead 顶成现在，
+        // 只是点开看看就顶掉「继续阅读」最近一本），真翻页/滚动后 save 才写
+        chapter = book.chapters.isEmpty ? 0 : max(0, min(p.chapter, book.chapters.count - 1))
+        let off937 = min(max(p.offset, 0), 1)
+        scrollTarget = off937
+        restoredChapter937 = chapter
+        restoredOffset937 = off937
+        lastActive937 = .now
         repaginate(keep: false)
-        page = min(pages.count - 1, Int(p.offset * Double(pages.count)))
-        library.update(book, chapter: chapter, offset: p.offset)
+        page = max(0, min(pages.count - 1, Int(off937 * Double(pages.count))))
+        restoredPage937 = page
+    }
+
+    /// 937 防抖重分页（字号滑杆/旋转等高频触发合并成一次）
+    private func scheduleRepaginate937() {
+        repaginateTask937?.cancel()
+        repaginateTask937 = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled else { return }
+            repaginate(keep: true)
+        }
     }
 
     private func repaginate(keep: Bool) {
@@ -587,26 +702,43 @@ struct YUEReaderView: View {
         let anchor = keep && pages.indices.contains(page) ? String(YUELibrary.snippet(pages[page]).prefix(12)) : ""
         let text = YUEChineseConverter.convertPreservingLength(current.text, mode: conversion)
         chapterText = text
+        // 937 H1 段落只在这里切一次缓存，滚动/定位/书签共用
+        paragraphs937 = text.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
         pages = paginate(text, size: box, font: font, fontSize: fontSize, lineSpacing: lineSpacing, kern: kern)
         // 尽量停在同一段：先按页首片段找，找不到再按比例
         if keep, !anchor.isEmpty, let i = pages.firstIndex(where: { $0.contains(anchor) }) { page = i; return }
-        page = keep ? min(pages.count - 1, Int(ratio * Double(pages.count))) : 0
+        page = keep ? max(0, min(pages.count - 1, Int(ratio * Double(pages.count)))) : 0
     }
 
-    private func go(to c: Int, page p: Int) {
+    /// viaJump937：滑杆/目录/笔记/书签跳章（跳末章不算读完）；顺序翻章不带标记
+    private func go(to c: Int, page p: Int, viaJump937: Bool = false) {
+        guard !book.chapters.isEmpty else { return }
         chapter = max(0, min(c, book.chapters.count - 1))
+        moved937 = true
+        lastActive937 = .now
+        suppressFinished937 = viaJump937 && chapter == book.chapters.count - 1
+        if viaJump937 { jumpAt937 = .now }
         scrollTarget = 0
+        visiblePara851 = 0
         repaginate(keep: false)
-        page = p == -1 ? pages.count - 1 : 0
+        page = p == -1 ? max(pages.count - 1, 0) : 0
         save()
+        // 937 顺序翻进只有一页的末章即读完（page 值可能没变，onChange 不会触发 checkFinished）
+        if !viaJump937 { checkFinished() }
     }
 
     private func next() {
+        lastActive937 = .now
+        suppressFinished937 = false   // 937 真往后翻页后到达末页算读完
         if basePage + step < pages.count { withAnimation { page = basePage + step } }
         else if chapter + 1 < book.chapters.count { go(to: chapter + 1, page: 0) }
+        else { checkFinished() }
     }
 
     private func prev() {
+        lastActive937 = .now
         if basePage > 0 { withAnimation { page = basePage - step } }
         else if chapter > 0 { go(to: chapter - 1, page: -1) }
     }
@@ -614,7 +746,12 @@ struct YUEReaderView: View {
     private func save() {
         let off = mode == .page ? Double(page) / Double(max(pages.count, 1))
                                 : Double(visiblePara851) / Double(max(paragraphs.count, 1))   // 851 滚动进度真位置
-        library.update(book, chapter: chapter, offset: off)
+        // 937 打开不顶最近：还没真动过且位置就是恢复处，不写 lastRead
+        // （页数少时 page/pages 与恢复 offset 差可超 0.02，按恢复页号判更准）
+        if !moved937 && chapter == restoredChapter937
+            && (mode == .page ? page == restoredPage937 : abs(off - restoredOffset937) < 0.02) { return }
+        moved937 = true
+        library.update(book, chapter: chapter, offset: min(max(off, 0), 1))
     }
 }
 
@@ -635,6 +772,7 @@ struct YUEReaderSettings: View {
     // 边距（2026-12-13）：直接读写 AppStorage，阅读器里的同名 AppStorage 会随之更新并重新分页
     @AppStorage("pageMargin") private var pageMargin: YUEPageMargin = .standard
     @AppStorage("letterSpacing") private var letterSpacing851: YUELetterSpacing = .standard   // 851 字间距补入口（原设置无入口恒标准）
+    @State private var sliderFont937: Double? = nil   // 937 字号滑杆拖动预览值，松手才写回触发重分页
     @State private var importingFont = false
     @State private var fontImportBusy881 = false   // 881 后台导入中，防重复点选
     @State private var fontError: String?
@@ -666,10 +804,15 @@ struct YUEReaderSettings: View {
                 block("字号") {
                     HStack(spacing: 12) {
                         Text("A").font(.footnote).foregroundStyle(.secondary)
-                        Slider(value: Binding(get: { fontSize }, set: { fontSize = $0.rounded() }), in: 12...36, step: 1)
+                        Slider(value: Binding(get: { sliderFont937 ?? fontSize },
+                                              set: { sliderFont937 = $0.rounded() }),
+                               in: 12...36, step: 1,
+                               onEditingChanged: { editing in
+                                   if !editing, let v = sliderFont937 { sliderFont937 = nil; fontSize = v }
+                               })
                             .tint(Self.sliderRed)
                         Text("A").font(.title2)
-                        Text("\(Int(fontSize))").font(.footnote.monospacedDigit()).frame(width: 24)
+                        Text("\(Int(sliderFont937 ?? fontSize))").font(.footnote.monospacedDigit()).frame(width: 24)
                     }
                     .padding(.horizontal, 12).frame(height: 44)
                     .background(cardBG, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -912,10 +1055,16 @@ struct YUETOCSheet: View {
     }
 
     private var chapters: some View {
-        ScrollViewReader { proxy in
+        // 937 H4 千章目录：懒加载 + 书签章集合/百分比只算一次（原逐行扫全部书签、逐行重算 percent）
+        let bookmarkChapters937 = Set(library.bookmarks(of: book).map(\.chapter))
+        let percent937 = Int(library.percent(of: book) * 100)
+        return ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 8) {
+                LazyVStack(spacing: 8) {
                     bookCard
+                    if book.chapters.isEmpty {
+                        Text("这本书没有解析出章节").font(.subheadline).foregroundStyle(subInk).padding(.vertical, 24)
+                    }
                     ForEach(book.chapters) { c in
                         Button { go(c.id); dismiss() } label: {
                             HStack(spacing: 10) {
@@ -926,12 +1075,12 @@ struct YUETOCSheet: View {
                                     Text(c.displayTitle491).font(.subheadline.weight(c.id == current ? .semibold : .regular))
                                         .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
                                     if c.id == current {
-                                        Text("正在读 · \(Int(library.percent(of: book) * 100))%")
+                                        Text("正在读 · \(percent937)%")
                                             .font(.caption).foregroundStyle(peach)
                                     }
                                 }
                                 Spacer()
-                                if library.bookmarks(of: book).contains(where: { $0.chapter == c.id }) {
+                                if bookmarkChapters937.contains(c.id) {
                                     Image(systemName: "bookmark.fill").font(.caption).foregroundStyle(peach)
                                 }
                                 if c.id < current {
@@ -956,7 +1105,14 @@ struct YUETOCSheet: View {
                 }
                 .padding(.bottom, 24)
             }
-            .onAppear { proxy.scrollTo(current, anchor: .center) }
+            .onAppear {
+                proxy.scrollTo(current, anchor: .center)
+                // 937 懒加载下远距离 scrollTo 先估算落点，再补一次精确对齐当前章
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(90))
+                    proxy.scrollTo(current, anchor: .center)
+                }
+            }
         }
     }
 
@@ -974,7 +1130,7 @@ struct YUETOCSheet: View {
             Spacer()
         } else {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 8) {
+                LazyVStack(spacing: 8) {   // 937 书签多时同样懒加载
                     ForEach(list) { m in
                         Button { open(m); dismiss() } label: {
                             VStack(alignment: .leading, spacing: 5) {

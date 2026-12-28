@@ -260,8 +260,48 @@ struct YUEPhoneHome: View {
     }
 
     private var goalCard733: some View {
-        YUEReadingGoalCard733(onEdit: { editingGoal = true },
-                              onContinue: { if let b = recentBooks733.first ?? library.currentlyReading { onRead(b) } })
+        VStack(spacing: 14) {
+            // 937 只有示例书时书架数=0、最近/收藏整区隐藏，首页像空库却没导入引导：
+            // 目标卡上方补导入提示（示例书仍在书架可读，不冒充用户藏书）
+            if library.shelfBookCount == 0 {
+                VStack(spacing: 10) {
+                    Text("书架里只有示例书")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Self.ink612)
+                    Text("导入你自己的书后，这里会显示最近阅读和收藏。示例书在「我的书架」里可直接读。")
+                        .font(.system(size: 13)).foregroundStyle(Self.sub612)
+                        .multilineTextAlignment(.center)
+                    HStack(spacing: 10) {
+                        Button { importing = true } label: {
+                            Label("从「文件」导入", systemImage: "folder")
+                                .font(.system(size: 13, weight: .medium))
+                                .padding(.horizontal, 14).padding(.vertical, 9)
+                        }
+                        .glass(in: Capsule(), interactive: true).hit44(4)
+                        Button { showWiFi = true } label: {
+                            Label("Wi‑Fi 传书", systemImage: "wifi")
+                                .font(.system(size: 13, weight: .medium))
+                                .padding(.horizontal, 14).padding(.vertical, 9)
+                        }
+                        .glass(in: Capsule(), interactive: true).hit44(4)
+                    }
+                }
+                .padding(18)
+                .frame(maxWidth: .infinity)
+                .yuePkgCard621()
+            }
+            YUEReadingGoalCard733(onEdit: { editingGoal = true },
+                                  onContinue: { continueReading937() })
+        }
+    }
+
+    /// 937 目标卡「继续阅读」死钮修：没读过任何书时原 onContinue 无目标点了没反应；
+    /// 依次退到最近阅读 → 正在读 → 第一本非示例书 → 示例书，必有书打开
+    private func continueReading937() {
+        if let b = recentBooks733.first ?? library.currentlyReading
+            ?? library.books.first(where: { !library.isSample($0) })
+            ?? library.books.first {
+            onRead(b)
+        }
     }
 
 
