@@ -11,9 +11,9 @@ struct YUEBookReader: View {
         // Hark 影音：网盘书第一次打开先下载、解析（YUEBridgeGate），本机书直接进阅读器
         YUEBridgeGate(book: book) { book in
         switch book.format {
-        case .txt: YUEReaderView(book: book)
-        case .epub: YUEEPUBReaderView(book: book)
-        case .pdf: YUEPDFReaderView(book: book)
+        case .txt: AnyView(YUEReaderView(book: book))
+        case .epub: AnyView(YUEEPUBReaderView(book: book))
+        case .pdf: AnyView(YUEPDFReaderView(book: book))
         }
         }
     }

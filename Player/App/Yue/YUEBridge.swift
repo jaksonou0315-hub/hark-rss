@@ -379,79 +379,94 @@ struct YUEBridgeGate<Content: View>: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.dismiss) private var dismiss
     let book: YUEBook
-    @ViewBuilder let content: (YUEBook) -> Content
+    let content: (YUEBook) -> Content
     @State private var ready: YUEBook?
     @State private var failure: String?
-    @State private var progress937: Double? = nil   // 937 下载进度，nil=总量未知/解析中
-    @State private var attempt937 = 0               // 937 重试计数，驱动 .task 重跑
+    @State private var progress937: Double? = nil
+    @State private var attempt937 = 0
     @State private var cancelled937 = false
 
+    // 957 swift-frontend 在原 body 条件链推断 Never 崩溃：状态先算成枚举，body 只 switch 返回 AnyView
+    private enum GateState957 { case ready(YUEBook), empty, loading }
+    private var state957: GateState957 {
+        if let ready { return .ready(ready) }
+        if !YUEBridge.needsOpen(book.id) {
+            if let b = library.books.first(where: { $0.id == book.id }),
+               !b.chapters.isEmpty, !YUEBridge.isPlaceholder937(b) {
+                return .ready(b)
+            }
+            return .empty
+        }
+        return .loading
+    }
+
     var body: some View {
-        if let ready {
-            content(ready)
-        } else if !YUEBridge.needsOpen(book.id),
-                  let b = library.books.first(where: { $0.id == book.id }),
-                  !b.chapters.isEmpty, !YUEBridge.isPlaceholder937(b) {
-            content(b)
-        } else if !YUEBridge.needsOpen(book.id) {
-            // 937 本地书章节为空：明说，不白屏进阅读器
-            VStack(spacing: 16) {
-                Image(systemName: "book.closed").font(.system(size: 34)).foregroundStyle(.secondary)
-                Text("《\(book.title)》没有可阅读的章节，可能是文件损坏或内容为空。")
-                    .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button("关闭") { dismiss() }
-            }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemBackground).ignoresSafeArea())
-        } else {
-            VStack(spacing: 16) {
-                if let failure {
-                    Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)   // 818 largeTitle@large=34 固定
-                    Text(failure).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)   // 818 footnote@large=13 固定
-                    HStack(spacing: 20) {
-                        Button("重试") {   // 937 失败/取消后可重试，不用退出重进
-                            failure = nil; cancelled937 = false; progress937 = nil; attempt937 += 1
-                        }
-                        Button("关闭") { dismiss() }
+        switch state957 {
+        case .ready(let b): return AnyView(content(b))
+        case .empty: return AnyView(emptyView957)
+        case .loading: return AnyView(loadingView957)
+        }
+    }
+
+    private var emptyView957: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "book.closed").font(.system(size: 34)).foregroundStyle(.secondary)
+            Text("《\(book.title)》没有可阅读的章节，可能是文件损坏或内容为空。")
+                .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("关闭") { dismiss() }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+
+    private var loadingView957: some View {
+        VStack(spacing: 16) {
+            if let failure {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)
+                Text(failure).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                HStack(spacing: 20) {
+                    Button("重试") {
+                        failure = nil; cancelled937 = false; progress937 = nil; attempt937 += 1
                     }
-                    .font(.system(size: 15))
-                } else {
-                    ProgressView(value: progress937)   // 937 有进度显进度条，未知总量转圈
-                        .frame(width: 220)
-                    Text(progress937.map { "正在下载《\(book.title)》… \(Int($0 * 100))%" }
-                         ?? "正在打开《\(book.title)》…")
-                        .font(.system(size: 13)).foregroundStyle(.secondary)   // 818 同上固定
-                    Button("取消下载") {   // 937 可取消
-                        cancelled937 = true
-                        YUEBridge.cancelOpen937(book.id)
-                    }
-                    .font(.system(size: 15))
+                    Button("关闭") { dismiss() }
                 }
+                .font(.system(size: 15))
+            } else {
+                ProgressView(value: progress937)
+                    .frame(width: 220)
+                Text(progress937.map { "正在下载《\(book.title)》… \(Int($0 * 100))%" }
+                     ?? "正在打开《\(book.title)》…")
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                Button("取消下载") {
+                    cancelled937 = true
+                    YUEBridge.cancelOpen937(book.id)
+                }
+                .font(.system(size: 15))
             }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemBackground).ignoresSafeArea())
-            .overlay(alignment: .topLeading) {
-                Button { YUEBridge.cancelOpen937(book.id); dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
-                        .frame(width: 34, height: 34)
-                        .glass(in: Circle(), interactive: true)
-                }
-                .foregroundStyle(.primary)
-                .accessibilityLabel("关闭")
-                .hit44(5)
-                .padding(.horizontal, 16).padding(.top, 6)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .overlay(alignment: .topLeading) {
+            Button { YUEBridge.cancelOpen937(book.id); dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                    .frame(width: 34, height: 34)
+                    .glass(in: Circle(), interactive: true)
             }
-            .task(id: attempt937) {
-                guard ready == nil, failure == nil else { return }
-                do {
-                    ready = try await YUEBridge.open(book.id) { frac in progress937 = frac }
-                } catch is CancellationError {
-                    failure = cancelled937 ? "已取消下载。" : "打开已取消。"
-                } catch {
-                    failure = cancelled937 ? "已取消下载。" : "打开失败：\(error.localizedDescription)"
-                }
+            .foregroundStyle(.primary)
+            .accessibilityLabel("关闭")
+            .hit44(5)
+            .padding(.horizontal, 16).padding(.top, 6)
+        }
+        .task(id: attempt937) {
+            guard ready == nil, failure == nil else { return }
+            do {
+                ready = try await YUEBridge.open(book.id) { frac in progress937 = frac }
+            } catch is CancellationError {
+                failure = cancelled937 ? "已取消下载。" : "打开已取消。"
+            } catch {
+                failure = cancelled937 ? "已取消下载。" : "打开失败：\(error.localizedDescription)"
             }
         }
     }

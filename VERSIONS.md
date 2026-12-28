@@ -1,3 +1,6 @@
+## 1.23.957 (1142)
+- 957 只修编译：swift-frontend 崩溃 YUEBridgeGate.body Never。重写构造：状态先算 GateState957 枚举、body 只 switch 返回 AnyView、空/加载拆命名子视图、content 去 @ViewBuilder；YUEBookReader switch 三分支显式 AnyView。功能/设计不变。改动 YUEBridge/YUEBookReader/project.yml/VERSIONS.md。未真机验。
+
 ## 1.23.956 (1141)
 - 956 只修编译：日志修复后 CI 首报 YUEBookDetailView:29 cannot find YUEBook，核远端该文件为1行空桩、YUEModels.swift与本地一致且YUEBook定义在:54、project sources整目录包含无排除；深查Yue发现确定错误 YUELiquidGlass booksOnShelf switch漏937新增.favorites不穷尽，补case同YUELibraryView口径。改动 YUELiquidGlass/project.yml/VERSIONS.md。未真机验。
 
