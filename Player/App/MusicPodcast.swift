@@ -585,30 +585,35 @@ final class PodcastStore: ObservableObject {
         var skipped941 = 0
         var done939 = 0
         // 939 有限并发 4 路（原串行 N×25 秒），可取消
+        // 946 分批 4 路：嵌套函数在 TaskGroup 闭包内丢 MainActor 隔离，
+        // 读 refreshCancel939 编译报错；取消检查回到 refreshAll 本体（MainActor）
         let ids939 = targets.map(\.id)
-        await withTaskGroup(of: PodRefreshOutcome941.self) { group in
-            var next939 = 0
-            func enqueue939() {   // 945 嵌套函数继承 refreshAll 的 MainActor 隔离，显式标注捕获 inout group 反成新诊断
-                guard next939 < ids939.count, !Task.isCancelled, !refreshCancel939 else { return }
-                let rid = ids939[next939]
-                next939 += 1
-                group.addTask { @MainActor in
-                    do { try await PodcastStore.shared.refresh(rid); return .ok }
-                    catch is PodcastRefreshError941 { return .skipped }
-                    catch { return .failed }
+        var start946 = 0
+        while start946 < ids939.count {
+            if Task.isCancelled || refreshCancel939 { break }
+            let batch946 = Array(ids939[start946..<min(start946 + 4, ids939.count)])
+            start946 += batch946.count
+            let outcomes946 = await withTaskGroup(of: PodRefreshOutcome941.self) { group in
+                for rid in batch946 {
+                    group.addTask { @MainActor in
+                        do { try await PodcastStore.shared.refresh(rid); return .ok }
+                        catch is PodcastRefreshError941 { return .skipped }
+                        catch { return .failed }
+                    }
                 }
+                var collected946: [PodRefreshOutcome941] = []
+                for await outcome in group { collected946.append(outcome) }
+                return collected946
             }
-            for _ in 0..<min(4, ids939.count) { enqueue939() }
-            while let outcome = await group.next() {
+            for outcome in outcomes946 {
                 switch outcome {
                 case .ok: ok941 += 1
                 case .failed: bad933 += 1
                 case .skipped: skipped941 += 1
                 }
                 done939 += 1
-                refreshProgress939 = (done939, targets.count)
-                enqueue939()
             }
+            refreshProgress939 = (done939, targets.count)
         }
         refreshing = false
         refreshProgress939 = nil

@@ -1898,3 +1898,5 @@
 - 1.23.944 (1129): 943编译25条error只修编译（MenuGate escaping、MYZ isBridged MainActor+mode nonmutating set、importKey881 nonisolated、Music派生类型去private、MusicHomeV2 photo作用域、MusicPages album935补属性/run参数/歌手页残留album修饰删/hero名字层拆防type-check超时、播客enqueue MainActor、ReadingStore waiters键String；不改设计）。
 
 - 1.23.945 (1130): 944编译修复（Show errors无error主行只有Providers285/295片段；两行本身无actor/类型/作用域问题，最可能为287/297恒成功cast新工具链诊断。deleteRemote/putFile改走HTTP.request、resp.statusCode直读；同类隐患：MYZ shelfLongMenu/detailMenu加@MainActor消isBridged非隔离调用、播客enqueue939去显式@MainActor嵌套标注、ReadingStore continuation闭包MainActor.assumeIsolated、MusicView artistBgCover加@MainActor。只修编译不改设计）。
+
+- 1.23.946 (1131): 945唯一error编译修复（MusicPodcast.swift:592 refreshCancel939 actor隔离：enqueue939嵌套函数在TaskGroup闭包内丢MainActor隔离，改分批4路、取消检查回refreshAll本体；只修编译不改设计）。
