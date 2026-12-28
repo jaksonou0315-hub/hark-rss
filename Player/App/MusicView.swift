@@ -607,6 +607,8 @@ struct MusicHomeView: View {
             // 选择条挂到新页成空多选吞触摸），主页/文件夹菜单不残留到新页
             if !deleting { endSelect(); artistPick = nil }
             showHomeMenu552 = false; homeExpand552 = nil; folderMenu554 = nil
+            MusicHomeScrollState.shared.reset954()   // 954 离主页收缩进度复位
+            MusicPagerGate.shared.set(false)         // 954 切页释放横拖 gate，防残留锁滑动
         }
         .onChange(of: q) { _, v in if !v.isEmpty, !deleting { endSelect() } }   // 935 进搜索结束多选，空选择条不压搜索结果
         .onChange(of: MusicStore.allFolders.map(\.id)) { _, ids in
@@ -680,7 +682,7 @@ struct MusicHomeView: View {
             // 1.23.530 子页左上返回（回音乐主页）；搜索页不显示
             if !isChannelHome && !isSearchPage {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { withAnimation { tab = 5 } } label: { Image(systemName: "chevron.left").foregroundStyle(isMusic781 ? Color.black : Color.white) }   // 808 白底返回黑箭头、深底白不变
+                    Button { tab = 5 } label: { Image(systemName: "chevron.left").foregroundStyle(isMusic781 ? Color.black : Color.white) }   // 808 白底返回黑箭头、深底白不变
                         .accessibilityLabel("返回")
                 }
             }
@@ -1305,6 +1307,7 @@ struct MusicHomeView: View {
         return ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                Color.clear.frame(height: 0).id("top954")   // 954 切分类回顶锚点
                 pageContent(k)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1327,6 +1330,11 @@ struct MusicHomeView: View {
         .modifier(PodRefresh675(on: k == "podcast" && q.isEmpty)) // 675 播客下拉刷新
         // 669 主页顶栏/底栏自加深色渐隐删除，背景透到顶底，玻璃钮保留
         // 1.23.305 歌曲页右侧字母索引 A–Z（参考图）：点字母滚到该字母第一首
+        .onChange(of: tab) { _, _ in
+            // 954 同一 ScrollView 切分类保留主页滚动偏移：歌手页打开在半截、内容压顶栏。
+            // 切页立即回顶（无动画），新页从筛选条开始
+            if k == MusicKind.music.rawValue { proxy.scrollTo("top954", anchor: .top) }
+        }
         .overlay(alignment: .trailing) {
             // 非名称排序（歌手/年份/最近添加）顺序和字母无关，索引隐藏
             if k == MusicKind.music.rawValue && tab == 2 && q.isEmpty && songSort == .name {
@@ -1407,7 +1415,7 @@ struct MusicHomeView: View {
 
     /// 标题下的数量（真实数）；artists/albums 每次访问都要分组排序，缓存到曲库变化为止
     private var tabCount: String? {
-        let key = MusicLibKey.mix([tab, MusicLibKey.tracks(store.tracks), bookStore.tracks.count,
+        let key = MusicLibKey.mix([tab, store.tracksRevision954, bookStore.tracksRevision954,
                                    store.mvs.count, user.playlists.count, MusicStore.allFolders.count,
                                    tab == 1 ? artistFilterEffective818.rawValue.hashValue : 0,
                                    tab == 1 ? regions811.regionRevision : 0, tab == 1 ? q.hashValue : 0,
@@ -1456,7 +1464,7 @@ struct MusicHomeView: View {
 
     @ViewBuilder private var musicTabBody: some View {
         switch tab == 5 && !q.isEmpty ? 2 : tab {
-        case 5: MusicHomeV2(flowId: $flowId785, openTab: { t in withAnimation { tab = t } })   // 1.23.288 主页重写；1.23.323 自绘标题行已取消；785 flowId 父层持有防进分类回来重置
+        case 5: MusicHomeV2(flowId: $flowId785, openTab: { t in tab = t })   // 954 切页不带动画，防大视图树动画冻帧+顶栏双显错位   // 1.23.288 主页重写；1.23.323 自绘标题行已取消；785 flowId 父层持有防进分类回来重置
         case 0: albumPage
         case 1: artistList
         case 2: songPage
@@ -1717,7 +1725,7 @@ struct MusicHomeView: View {
     /// 1.23.390 歌手页背景图：曲目最多歌手的候选图首张（缓存人物照优先，其次专辑/曲目封面），
     /// 背景走播放页标准（放大轻中度模糊 + 晕开）；按曲库指纹缓存，不逐帧算
     @MainActor private var artistBgCover: String? {
-        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), alias818.map.hashValue])   // 818
+        let key = MusicLibKey.mix([store.tracksRevision954, alias818.map.hashValue])   // 954 版本号键
         return artistBgCache.get(key) {
             let top = store.artists.max { a, b in
                 a.albums.reduce(0) { $0 + $1.tracks.count } < b.albums.reduce(0) { $0 + $1.tracks.count }
@@ -1730,11 +1738,11 @@ struct MusicHomeView: View {
     /// 642 右上三点与「选择」钮去掉，长按合并（artistTile 长按菜单）保留
     /// 811 筛选后歌手（搜索词 + 横排分类）；地区走 MusicRegions 严格判定多数票，缓存防逐帧全库遍历
     private var artistBase811: [MusicArtist] {
-        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), q.hashValue, alias818.map.hashValue])   // 818 合并后失效
+        let key = MusicLibKey.mix([store.tracksRevision954, q.hashValue, alias818.map.hashValue])   // 954 版本号键
         return artistCache.get(key) { store.artists.filter { match($0.name) } }
     }
     private var artistRegions811: [String: MusicRegion] {
-        let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), regions811.regionRevision, alias818.map.hashValue])   // 818
+        let key = MusicLibKey.mix([store.tracksRevision954, regions811.regionRevision, alias818.map.hashValue])   // 954 版本号键
         return artistRegionCache811.get(key) { regions811.regions(for: store.artists) }
     }
     private var artistFilters811: [ArtistFilter] {

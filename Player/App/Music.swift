@@ -243,7 +243,8 @@ final class MusicStore: ObservableObject {
     /// A16 曲目 id 索引（store(ofTrack:) 用），tracks 变了才重建
     private var idIndexCache: Set<String>?
     var idIndex: Set<String> { if let c = idIndexCache { return c }; let c = Set(tracks.map(\.id)); idIndexCache = c; return c }
-    @Published var tracks: [MusicTrack] = [] { didSet { idIndexCache = nil; Self.libraryChanged(self); rebuildPinyin(); if !isBooks { ArtistAlias.shared.scheduleAuto(); MusicRegions.shared.schedule() } } }
+    private(set) var tracksRevision954 = 0   // 954 曲目版本号：派生缓存键用它，不再每次 body 全量哈希一万首
+    @Published var tracks: [MusicTrack] = [] { didSet { tracksRevision954 += 1; idIndexCache = nil; Self.libraryChanged(self); rebuildPinyin(); if !isBooks { ArtistAlias.shared.scheduleAuto(); MusicRegions.shared.schedule() } } }
     /// 1.23.24：文件夹套文件夹（例如整个网盘加成「音乐」，里面的「有声书」又单独加成有声书）时，
     /// 同一个文件只算在最里层那个文件夹，类型跟最里层走，不会两边都出现
     nonisolated(unsafe) private static var owners: [String: UUID]?

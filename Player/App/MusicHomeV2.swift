@@ -73,6 +73,7 @@ final class MusicHomeScrollState: ObservableObject {
     static let shared = MusicHomeScrollState()
     @Published private(set) var progress: CGFloat = 0
     private init() {}
+    func reset954() { if progress != 0 { progress = 0 } }   // 954 离开主页复位，胶囊/播放钮不残留收缩错位
     func update(offsetY y: CGFloat) {
         let p = min(max(y / 180, 0), 1)
         let q = (p * 100).rounded() / 100
