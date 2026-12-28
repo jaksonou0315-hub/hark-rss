@@ -19,6 +19,7 @@ struct LivePlayer816: View {
     @State private var fullScreen839 = false
     @State private var reminders839: Set<String> = []
     @State private var reminderNote851: String? = nil   // 851 提醒失败原因提示
+    @State private var stepNote933: String? = nil   // 933 单频道上下台提示
     @AppStorage("av.pip") private var pipEnabled851 = true   // 851 直播 PiP 跟随画中画设置
     @StateObject private var engine = LiveEngine816()
     @State private var currentID: String = ""
@@ -71,11 +72,25 @@ struct LivePlayer816: View {
         // 872 退出全屏先把画面层仲裁切回竖屏页再关 cover，竖屏 host 立刻挂回
         // layer/drawable；onDismiss 兜底任何未走 onClose 的关闭路径
         .fullScreenCover(isPresented: $fullScreen839, onDismiss: { engine.setSurface872(.inline) }) {
-            FullScreenLive839(engine: engine, title: channel?.name ?? "直播") {
+            FullScreenLive839(engine: engine, title: channel?.name ?? "直播",
+                              onRetry933: { playCurrent() }) {
                 engine.setSurface872(.inline); fullScreen839 = false
             }
         }
         .dynamicTypeSize(.large)
+        .overlay(alignment: .top) {
+            if let stepNote933 {
+                Text(stepNote933).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(Capsule().fill(.black.opacity(0.65)))
+                    .padding(.top, 60)
+                    .onTapGesture { self.stepNote933 = nil }
+                    .task(id: stepNote933) {
+                        try? await Task.sleep(nanoseconds: 2_200_000_000)
+                        if self.stepNote933 == stepNote933 { self.stepNote933 = nil }
+                    }
+            }
+        }
         .alert("开播提醒", isPresented: reminderShown851) {
             Button("知道了", role: .cancel) {}
         } message: {
@@ -250,7 +265,12 @@ struct LivePlayer816: View {
                 LivePoster816(channel: c, big: true)
             }
             if engine.state == .loading {
-                ProgressView().tint(.white).scaleEffect(1.4)
+                VStack(spacing: 8) {
+                    ProgressView().tint(.white).scaleEffect(1.4)
+                    Text("正在缓冲…").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 20).padding(.vertical, 14)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.black.opacity(0.5)))
             }
             if case .failed(let msg) = engine.state {
                 VStack(spacing: 10) {
@@ -406,12 +426,13 @@ struct LivePlayer816: View {
             ctl839("backward.fill", "上一台") { step(-1) }
             Spacer()
             Button { if !engine.hasPlayer858 || isFailed818 { playCurrent() } else { engine.toggle() } } label: {
-                Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                // 933 加载中显暂停意图（点按暂停缓冲），不再显播放装没在播
+                Image(systemName: engine.isPlaying || engine.state == .loading ? "pause.fill" : "play.fill")
                     .font(.system(size: 28, weight: .bold)).foregroundStyle(.black)
                     .frame(width: 72, height: 72)
                     .background(Color.white, in: Circle())
             }.buttonStyle(.plain).offset(y: -8)
-            .accessibilityLabel(engine.isPlaying ? "暂停" : "播放")
+            .accessibilityLabel(engine.isPlaying || engine.state == .loading ? "暂停" : "播放")
             Spacer()
             ctl839("forward.fill", "下一台") { step(1) }
             Spacer()
@@ -539,7 +560,9 @@ struct LivePlayer816: View {
         // 818 hero/收藏等不在传入分组时回退全频道列表，上下频道不再假死
         var l = list
         if !l.contains(where: { $0.id == currentID }) { l = store.visibleChannels830 }   // 830 上下频道只在启用源里切
-        guard !l.isEmpty else { return }
+        guard !l.isEmpty else { stepNote933 = "没有可切换的频道"; return }
+        // 933 只有一个频道时上下台不再重播本台
+        guard l.count > 1 else { stepNote933 = "只有一个频道，无法切换"; return }
         let i = l.firstIndex(where: { $0.id == currentID }) ?? (d > 0 ? -1 : 0)
         let n = (i + d + l.count) % l.count
         currentID = l[n].id
@@ -1057,6 +1080,7 @@ struct LiveAirPlay839: UIViewRepresentable {
 struct FullScreenLive839: View {
     @ObservedObject var engine: LiveEngine816
     let title: String
+    var onRetry933: () -> Void = {}
     var onClose: () -> Void
     @State private var showUI839 = true
     var body: some View {
@@ -1070,6 +1094,36 @@ struct FullScreenLive839: View {
             // 875 点按显隐只挂画面层，控件层钮不再被整层手势吞（点播放顺带藏 UI）
             Color.clear.contentShape(Rectangle())
                 .onTapGesture { withAnimation { showUI839.toggle() } }
+            // 933 全屏黑屏有状态：缓冲写明，失败明说可重试/退出
+            if engine.state == .loading {
+                VStack(spacing: 10) {
+                    ProgressView().tint(.white).scaleEffect(1.3)
+                    Text("正在缓冲…").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 24).padding(.vertical, 18)
+                .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.55)))
+                .allowsHitTesting(false)
+            } else if case .failed(let msg933) = engine.state {
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 32)).foregroundStyle(.orange)
+                    Text(msg933).font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white).multilineTextAlignment(.center)
+                    HStack(spacing: 12) {
+                        Button("重试") { onRetry933() }
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                            .padding(.horizontal, 24).frame(height: 42)
+                            .background(Color.white, in: Capsule())
+                        Button("退出全屏") { onClose() }
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 22).frame(height: 42)
+                            .background(Color.white.opacity(0.18), in: Capsule())
+                    }
+                }
+                .padding(24)
+                .background(RoundedRectangle(cornerRadius: 18).fill(.black.opacity(0.6)))
+                .padding(.horizontal, 32)
+            }
             if showUI839 {
                 VStack {
                     HStack {
@@ -1086,7 +1140,7 @@ struct FullScreenLive839: View {
                     }
                     Spacer()
                     Button { engine.toggle() } label: {
-                        Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                        Image(systemName: engine.isPlaying || engine.state == .loading ? "pause.fill" : "play.fill")
                             .font(.system(size: 34, weight: .bold))
                             .frame(width: 64, height: 64).contentShape(Rectangle())
                     }

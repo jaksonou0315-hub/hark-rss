@@ -37,11 +37,16 @@ struct DAVClient: Sendable {
     let user: String
     let password: String
 
-    init?(_ server: DAVServer) {
+    init?(_ server: DAVServer, passwordOverride940: String? = nil) {
         var s = server.url.trimmingCharacters(in: .whitespaces)
         if !s.hasSuffix("/") { s += "/" }
-        guard let u = URL(string: s), u.scheme?.hasPrefix("http") == true else { return nil }
-        base = u; user = server.user; password = MYZKeychain.read("dav-\(server.id.uuidString)") ?? ""
+        // 933 只填 https:// 以前也能保存（scheme 对但没主机）；主机名必填且不能是协议词
+        guard let u = URL(string: s), ["http", "https"].contains(u.scheme?.lowercased() ?? ""),
+              let host = u.host?.lowercased(), !host.isEmpty,
+              !["https", "http", "webdav", "dav"].contains(host) else { return nil }
+        base = u; user = server.user
+        // 940 测试连接用输入框密码，不先写钥匙串（取消不改密码）
+        password = passwordOverride940 ?? MYZKeychain.read("dav-\(server.id.uuidString)") ?? ""
     }
 
     private func request(_ url: URL, method: String = "GET") -> URLRequest {
@@ -94,28 +99,77 @@ struct DAVClient: Sendable {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let to = dir.appendingPathComponent(name)
         try FileManager.default.moveItem(at: tmp, to: to)
+        // 940 下载总量上限，超限删临时副本明说
+        let dlSize940 = Int64((try? to.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        guard dlSize940 <= Importer.maxTotalBytes940 else {
+            try? FileManager.default.removeItem(at: dir)
+            throw ImportError.failed("文件过大（超过 2 GB），未导入")
+        }
         progress(1)
         return to
     }
 
-    /// 递归下载文件夹里的图片，保留子文件夹结构
+    /// 940 递归下载整个文件夹：图片保留子夹结构，深层子夹照扫（超深明说）；
+    /// 里面的 cbz/zip/rar/cbr 话解压成子文件夹一起导入，不静默缺话；epub/pdf 明说逐个导入
     func downloadImages(in folder: URL, to dest: URL, progress: @escaping @Sendable (Int, Int) -> Void) async throws {
-        var files: [(URL, String)] = []
+        var images: [(URL, String, Int64)] = []
+        var archives: [(URL, String, Int64)] = []
+        var others940: [String] = []
         func walk(_ u: URL, _ rel: String, depth: Int) async throws {
+            guard depth <= 12 else {
+                throw ImportError.failed("文件夹套得太深（超过 12 层：\(rel)），整夹导入未完成，请到深层文件夹里单独导入")
+            }
             for item in try await list(u) {
-                if item.isDirectory, depth < 4 { try await walk(item.url, rel + item.name + "/", depth: depth + 1) }
-                else if imageExtensions.contains(item.url.pathExtension.lowercased()) { files.append((item.url, rel + item.name)) }
+                if item.isDirectory {
+                    try await walk(item.url, rel + item.name + "/", depth: depth + 1)
+                } else if imageExtensions.contains(item.url.pathExtension.lowercased()) {
+                    images.append((item.url, rel + item.name, item.size))
+                } else if ["cbz", "zip", "rar", "cbr"].contains(item.url.pathExtension.lowercased()) {
+                    archives.append((item.url, rel + item.name, item.size))
+                } else if ["epub", "pdf"].contains(item.url.pathExtension.lowercased()) {
+                    others940.append(item.name)
+                }
             }
         }
         try await walk(folder, "", depth: 0)
-        guard !files.isEmpty else { throw ImportError.noImages }
-        for (i, f) in files.enumerated() {
+        if !others940.isEmpty {
+            throw ImportError.failed("文件夹里有 \(others940.count) 个 EPUB/PDF（\(others940.prefix(3).joined(separator: "、"))），整夹导入不能合并它们，未导入，请逐个点选导入")
+        }
+        guard !images.isEmpty || !archives.isEmpty else { throw ImportError.noImages }
+        try Importer.checkCaps940(count: images.count + archives.count,
+                                  sizes: (images + archives).map { $0.2 }, what: "WebDAV 文件夹")
+        let total940 = images.count + archives.count
+        var done940 = 0
+        for f in images {
             let (data, resp) = try await URLSession.shared.data(for: request(f.0))
             try check(resp)
+            guard Int64(data.count) <= Importer.maxEntryBytes940 else {
+                throw ImportError.failed("图片过大（\(f.1)），整夹导入未完成")
+            }
             let to = dest.appendingPathComponent(f.1)
             try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: to)
-            progress(i + 1, files.count)
+            done940 += 1
+            progress(done940, total940)
+        }
+        for f in archives {
+            let local = try await download(f.0, named: (f.1 as NSString).lastPathComponent) { _ in }
+            defer { try? FileManager.default.removeItem(at: local.deletingLastPathComponent()) }
+            // 解压到同名子文件夹 = 一话；失败明说整夹未完成，不缺话假成功
+            let stem = (f.1 as NSString).deletingPathExtension
+            let to = dest.appendingPathComponent(stem, isDirectory: true)
+            try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+            do {
+                if ["rar", "cbr"].contains(local.pathExtension.lowercased()), !ReadZip.isZip(local) {
+                    try MYZDrive.unrar(local, to: to) { _, _ in }
+                } else {
+                    try MYZDrive.unzip(local, to: to, imagesOnly: true) { _, _ in }
+                }
+            } catch {
+                throw ImportError.failed("「\((f.1 as NSString).lastPathComponent)」解压失败（\(error.localizedDescription)），整夹导入未完成")
+            }
+            done940 += 1
+            progress(done940, total940)
         }
     }
 }
@@ -161,11 +215,52 @@ private final class MultiStatusParser: NSObject, XMLParserDelegate {
 @MainActor @Observable
 final class DAVServers {
     static let shared = DAVServers()
+    /// 940 服务器表损坏提示（已备份/抢救结果；备份失败时暂停写，不清零覆盖）
+    var corruptNotice940: String? = nil
+    private var saveBlocked940 = false
     var list: [DAVServer] {
-        didSet { if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: "davServers") } }
+        didSet { persist940() }
     }
     private init() {
-        list = (UserDefaults.standard.data(forKey: "davServers")).flatMap { try? JSONDecoder().decode([DAVServer].self, from: $0) } ?? []
+        guard let d = UserDefaults.standard.data(forKey: "davServers") else {
+            if UserDefaults.standard.object(forKey: "davServers") != nil {
+                saveBlocked940 = true
+                corruptNotice940 = "WebDAV 服务器表读不出来，已暂停写入以免覆盖原件。"
+            }
+            list = []
+            return
+        }
+        if let m = try? JSONDecoder().decode([DAVServer].self, from: d) { list = m; return }
+        let dec = JSONDecoder()
+        let arr = (try? JSONSerialization.jsonObject(with: d)) as? [Any] ?? []
+        list = arr.compactMap { v in
+            (try? JSONSerialization.data(withJSONObject: v)).flatMap { try? dec.decode(DAVServer.self, from: $0) }
+        }
+        do {
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd-HHmmss"
+            var dest = Store.root.appendingPathComponent("davServers.corrupt-\(f.string(from: Date()))")
+            var n = 1
+            while FileManager.default.fileExists(atPath: dest.path) {
+                n += 1
+                dest = Store.root.appendingPathComponent("davServers.corrupt-\(f.string(from: Date()))-\(n)")
+            }
+            try d.write(to: dest, options: .atomic)
+            corruptNotice940 = "WebDAV 服务器表损坏，已备份原件（\(dest.lastPathComponent)），抢救回 \(list.count) 个。备份不会自动删除。"
+        } catch {
+            saveBlocked940 = true
+            corruptNotice940 = "WebDAV 服务器表损坏且备份失败（\(error.localizedDescription)），已暂停写入以免覆盖原件，抢救回 \(list.count) 个。"
+        }
+    }
+    private func persist940() {
+        if saveBlocked940 {
+            corruptNotice940 = "WebDAV 服务器改动暂未落盘：原表备份还没成功，已暂停写入以免覆盖原件。"
+            return
+        }
+        do {
+            UserDefaults.standard.set(try JSONEncoder().encode(list), forKey: "davServers")
+        } catch {
+            corruptNotice940 = "WebDAV 服务器保存失败（\(error.localizedDescription)），改动还没落盘。"
+        }
     }
     func upsert(_ s: DAVServer, password: String) {
         MYZKeychain.save("dav-\(s.id.uuidString)", password)
@@ -183,6 +278,9 @@ struct WebDAVServersView: View {
 
     var body: some View {
         List {
+            if let n = servers.corruptNotice940 {
+                Label(n, systemImage: "exclamationmark.circle").font(Ink.caption).foregroundStyle(Ink.seal)
+            }
             if servers.list.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "externaldrive.connected.to.line.below").font(Ink.large).foregroundStyle(Ink.line)
@@ -240,10 +338,16 @@ struct DAVServerEditor: View {
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     TextField("用户名", text: $server.user).tint(.textSelection833).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("密码", text: $password).tint(.textSelection833)
-                } footer: { Text("密码存在钥匙串里。坚果云要用「第三方应用密码」。") }
+                } footer: { Text(DAVClient(server) == nil
+                    ? "还差正确的服务器地址：要填主机名或 IP，如 https://nas.local:5006（只填 https:// 不能保存）。密码存在钥匙串里，坚果云要用「第三方应用密码」。"
+                    : "密码存在钥匙串里。坚果云要用「第三方应用密码」。") }
                 Section {
                     Button(testing ? "连接中…" : "测试连接") { Task { await test() } }.disabled(testing)
                     if let result { Text(result).font(Ink.body).foregroundStyle(result.hasPrefix("✓") ? Ink.ink : Ink.seal) }
+                    // 933 保存灰着要写原因
+                    if DAVClient(server) == nil {
+                        Text("地址不对时不能保存：地址需以 http:// 或 https:// 开头").font(Ink.caption).foregroundStyle(Ink.seal)
+                    }
                 }
             }
             .navigationTitle(server.name.isEmpty ? "添加 WebDAV" : server.name)
@@ -261,8 +365,8 @@ struct DAVServerEditor: View {
 
     private func test() async {
         testing = true; defer { testing = false }
-        MYZKeychain.save("dav-\(server.id.uuidString)", password)
-        guard let c = DAVClient(server) else { result = DAVError.badURL.localizedDescription; return }
+        // 940 测试连接不写钥匙串：取消编辑不改已存密码，只有「保存」才存
+        guard let c = DAVClient(server, passwordOverride940: password) else { result = DAVError.badURL.localizedDescription; return }
         do { let n = try await c.list(c.base).count; result = "✓ 连接成功，根目录有 \(n) 项" }
         catch { result = error.localizedDescription }
     }
@@ -277,33 +381,56 @@ struct DAVBrowserView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var queued: Set<String> = []
+    @State private var failed933: [String: String] = [:]   // 933 导入失败的行解锁可重试，并写明原因
+    @State private var notice933: String? = nil
 
     var body: some View {
         List {
             if let error {
-                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(Ink.seal)
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(error, systemImage: "exclamationmark.circle").foregroundStyle(Ink.seal)
+                    Button("重新加载") { Task { await load() } }.font(Ink.headline).foregroundStyle(Ink.seal)
+                }
+            }
+            if let notice933 {
+                Label(notice933, systemImage: "info.circle").font(Ink.caption).foregroundStyle(Ink.muted)
             }
             ForEach(items) { item in
                 if item.isDirectory {
                     NavigationLink {
                         DAVBrowserView(client: client, url: item.url, title: item.name)
-                    } label: { row(item, icon: "folder.fill") }
+                    } label: {
+                        HStack {
+                            row(item, icon: "folder.fill")
+                            Spacer()
+                            state933(item)
+                        }
+                    }
                     .swipeActions {
-                        Button("整夹导入") { queue(item) }.tint(Ink.seal)
+                        Button(failed933[item.id] == nil ? "整夹导入" : "重试整夹导入") { queue(item) }.tint(Ink.seal)
                     }
                 } else if item.isBook {
                     Button { queue(item) } label: {
                         HStack {
                             row(item, icon: icon(for: item))
                             Spacer()
-                            Image(systemName: queued.contains(item.id) ? "checkmark.circle.fill" : "arrow.down.circle")
+                            state933(item)
+                            Image(systemName: queued.contains(item.id) ? "clock.circle.fill"
+                                  : (failed933[item.id] == nil ? "arrow.down.circle" : "arrow.clockwise.circle.fill"))
                                 .foregroundStyle(Ink.seal)
                         }
                     }
                     .buttonStyle(.plain)
                     .disabled(queued.contains(item.id))
+                    .accessibilityHint(queued.contains(item.id) ? "正在导入，完成后可再次导入"
+                                       : (failed933[item.id] == nil ? "点按导入" : "上次导入失败，点按重试"))
                 } else {
-                    row(item, icon: "doc").opacity(0.4)
+                    // 933 灰行写明为什么不能导
+                    VStack(alignment: .leading, spacing: 2) {
+                        row(item, icon: "doc")
+                        Text("不支持导入（只导漫画压缩包 / EPUB / PDF）").font(Ink.caption).foregroundStyle(Ink.muted)
+                    }
+                    .opacity(0.55)
                 }
             }
         }
@@ -314,7 +441,8 @@ struct DAVBrowserView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if items.contains(where: { imageExtensions.contains($0.url.pathExtension.lowercased()) || $0.isDirectory }) {
-                Button("导入此文件夹") {
+                Button(queued.contains(url.absoluteString) ? "导入中…"
+                       : (failed933[url.absoluteString] == nil ? "导入此文件夹" : "重试导入此文件夹")) {
                     queue(DAVItem(url: url, name: title, isDirectory: true, size: 0))
                 }
                 .disabled(queued.contains(url.absoluteString))
@@ -332,10 +460,32 @@ struct DAVBrowserView: View {
         do { items = try await client.list(url); error = nil } catch { self.error = error.localizedDescription }
     }
 
+    @ViewBuilder private func state933(_ item: DAVItem) -> some View {
+        if queued.contains(item.id) {
+            Text("导入中…").font(Ink.caption).foregroundStyle(Ink.muted)
+        } else if let e = failed933[item.id] {
+            Text("导入失败，点按重试：\(e)").font(Ink.caption).foregroundStyle(Ink.seal).lineLimit(2)
+        }
+    }
+
     private func queue(_ item: DAVItem) {
+        guard !queued.contains(item.id) else { return }
         queued.insert(item.id)
-        if item.isDirectory { library.importRemoteFolder(item, client: client) }
-        else { library.importRemoteFile(item, client: client) }
+        failed933[item.id] = nil
+        notice933 = "已加入导入：\(item.name)"
+        // 933 完成/失败/跳过都解锁这一行（原来 queued 永不清除，失败后整行永久禁用）
+        let finish: @MainActor @Sendable (String?) -> Void = { err in
+            queued.remove(item.id)
+            if let err {
+                failed933[item.id] = err
+                notice933 = "导入未完成：\(item.name)（\(err)），点这一行可重试"
+            } else {
+                failed933[item.id] = nil
+                notice933 = "导入成功：\(item.name)"
+            }
+        }
+        if item.isDirectory { library.importRemoteFolder(item, client: client, onFinish933: finish) }
+        else { library.importRemoteFile(item, client: client, onFinish933: finish) }
     }
 
     private func icon(for item: DAVItem) -> String {

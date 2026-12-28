@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import CryptoKit
 import ImageIO
 
@@ -80,7 +81,12 @@ enum MusicScanMode { case newOnly, full }
 
 struct MusicScanTally {
     var added = 0, updated = 0, removed = 0
-    static func + (a: Self, b: Self) -> Self { .init(added: a.added + b.added, updated: a.updated + b.updated, removed: a.removed + b.removed) }
+    var failed933 = 0    // 933 整夹扫描失败数（rescanAll 汇总不再被「完成」覆盖）
+    var partial933 = 0   // 933 部分子文件夹没读到 / 超上限的文件夹数
+    static func + (a: Self, b: Self) -> Self {
+        .init(added: a.added + b.added, updated: a.updated + b.updated, removed: a.removed + b.removed,
+              failed933: a.failed933 + b.failed933, partial933: a.partial933 + b.partial933)
+    }
     var text: String { "新增 \(added)、更新 \(updated)、移除 \(removed)" }
 }
 
@@ -173,6 +179,7 @@ struct MusicAlbum: Identifiable, Hashable {
         return fields.contains { Self.isOSTText585($0) }
     }
 
+    private static let ostRe935 = try! NSRegularExpression(pattern: "(?<![A-Za-z])OST(?![A-Za-z])", options: [.caseInsensitive])
     private static func isOSTText585(_ s: String) -> Bool {
         if s.isEmpty { return false }
         let cn = ["原声", "影视配乐", "电影配乐", "电视剧配乐", "动漫配乐", "动画配乐"]
@@ -180,8 +187,8 @@ struct MusicAlbum: Identifiable, Hashable {
         let lower = s.lowercased()
         if lower.contains("soundtrack") || lower.contains("o.s.t") { return true }
         // OST 必须是独立词（前后不是英文字母），防 Lost/Ghost/Cost 误判
-        return s.range(of: "(?<![A-Za-z])OST(?![A-Za-z])",
-                       options: [.regularExpression, .caseInsensitive]) != nil
+        // 935 预编译正则：原 range(of:.regularExpression) 每张专辑每字段现编译
+        return ostRe935.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
     }
 }
 
@@ -189,6 +196,37 @@ struct MusicArtist: Identifiable {
     var id: String { name }
     var name: String
     var albums: [MusicAlbum]
+}
+
+/// 935 派生结果（专辑/歌手分组）快照与结果：纯函数后台算，切页不再主线程同步重建 5000 首分组排序
+private struct MusicDerived935 {
+    var tracks: [MusicTrack]
+    var albums: [MusicAlbum]
+    var artists: [String: [MusicAlbum]]
+    var albumById: [String: MusicAlbum]
+}
+private struct MusicDerivedSnapshot935 {
+    var kind: MusicKind
+    var pool: [MusicTrack]
+    var owners: [String: UUID]?
+    var allFolders: [MusicFolder]
+    var allTracks: [MusicTrack]
+    var kindMap: [UUID: MusicKind]
+    var asMusic: Set<String>
+    var asBook: Set<String>
+    var hidden: Set<String>
+    var aliasMap: [String: String]
+    var disambs: [String: String]
+    var ownTracks: [MusicTrack]
+    var isBooks: Bool
+}
+private struct MusicPrewarm935 {
+    var owners: [String: UUID]
+    var derived: MusicDerived935
+    var artists: [MusicArtist]?
+    var ost: [MusicAlbum]?
+    var nonOST: [MusicAlbum]?
+    var recent: [MusicAlbum]?
 }
 
 @MainActor
@@ -216,28 +254,43 @@ final class MusicStore: ObservableObject {
         let other = who.isBooks ? shared : books
         if other !== who { other.invalidateDerived593() }
     }
-    private static func depth(_ f: MusicFolder) -> Int {
+    nonisolated private static func depth(_ f: MusicFolder) -> Int {
         guard let d = f.dir else { return 0 }
         let n = d.path.split(separator: "/").count
         return n > 0 ? n : 1
     }
     private func ownerMap() -> [String: UUID] {
         if let o = Self.owners { return o }
-        let folders = MusicStore.allFolders, tracks = MusicStore.allTracks
-        // 1.23.27：有的网盘 path 不是完整路径，按层级判断会判错。改成：同一个文件出现在几个文件夹里时，
-        // 归文件少的那个（里层文件夹一定比外层少）；一样多再看层级
+        let o = Self.computeOwners935(folders: MusicStore.allFolders, tracks: MusicStore.allTracks)
+        Self.owners = o
+        return o
+    }
+    /// 935 纯函数版归属计算（后台预热与主线程兜底共用，口径不变）：
+    /// 同一个文件出现在几个文件夹里时归文件少的那个，一样多再看层级
+    nonisolated static func computeOwners935(folders: [MusicFolder], tracks: [MusicTrack]) -> [String: UUID] {
         let dep = Dictionary(folders.map { ($0.id, Self.depth($0)) }, uniquingKeysWith: { a, _ in a })
         var size: [UUID: Int] = [:]
         for t in tracks { size[t.folderId, default: 0] += 1 }
         var o: [String: UUID] = [:]
+        o.reserveCapacity(tracks.count)
         var best: [String: (Int, Int)] = [:]
+        best.reserveCapacity(tracks.count)
         for t in tracks {
             let n = size[t.folderId] ?? 0, d = dep[t.folderId] ?? 0
             if let b = best[t.id], b.0 < n || (b.0 == n && b.1 >= d) { continue }
             best[t.id] = (n, d); o[t.id] = t.folderId
         }
-        Self.owners = o
         return o
+    }
+    /// 935 合唱拆名纯函数版（与 MusicVideos.artistNames 同口径，供后台派生计算；改一处须同步另一处）
+    nonisolated static func artistNames935(_ s: String) -> Set<String> {
+        let low = s.lowercased()
+        var parts = [low]
+        let seps = [" & ", "&", "、", ",", "，", "/", " x ", " feat. ", " feat ", " ft. ", "+"]
+        var cur = [low]
+        for sep in seps { cur = cur.flatMap { $0.components(separatedBy: sep) } }
+        parts += cur
+        return Set(parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
     }
     /// 同一个文件在几个文件夹里时，它算在哪个文件夹（跨音乐库和有声书库）
     func owningFolder(of trackId: String) -> UUID? { ownerMap()[trackId] }
@@ -301,7 +354,7 @@ final class MusicStore: ObservableObject {
     @Published var lastResult: String?
     /// 1.23.50：扫描 / 提示属于哪一类（音乐的只在音乐页显示，有声书的只在有声书页显示…）；nil = 各页都显示
     @Published var activeKind: MusicKind?
-    func showsNote(_ k: MusicKind) -> Bool { activeKind == k } // 1.23.121 只在自己类型的页面显示
+    func showsNote(_ k: MusicKind) -> Bool { activeKind == nil || activeKind == k } // 933 nil=各页都显示（原 ==k 把 nil 的错误提示全吞了）
 
     /// 1.23.50：这个网盘文件夹属于哪个音乐库文件夹（本身就是，或在它下面）。inherited：调用方已知它在音乐库里，按曲目路径再找一次
     func owner(_ s: MediaSource, _ dir: RemoteFile?, inherited: Bool) -> MusicFolder? {
@@ -325,14 +378,209 @@ final class MusicStore: ObservableObject {
     /// 1.23.26：音乐库文件夹里的视频文件当 MV，单独存，不进歌曲 / 专辑 / 歌手的统计
     @Published var mvs: [MusicTrack] = []
 
-    private var cache: [MusicKind: (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]])] = [:]
+    private var cache: [MusicKind: MusicDerived935] = [:]
+    private var derivedGen935 = 0
+    private var prewarmTask935: Task<Void, Never>?
     /// 593 派生列表缓存：artists/OST/最近添加原每次访问全量分组排序+正则判定，
     /// 主页 body/切页帧里反复跑是点击切换卡顿主因；曲库变了随 cache 一起失效
     private var artistsCache593: [MusicArtist]?
     private var ostCache593: [MusicAlbum]?
     private var nonOSTCache643: [MusicAlbum]?
     private var recentCache593: [MusicAlbum]?
-    func invalidateDerived593() { cache = [:]; artistsCache593 = nil; ostCache593 = nil; nonOSTCache643 = nil; recentCache593 = nil }
+    func invalidateDerived593() {
+        cache = [:]; artistsCache593 = nil; ostCache593 = nil; nonOSTCache643 = nil; recentCache593 = nil
+        derivedGen935 += 1
+        scheduleDerivedPrewarm935()
+    }
+    /// 935 派生失效后防抖 600ms 在后台预热主类型分组（音乐库 .music / 有声书库 .audiobook，
+    /// 含歌手/OST/最近添加）：切页时缓存已就绪，不再主线程同步重建。
+    /// 预热未完成就切页仍走 build() 同步兜底（结果一致，只是慢一次）；代次变了丢弃旧结果。
+    private func scheduleDerivedPrewarm935() {
+        prewarmTask935?.cancel()
+        let gen935 = derivedGen935
+        prewarmTask935 = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled, let self, gen935 == self.derivedGen935 else { return }
+            await self.prewarmDerived935(gen: gen935)
+        }
+    }
+    private func derivedSnapshot935(_ kind: MusicKind) -> MusicDerivedSnapshot935 {
+        let hidden = BookPrefs.shared.hiddenKeys
+        let marks = isBooks ? BookPrefs.shared.asBook : BookPrefs.shared.asMusic
+        let other = isBooks ? MusicStore.shared : MusicStore.books
+        let pool = marks.isEmpty ? tracks : tracks + other.tracks.filter { marks.contains($0.albumKey) }
+        var kindMap = MusicStore.shared.kindMap
+        for (k, v) in MusicStore.books.kindMap { kindMap[k] = v }   // kind(of:) 口径：有声书库优先
+        let owners = Self.owners
+        return MusicDerivedSnapshot935(
+            kind: kind, pool: pool, owners: owners,
+            allFolders: owners == nil ? MusicStore.allFolders : [],
+            allTracks: owners == nil ? MusicStore.allTracks : [],
+            kindMap: kindMap, asMusic: BookPrefs.shared.asMusic, asBook: BookPrefs.shared.asBook,
+            hidden: hidden, aliasMap: ArtistAlias.shared.map, disambs: ArtistAlias.shared.disambs,
+            ownTracks: tracks, isBooks: isBooks)
+    }
+    private func prewarmDerived935(gen: Int) async {
+        let primary: MusicKind = isBooks ? .audiobook : .music
+        if cache[primary] != nil, isBooks || (artistsCache593 != nil && ostCache593 != nil && recentCache593 != nil) { return }
+        let snap = derivedSnapshot935(primary)
+        let result = await Task.detached(priority: .utility) { () -> MusicPrewarm935 in
+            let owners = snap.owners ?? MusicStore.computeOwners935(folders: snap.allFolders, tracks: snap.allTracks)
+            let derived = MusicStore.buildDerived935(snap, owners: owners)
+            var artists: [MusicArtist]?
+            var ost: [MusicAlbum]?
+            var nonOST: [MusicAlbum]?
+            var recent: [MusicAlbum]?
+            if !snap.isBooks {
+                artists = MusicStore.artistsList935(derived.artists, aliasMap: snap.aliasMap)
+                var o: [MusicAlbum] = [], no: [MusicAlbum] = []
+                for a in derived.albums { if a.isOST585 { o.append(a) } else { no.append(a) } }
+                ost = o; nonOST = no
+                recent = MusicStore.recent935(derived.albums, ownTracks: snap.ownTracks)
+            }
+            return MusicPrewarm935(owners: owners, derived: derived, artists: artists, ost: ost, nonOST: nonOST, recent: recent)
+        }.value
+        guard gen == derivedGen935 else { return }   // 期间曲库又变了，旧结果丢弃（新一轮已排队）
+        if Self.owners == nil { Self.owners = result.owners }
+        if cache[primary] == nil { cache[primary] = result.derived }
+        if artistsCache593 == nil { artistsCache593 = result.artists }
+        if ostCache593 == nil { ostCache593 = result.ost }
+        if nonOSTCache643 == nil { nonOSTCache643 = result.nonOST }
+        if recentCache593 == nil { recentCache593 = result.recent }
+    }
+    /// 935 纯函数分组（后台/主线程兜底共用，口径与原 build 一致）：
+    /// albumKey 每首只算一次、分组存下标不复制曲目、MBID 多数票单遍计数
+    nonisolated static func buildDerived935(_ snap: MusicDerivedSnapshot935, owners: [String: UUID]) -> MusicDerived935 {
+        let kind = snap.kind
+        func canon935(_ name: String) -> String { snap.aliasMap[name.trimmed.lowercased()] ?? name }
+        var mine: [MusicTrack] = []
+        var mineKeys: [String] = []
+        mine.reserveCapacity(snap.pool.count)
+        for t in snap.pool where owners[t.id] == t.folderId {
+            let key = t.albumKey
+            let k: MusicKind
+            if PodcastStore.isPodcast(t) { k = .podcast }
+            else {
+                let fk = snap.kindMap[t.folderId] ?? .music
+                if fk != .music, snap.asMusic.contains(key) { k = .music }
+                else if fk == .music, snap.asBook.contains(key) { k = .audiobook }
+                else { k = fk }
+            }
+            guard k == kind, snap.hidden.isEmpty || !snap.hidden.contains(key) else { continue }
+            mine.append(t)
+            mineKeys.append(key)
+        }
+        var groups: [String: [Int]] = [:]
+        var order: [String] = []
+        for (i, key) in mineKeys.enumerated() {
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(i)
+        }
+        var albums: [MusicAlbum] = []
+        albums.reserveCapacity(order.count)
+        for key in order {
+            guard let idx = groups[key], let first = idx.first else { continue }
+            let sortedIdx = idx.sorted { a, b in
+                let x = mine[a], y = mine[b]
+                let dx = x.disc ?? 1, dy = y.disc ?? 1
+                if dx != dy { return dx < dy }
+                if kind == .music {
+                    let tx = x.track ?? 9999, ty = y.track ?? 9999
+                    if tx != ty { return tx < ty }
+                    return x.file.name < y.file.name
+                }
+                return x.file.name.localizedStandardCompare(y.file.name) == .orderedAscending
+            }
+            let f = mine[first]
+            var cover: String?
+            var year: Int?
+            for i in idx {
+                if cover == nil { cover = mine[i].cover }
+                if let y = mine[i].year { year = year.map { min($0, y) } ?? y }
+            }
+            albums.append(MusicAlbum(
+                id: key, title: f.albumTitle,
+                artist: kind == .music ? canon935(MusicCoverSearch.cleanArtist(f.albumArtistName)) : f.albumArtistName,
+                cover: cover, tracks: sortedIdx.map { mine[$0] }, year: year))
+        }
+        albums.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        // 1.23.222 同名不同人：同一名字下专辑的 MusicBrainz 歌手 ID 不同 → 分成两位，名字后加说明
+        if kind == .music {
+            func mbid(_ a: MusicAlbum) -> String? {
+                var count: [String: Int] = [:]
+                var best: String?
+                var bestCount = 0
+                for t in a.tracks {
+                    guard let m = t.mbAlbumArtistId ?? t.mbArtistId else { continue }
+                    let c = (count[m] ?? 0) + 1
+                    count[m] = c
+                    if c > bestCount { bestCount = c; best = m }
+                }
+                return best
+            }
+            var byName: [String: [Int]] = [:]
+            for (i, a) in albums.enumerated() { byName[a.artist, default: []].append(i) }
+            for (name, idx) in byName where idx.count > 1 {
+                let ids = idx.map { mbid(albums[$0]) }
+                guard Set(ids.compactMap { $0 }).count >= 2 else { continue }
+                for (k, i) in idx.enumerated() {
+                    guard let m = ids[k] else { continue }
+                    let dis = snap.disambs[m].flatMap { $0.isEmpty ? nil : $0 } ?? ("MBID " + String(m.prefix(8)))
+                    albums[i].artist = name + "（" + dis + "）"
+                }
+            }
+        }
+        var artists: [String: [MusicAlbum]] = [:]
+        var albumById: [String: MusicAlbum] = [:]
+        albumById.reserveCapacity(albums.count)
+        for a in albums {
+            artists[a.artist, default: []].append(a)
+            if albumById[a.id] == nil { albumById[a.id] = a }
+        }
+        return MusicDerived935(tracks: mine, albums: albums, artists: artists, albumById: albumById)
+    }
+    /// 935 歌手列表纯函数版（合唱名过滤口径同 ArtistAlias.isTrueCollab，别名反向索引建一次）
+    nonisolated static func artistsList935(_ byName: [String: [MusicAlbum]], aliasMap: [String: String]) -> [MusicArtist] {
+        var reverse: [String: Set<String>] = [:]
+        for (k, v) in aliasMap { reverse[v.lowercased(), default: []].insert(k) }
+        func canon935(_ name: String) -> String { aliasMap[name.trimmed.lowercased()] ?? name }
+        var known = Set<String>()
+        for n in byName.keys {
+            known.insert(n.lowercased())
+            let c = canon935(n).lowercased()
+            known.formUnion(reverse[c] ?? [])
+            known.insert(c)
+        }
+        func isCollab935(_ name: String) -> Bool {
+            let whole = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            let ps = artistNames935(name).subtracting([whole])
+            guard ps.count >= 2 else { return false }
+            return ps.allSatisfy { known.contains($0) || known.contains(canon935($0).lowercased()) }
+        }
+        return byName.filter { !isCollab935($0.key) }
+            .map { MusicArtist(name: $0.key, albums: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+    /// 935 最近添加纯函数版（口径同原 recentAlbums）
+    nonisolated static func recent935(_ albums: [MusicAlbum], ownTracks: [MusicTrack]) -> [MusicAlbum] {
+        var pos: [String: Int] = [:]
+        pos.reserveCapacity(ownTracks.count)
+        for (i, t) in ownTracks.enumerated() { pos[t.id] = i }
+        let keyed = albums.enumerated().map { (offset, a) -> (Int, MusicAlbum, Double, Int) in
+            var added: Double?
+            var p = 0
+            for t in a.tracks {
+                if let d = t.added?.timeIntervalSince1970 { added = added.map { max($0, d) } ?? d }
+                if let x = pos[t.id], x > p { p = x }
+            }
+            return (offset, a, added ?? 0, p)
+        }
+        return keyed.sorted { a, b in
+            if a.2 != b.2 { return a.2 > b.2 }
+            if a.3 != b.3 { return a.3 > b.3 }
+            return a.0 < b.0
+        }.map { $0.1 }
+    }
     private var saveTask: Task<Void, Never>?
 
     /// 音乐库的目录（歌词缓存、收藏 / 歌单、离线缓存等音乐自己的数据也在这里）
@@ -375,6 +623,14 @@ final class MusicStore: ObservableObject {
         coversDir = channel == .music ? Self.coverDir : AudiobookStore.coverDir
         tracksDir = root.appendingPathComponent("Tracks", isDirectory: true)
         try? fm.createDirectory(at: tracksDir, withIntermediateDirectories: true)
+        // 935 进后台同步刷盘（save 防抖 800ms 窗口内被杀不丢扫描/标签结果）
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushSave935() }
+        }
+        // 941 写盘失败留脏：回前台自动重试（后台重试任务可能被系统挂起）
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, self.saveDirty935 { self.save() } }
+        }
         let paths = (legacy: legacyFile, folders: foldersFile, tracks: tracksDir, mvs: mvFile)
         Task.detached(priority: .userInitiated) { [self] in
             // 1.23.188：第一次启动新版本时把旧的合在一起的音乐库拆成 音乐 / 有声书 两个库（只做一次，旧文件留备份）
@@ -410,7 +666,13 @@ final class MusicStore: ObservableObject {
         var damaged = false
         let mvd = try? Data(contentsOf: paths.mvs)
         let mvs = mvd.flatMap { try? dec.decode([MusicTrack].self, from: $0) } ?? []
-        if mvd != nil, mvs.isEmpty, (try? dec.decode([MusicTrack].self, from: mvd!)) == nil { damaged = true }
+        if mvd != nil, mvs.isEmpty, (try? dec.decode([MusicTrack].self, from: mvd!)) == nil {
+            damaged = true
+            // 941 mvs.json 损坏先备份原件（原无备份无提示，首次 save 空表覆盖）
+            let bak = paths.mvs.deletingLastPathComponent()
+                .appendingPathComponent("mvs-corrupt-\(PodcastStore.stamp939()).json")
+            try? FileManager.default.copyItem(at: paths.mvs, to: bak)
+        }
         if let d = try? Data(contentsOf: paths.legacy), let s = try? dec.decode(Saved.self, from: d) {
             try? FileManager.default.removeItem(at: paths.legacy)
             return (s.folders, s.tracks, [:], true, mvs, damaged)
@@ -434,98 +696,159 @@ final class MusicStore: ObservableObject {
         return (folders, tracks, sig, false, mvs, damaged)
     }
 
-    /// 按来源分文件写，只重写内容变了的来源
+    // 935 写盘串行队列：原防抖任务取消只停睡眠段，已在编码/写盘的旧快照可能后完成覆盖新快照
+    private static let saveQueue935 = DispatchQueue(label: "music.store.save935", qos: .utility)
+    private var saveDirty935 = false
+    // 941 写盘代次：flush 同步写完后，更早异步写的完成回调迟到
+    // 不许把旧签名盖回 savedSig（会误判已落盘跳过重写）
+    private var saveGen941 = 0
+    private var appliedGen941 = 0
+    private var saveFailToastAt941 = Date.distantPast
+    private var saveDebouncePending941 = false   // save() 防抖待发：失败落账不取消它
+    /// 按来源分文件写，只重写内容变了的来源。935 防抖合并 + 串行后台写，快照在写时取最新
     func save() {
         guard loaded else { return }
+        saveDirty935 = true
+        saveDebouncePending941 = true
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled, let self, self.saveDirty935 else { return }
+            self.saveDebouncePending941 = false
+            self.saveDirty935 = false
+            self.enqueueSave935()
+        }
+    }
+    private func enqueueSave935() {
+        saveGen941 += 1
+        let gen941 = saveGen941
+        let folders = self.folders, tracks = self.tracks, old = savedSig, mvs = self.mvs
+        let foldersFile = self.foldersFile, mvFile = self.mvFile, tracksDir = self.tracksDir, dmg = self.damaged
+        Self.saveQueue935.async { [weak self] in
+            let r941 = Self.writeLibrary935(folders: folders, tracks: tracks, mvs: mvs, old: old,
+                                            foldersFile: foldersFile, mvFile: mvFile, tracksDir: tracksDir, damaged: dmg)
+            Task { @MainActor [weak self] in self?.applySaveResult941(gen941, r941) }
+        }
+    }
+    /// 941 写盘结果落账：签名只认真写成功的（writeLibrary935 已保证），
+    /// 失败留脏+节流提示+30 秒后自动重试（新变更的 save() 会提前重试）；
+    /// 过期代次的迟到回调不盖新签名。
+    private func applySaveResult941(_ gen941: Int, _ r941: (sig: [UUID: UInt64], ok: Bool)) {
+        guard gen941 > appliedGen941 else { return }
+        appliedGen941 = gen941
+        savedSig = r941.sig
+        guard !r941.ok else { return }
+        saveDirty935 = true
+        // 已有更新的写在排队/防抖待发时由它覆盖重试，不取消其任务
+        guard gen941 == saveGen941, !saveDebouncePending941 else { return }
+        if Date().timeIntervalSince(saveFailToastAt941) > 60 {
+            saveFailToastAt941 = Date()
+            MusicToast851.shared.show("音乐库保存失败（存储空间不足？），改动还在内存里，稍后自动重试", seconds: 4)
+        }
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard !Task.isCancelled, let self, self.saveDirty935 else { return }
+            self.saveDirty935 = false
+            self.enqueueSave935()
+        }
+    }
+    /// 935 同步刷盘：等已排队写完成后再写最新快照（进后台用）。
+    /// 941 刷盘失败不清脏：原先写前清脏+签名照更新，失败即静默丢改动
+    /// 且签名误报已落盘、之后同内容永不重写。
+    func flushSave935() {
+        guard loaded else { return }
+        if !saveDirty935 { Self.saveQueue935.sync {} ; return }   // 等已排队的写落盘
+        saveDebouncePending941 = false
         saveTask?.cancel()
         let folders = self.folders, tracks = self.tracks, old = savedSig, mvs = self.mvs
         let foldersFile = self.foldersFile, mvFile = self.mvFile, tracksDir = self.tracksDir, dmg = self.damaged
-        saveTask = Task.detached(priority: .utility) { [self] in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            if Task.isCancelled { return }
-            let enc = JSONEncoder()
-            if !(folders.isEmpty && dmg), let d = try? enc.encode(folders) { try? d.write(to: foldersFile, options: .atomic) }
-            if let d = try? enc.encode(mvs) { try? d.write(to: mvFile, options: .atomic) }
-            let groups = Dictionary(grouping: tracks, by: \.sourceId)
-            var sig: [UUID: UInt64] = [:]
-            for (id, ts) in groups {
-                autoreleasepool {
-                    guard let d = try? enc.encode(ts) else { return }
-                    let h = SyncDrive.fnv(d)
-                    sig[id] = h
-                    if old[id] != h {
-                        try? d.write(to: tracksDir.appendingPathComponent(id.uuidString + ".json"), options: .atomic)
-                    }
+        saveGen941 += 1
+        let gen941 = saveGen941
+        var r941: (sig: [UUID: UInt64], ok: Bool) = (old, false)
+        Self.saveQueue935.sync {
+            r941 = Self.writeLibrary935(folders: folders, tracks: tracks, mvs: mvs, old: old,
+                                        foldersFile: foldersFile, mvFile: mvFile, tracksDir: tracksDir, damaged: dmg)
+        }
+        saveDirty935 = false   // 先清再落账：失败时 applySaveResult941 重新标脏并安排重试
+        applySaveResult941(gen941, r941)
+    }
+    /// 941 返回 (签名表, 全部成功)：签名只在真写成功（或内容未变已在盘上）
+    /// 时更新；编码/写盘/删孤儿文件失败保留旧签名并报 ok=false，
+    /// 调用方留脏重试，不静默装保存。
+    nonisolated private static func writeLibrary935(folders: [MusicFolder], tracks: [MusicTrack], mvs: [MusicTrack],
+                                                    old: [UUID: UInt64], foldersFile: URL, mvFile: URL,
+                                                    tracksDir: URL, damaged dmg: Bool) -> (sig: [UUID: UInt64], ok: Bool) {
+        let enc = JSONEncoder()
+        var ok941 = true
+        if !(folders.isEmpty && dmg) {
+            if let d = try? enc.encode(folders), (try? d.write(to: foldersFile, options: .atomic)) != nil {
+            } else { ok941 = false }
+        }
+        // 941 MV 索引损坏读出空表时不覆盖原件（重扫出 MV 后非空照常写）
+        if !(mvs.isEmpty && dmg) {
+            if let d = try? enc.encode(mvs), (try? d.write(to: mvFile, options: .atomic)) != nil {
+            } else { ok941 = false }
+        }
+        let groups = Dictionary(grouping: tracks, by: \.sourceId)
+        var sig: [UUID: UInt64] = [:]
+        for (id, ts) in groups {
+            autoreleasepool {
+                guard let d = try? enc.encode(ts) else {
+                    ok941 = false
+                    if let o = old[id] { sig[id] = o }   // 保留旧签名，重试时重新编码比对
+                    return
+                }
+                let h = SyncDrive.fnv(d)
+                if old[id] == h {
+                    sig[id] = h   // 内容未变、盘上已有，不重写
+                } else if (try? d.write(to: tracksDir.appendingPathComponent(id.uuidString + ".json"), options: .atomic)) != nil {
+                    sig[id] = h   // 941 真写成功才更新签名
+                } else {
+                    ok941 = false
+                    if let o = old[id] { sig[id] = o }
                 }
             }
-            for id in old.keys where groups[id] == nil {
-                try? FileManager.default.removeItem(at: tracksDir.appendingPathComponent(id.uuidString + ".json"))
-            }
-            let done = sig
-            await MainActor.run { self.savedSig = done }
         }
+        for id in old.keys where groups[id] == nil {
+            let f941 = tracksDir.appendingPathComponent(id.uuidString + ".json")
+            if !FileManager.default.fileExists(atPath: f941.path)
+                || (try? FileManager.default.removeItem(at: f941)) != nil {
+                // 已删净，签名随之去掉
+            } else {
+                ok941 = false
+                sig[id] = old[id]   // 941 孤儿文件没删掉保留签名，下次重试删除，不让曲目下次启动复活
+            }
+        }
+        return (sig, ok941)
     }
 
     // MARK: grouping
 
-    private func build(_ kind: MusicKind = .music) -> (tracks: [MusicTrack], albums: [MusicAlbum], artists: [String: [MusicAlbum]]) {
+    /// 935 同步兜底：预热未完成时主线程算（纯函数版，结果与后台一致）
+    private func build(_ kind: MusicKind = .music) -> MusicDerived935 {
         if let c = cache[kind] { return c }
-        let hidden = BookPrefs.shared.hiddenKeys
-        let own = ownerMap()
-        // 1.23.188：另一个库里被单独「标记为音乐 / 有声书」的那几本也显示在这边（数据还在原来的库里）
-        let marks = isBooks ? BookPrefs.shared.asBook : BookPrefs.shared.asMusic
-        let pool = marks.isEmpty ? tracks : tracks + (isBooks ? MusicStore.shared : MusicStore.books).tracks.filter { marks.contains($0.albumKey) }
-        let mine = pool.filter { own[$0.id] == $0.folderId && self.kind(of: $0) == kind && (hidden.isEmpty || !hidden.contains($0.albumKey)) }
-        var groups: [String: [MusicTrack]] = [:]
-        var order: [String] = []
-        for t in mine {
-            if groups[t.albumKey] == nil { order.append(t.albumKey) }
-            groups[t.albumKey, default: []].append(t)
-        }
-        let albums = order.compactMap { k -> MusicAlbum? in
-            guard let ts = groups[k], let f = ts.first else { return nil }
-            let sorted = kind == .music ? ts.sorted {
-                ($0.disc ?? 1, $0.track ?? 9999, $0.file.name) < ($1.disc ?? 1, $1.track ?? 9999, $1.file.name)
-            } : ts.sorted {
-                // 有声书 / 播客：按文件名自然顺序（第2集在第10集前面）
-                ($0.disc ?? 1) != ($1.disc ?? 1) ? ($0.disc ?? 1) < ($1.disc ?? 1)
-                    : $0.file.name.localizedStandardCompare($1.file.name) == .orderedAscending
-            }
-            return MusicAlbum(id: k, title: f.albumTitle, artist: kind == .music ? ArtistAlias.canon(MusicCoverSearch.cleanArtist(f.albumArtistName)) : f.albumArtistName, cover: ts.first { $0.cover != nil }?.cover, tracks: sorted,
-                              year: ts.compactMap(\.year).min())
-        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        // 1.23.222 同名不同人：同一名字下专辑的 MusicBrainz 歌手 ID 不同 → 分成两位，名字后加 MusicBrainz 说明
-        var albums2 = albums
-        if kind == .music {
-            func mbid(_ a: MusicAlbum) -> String? {
-                let ids = a.tracks.compactMap { $0.mbAlbumArtistId ?? $0.mbArtistId }
-                return Dictionary(grouping: ids, by: { $0 }).max { $0.value.count < $1.value.count }?.key
-            }
-            let byName = Dictionary(grouping: albums.indices, by: { albums[$0].artist })
-            for (name, idx) in byName {
-                let ids = idx.map { mbid(albums[$0]) }
-                guard Set(ids.compactMap { $0 }).count >= 2 else { continue }
-                for (k, i) in idx.enumerated() {
-                    guard let m = ids[k] else { continue }
-                    albums2[i].artist = name + "（" + ArtistAlias.shared.disambiguation(m) + "）"
-                }
-            }
-        }
-        let artists = Dictionary(grouping: albums2, by: \.artist)
-        let c = (mine, albums2, artists)
+        let snap = derivedSnapshot935(kind)
+        let c = Self.buildDerived935(snap, owners: snap.owners ?? ownerMap())
         cache[kind] = c
         return c
     }
     var albums: [MusicAlbum] { build().albums }
+    /// 935 OST/非 OST 一遍分开同时填两缓存（原各 filter 一遍、isOST 判定跑两遍）
+    private func fillOST935() {
+        var o: [MusicAlbum] = [], no: [MusicAlbum] = []
+        for a in albums { if a.isOST585 { o.append(a) } else { no.append(a) } }
+        ostCache593 = o; nonOSTCache643 = no
+    }
     /// 1.23.585 全部音乐专辑里的 OST 专辑（主页收藏行 OST 入口只显示这些）
     var ostAlbums585: [MusicAlbum] {
         if let c = ostCache593 { return c }
-        let c = albums.filter(\.isOST585); ostCache593 = c; return c
+        fillOST935(); return ostCache593!
     }
     /// 1.23.643 专辑页只显示非 OST 专辑（OST 只在 OST 页，判定同 isOST585）
     var nonOSTAlbums643: [MusicAlbum] {
         if let c = nonOSTCache643 { return c }
-        let c = albums.filter { !$0.isOST585 }; nonOSTCache643 = c; return c
+        fillOST935(); return nonOSTCache643!
     }
     /// 只算音乐类型文件夹里的歌（有声书、播客、环境音不进专辑 / 歌手 / 歌曲）
     var musicTracks: [MusicTrack] { build().tracks }
@@ -536,27 +859,31 @@ final class MusicStore: ObservableObject {
     }
     var artists: [MusicArtist] {
         if let c = artistsCache593 { return c }
-        let all = build().artists
         // 1.23.222 合唱名（成员都是库里已有的歌手）不单独列出，歌在成员的歌手页里
-        let known = ArtistAlias.knownNames(Array(all.keys))
-        let c = all.filter { !ArtistAlias.isTrueCollab($0.key, known: known) }
-            .map { MusicArtist(name: $0.key, albums: $0.value) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let c = Self.artistsList935(build().artists, aliasMap: ArtistAlias.shared.map)
         artistsCache593 = c; return c
     }
     /// 最近添加的专辑在前（旧数据没有时间，按扫描顺序）
     func recentAlbums() -> [MusicAlbum] {
         if let c = recentCache593 { return c }
-        var pos: [String: Int] = [:]
-        for (i, t) in tracks.enumerated() { pos[t.id] = i }
-        func key(_ a: MusicAlbum) -> (Double, Int) {
-            (a.tracks.compactMap { $0.added?.timeIntervalSince1970 }.max() ?? 0, a.tracks.compactMap { pos[$0.id] }.max() ?? 0)
-        }
-        let c = albums.map { ($0, key($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
+        let c = Self.recent935(albums, ownTracks: tracks)
         recentCache593 = c; return c
     }
 
     func album(_ id: String) -> MusicAlbum? {
-        for k in MusicKind.allCases { if let a = MusicStore.store(forKind: k).build(k).albums.first(where: { $0.id == id }) { return a } }
+        // 935 先查已建缓存的 id 索引；未建时按曲目所在库/类型只建那一类
+        // （原依次建四类分组再线性找，冷启动点专辑连建四遍）
+        for st in MusicStore.stores {
+            for c in st.cache.values { if let a = c.albumById[id] { return a } }
+        }
+        for st in MusicStore.stores {
+            if let t = st.tracks.first(where: { $0.albumKey == id }) {
+                let k = st.kind(of: t)
+                if let a = MusicStore.store(forKind: k).build(k).albumById[id] { return a }
+                break
+            }
+        }
+        for k in MusicKind.allCases { if let a = MusicStore.store(forKind: k).build(k).albumById[id] { return a } }
         return nil
     }
 
@@ -614,17 +941,24 @@ final class MusicStore: ObservableObject {
         let ts = tracks.filter { $0.folderId == f.id }
         let ms = mvs.filter { $0.folderId == f.id }
         let fm = FileManager.default
+        var coverCopyFail941 = 0
         for c in Set((ts + ms).flatMap { [$0.cover, $0.motionCover, $0.artistMotionCover] }.compactMap { $0 }) where !c.hasPrefix("http") {
             let src = coversDir.appendingPathComponent(c), dst = target.coversDir.appendingPathComponent(c)
-            if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) { try? fm.copyItem(at: src, to: dst) }
+            if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path),
+               (try? fm.copyItem(at: src, to: dst)) == nil { coverCopyFail941 += 1 }
         }
-        folders.removeAll { $0.id == f.id }
-        tracks.removeAll { $0.folderId == f.id }
-        mvs.removeAll { $0.folderId == f.id }
+        if coverCopyFail941 > 0 {
+            // 941 封面没搬过去明说（曲目照常搬，封面会在目标库重新读取时补回）
+            MusicToast851.shared.show("\(coverCopyFail941) 张封面没能搬到目标库，重新读取标签可补回", seconds: 4)
+        }
+        // 935 每表一次发布（原逐表 remove/append 多次 didSet 连发派生失效）
+        folders = folders.filter { $0.id != f.id }
+        tracks = tracks.filter { $0.folderId != f.id }
+        mvs = mvs.filter { $0.folderId != f.id }
         save()
-        target.folders.append(nf)
-        target.tracks.append(contentsOf: ts)
-        target.mvs.append(contentsOf: ms)
+        target.folders = target.folders + [nf]
+        target.tracks = target.tracks + ts
+        target.mvs = target.mvs + ms
         target.applyGrouping()
         target.save()
         MusicOffline.shared.relocate(ts)
@@ -771,9 +1105,14 @@ final class MusicStore: ObservableObject {
         guard scanning == nil, !rescanAllRunning881 else { queueRescanAll881(mode); return }
         rescanAllRunning881 = true
         var sum = MusicScanTally()
-        for f in folders { if let t = await scan(f, mode: mode, fromRescanAll881: true) { sum = sum + t } }
+        for f in folders {
+            if let t = await scan(f, mode: mode, fromRescanAll881: true) { sum = sum + t }
+            else { sum.failed933 += 1 }   // 933 单夹失败计入汇总，不被最后的「完成」盖掉
+        }
         rescanAllRunning881 = false
-        lastResult = (mode == .full ? "完整重扫完成：" : "扫描新歌完成：") + sum.text
+        lastResult = (mode == .full ? "完整重扫" : "扫描新歌")
+            + (sum.failed933 > 0 ? "结束（\(sum.failed933) 个文件夹失败）：" : "完成：") + sum.text
+            + (sum.partial933 > 0 ? "（\(sum.partial933) 个文件夹部分没读到，已保留原有歌曲）" : "")
         drainPendingScans881()   // 881 期间排队的重扫/单文件夹接着扫，不丢
     }
 
@@ -781,7 +1120,16 @@ final class MusicStore: ObservableObject {
     func rescan(kind: MusicKind) async {
         let st = MusicStore.store(forKind: kind)
         if st !== self { await st.rescan(kind: kind); return }
-        for f in folders where f.k == kind { await scan(f) }
+        var sum933 = MusicScanTally()
+        for f in folders where f.k == kind {
+            if let t = await scan(f) { sum933 = sum933 + t } else { sum933.failed933 += 1 }
+        }
+        // 933 汇总明说失败/部分失败，不让最后一个文件夹的成功盖掉前面的失败
+        if sum933.failed933 > 0 || sum933.partial933 > 0 {
+            lastResult = "「\(kind.title)」重扫结束：" + sum933.text
+                + (sum933.failed933 > 0 ? "（\(sum933.failed933) 个文件夹失败）" : "")
+                + (sum933.partial933 > 0 ? "（\(sum933.partial933) 个文件夹部分没读到，已保留原有歌曲）" : "")
+        }
     }
 
     /// 文件内容是否变了：有哈希比哈希，否则比大小、修改时间（旧数据没有的字段不算变）
@@ -825,6 +1173,7 @@ final class MusicStore: ObservableObject {
         do {
             var found: [MusicTrack]
             var foundMV: [MusicTrack] = []
+            var partialNote933: String? = nil   // 933 子目录失败/超上限明说
             var newStamps: [String: String]? = nil
             var skipped: Set<String> = []
             var artistMotionByDir596: [String: String] = [:]   // 596 歌手文件夹动态海报：目录键 → Covers 文件名
@@ -840,28 +1189,58 @@ final class MusicStore: ObservableObject {
                 skipped = r.3
                 artistMotionByDir596 = r.4
                 artistTallDirs596 = r.5
+                if r.7 { partialNote933 = "文件夹太多，超过 20000 个上限还没列完，未列到的已保留原有歌曲" }
+                else if r.6 > 0 { partialNote933 = "\(r.6) 个子文件夹没读到，已保留里面原有的歌曲" }
             }
             guard !stopped(folder.id) else { lastResult = "「\(folder.title)」已移除，扫描已停止"; return nil }
             // 没变的末级文件夹没重列：里面的歌原样保留
             if !skipped.isEmpty {
                 // A4 子目录也算（列表失败 / 到上限的文件夹整棵保留）；已读到的不重复加
+                // 935 查祖先目录集合代替逐首扫 skipped 前缀（原 O(曲目×跳过目录)），结果按目录缓存
+                var keptCache935: [String: Bool] = [:]
                 func kept(_ d: String?) -> Bool {
                     guard let d else { return false }
-                    return skipped.contains(d) || skipped.contains { d.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
+                    if let c = keptCache935[d] { return c }
+                    var r = skipped.contains(d) || skipped.contains("/")
+                    if !r {
+                        var prefix935 = ""
+                        for part935 in d.split(separator: "/") {
+                            prefix935 += "/" + part935
+                            if skipped.contains(prefix935) { r = true; break }
+                        }
+                    }
+                    keptCache935[d] = r
+                    return r
                 }
                 let have = Set(found.map(\.id)), haveMV = Set(foundMV.map(\.id))
                 found += tracks.filter { $0.folderId == folder.id && kept($0.dir) && !have.contains($0.id) }
                 foundMV += mvs.filter { $0.folderId == folder.id && kept($0.dir) && !haveMV.contains($0.id) }
             }
             // 897 已入库的动态封面类「MV」下次扫库清掉：增量扫描未重列目录保留的旧条目也过一遍新判定
-            foundMV.removeAll { Self.isMVExcluded897($0.file, dirNames: ($0.dir ?? "").split(separator: "/").map(String.init)) }
+            // 935 封面目录判定按目录缓存（原每支 MV 重拆目录+逐段归一）
+            var coverDirCache935: [String: Bool] = [:]
+            foundMV.removeAll { mv935 in
+                if Self.isAnimatedArtworkName897(mv935.file.baseName) { return true }
+                let d935 = mv935.dir ?? ""
+                if let c = coverDirCache935[d935] { return c }
+                let c = Self.isCoverDir897(d935.split(separator: "/").map(String.init))
+                coverDirCache935[d935] = c
+                return c
+            }
             // 596 歌手文件夹动态海报：按曲目所在目录的祖先目录就近匹配
             // （含增量扫描保留的未重列专辑，歌手文件夹新放的动态文件也能补上）
             if !artistMotionByDir596.isEmpty {
+                // 935 按目录缓存匹配结果（原逐首拆目录逐级查）
+                var motionCache935: [String: String?] = [:]
                 for i in found.indices {
-                    if let m = Self.artistMotion596(dir: found[i].dir, byDir: artistMotionByDir596, tallDirs: artistTallDirs596) {
-                        found[i].artistMotionCover = m
+                    let d935 = found[i].dir ?? ""
+                    let m: String?
+                    if let c = motionCache935[d935] { m = c }
+                    else {
+                        m = Self.artistMotion596(dir: found[i].dir, byDir: artistMotionByDir596, tallDirs: artistTallDirs596)
+                        motionCache935[d935] = .some(m)   // nil 结果也缓存（直接赋 nil 会删键）
                     }
+                    if let m { found[i].artistMotionCover = m }
                 }
             }
             // keep tags this device already read from the files
@@ -870,79 +1249,118 @@ final class MusicStore: ObservableObject {
             var tally = MusicScanTally()
             // 移动 / 改名：新出现的文件和消失的文件按 哈希 → 大小+修改时间 → 唯一大小+扩展名 认成同一首
             let foundIds = Set(found.map(\.id))
-            var gone = old.values.filter { !foundIds.contains($0.id) && !$0.isCue }
+            let gone = Array(old.values.filter { !foundIds.contains($0.id) && !$0.isCue })
             var remap: [String: String] = [:]
             var remapPairs: [(old: MusicTrack, new: MusicTrack)] = []
+            // 935 改名/移动匹配建索引：原 takeGone 每首新歌线性扫 gone 三遍 + remove(at:) 搬移，
+            // 整夹改名时 O(N²)。优先级与原一致：哈希 → 大小+修改时间 → 唯一大小+扩展名；
+            // 同键多个候选按 gone 原顺序取第一个未被认领的，唯一性按剩余未认领数判定。
+            struct SizeMtime935: Hashable { var size: Int64; var mtime: String }
+            struct SizeExt935: Hashable { var size: Int64; var ext: String }
+            var byHash935: [String: [Int]] = [:]
+            var bySizeMtime935: [SizeMtime935: [Int]] = [:]
+            var bySizeExt935: [SizeExt935: [Int]] = [:]
+            for (i, g) in gone.enumerated() {
+                if let h = g.file.meta["hash"], !h.isEmpty { byHash935[h, default: []].append(i) }
+                if g.file.size > 0 {
+                    if let m = g.file.meta["mtime"] { bySizeMtime935[SizeMtime935(size: g.file.size, mtime: m), default: []].append(i) }
+                    bySizeExt935[SizeExt935(size: g.file.size, ext: g.file.ext), default: []].append(i)
+                }
+            }
+            var sizeExtLeft935 = bySizeExt935.mapValues { $0.count }
+            var taken935 = Set<Int>()
+            var ptr935: [String: Int] = [:]
+            func claim935(_ j: Int) -> MusicTrack {
+                taken935.insert(j)
+                let g = gone[j]
+                if g.file.size > 0 {
+                    let k = SizeExt935(size: g.file.size, ext: g.file.ext)
+                    sizeExtLeft935[k] = (sizeExtLeft935[k] ?? 1) - 1
+                }
+                return g
+            }
+            func firstFree935(_ list: [Int]?, _ ptrKey: String) -> Int? {
+                guard let list else { return nil }
+                var i = ptr935[ptrKey] ?? 0
+                while i < list.count, taken935.contains(list[i]) { i += 1 }
+                ptr935[ptrKey] = i
+                return i < list.count ? list[i] : nil
+            }
             func takeGone(_ t: MusicTrack) -> MusicTrack? {
                 guard !t.isCue else { return nil }
-                var j: Int?
-                if let h = t.file.meta["hash"], !h.isEmpty { j = gone.firstIndex { $0.file.meta["hash"] == h } }
-                if j == nil, t.file.size > 0, let m = t.file.meta["mtime"] {
-                    j = gone.firstIndex { $0.file.size == t.file.size && $0.file.meta["mtime"] == m }
+                if let h = t.file.meta["hash"], !h.isEmpty,
+                   let j = firstFree935(byHash935[h], "h:" + h) { return claim935(j) }
+                if t.file.size > 0, let m = t.file.meta["mtime"] {
+                    let k = SizeMtime935(size: t.file.size, mtime: m)
+                    if let j = firstFree935(bySizeMtime935[k], "m:\(t.file.size):" + m) { return claim935(j) }
                 }
-                if j == nil, t.file.size > 0 {
-                    let c = gone.indices.filter { gone[$0].file.size == t.file.size && gone[$0].file.ext == t.file.ext }
-                    if c.count == 1 { j = c[0] }
+                if t.file.size > 0 {
+                    let k = SizeExt935(size: t.file.size, ext: t.file.ext)
+                    if sizeExtLeft935[k] == 1, let j = firstFree935(bySizeExt935[k], "e:\(t.file.size):" + t.file.ext) {
+                        return claim935(j)
+                    }
                 }
-                guard let j else { return nil }
-                return gone.remove(at: j)
+                return nil
             }
-            let merged = found.map { t -> MusicTrack in
-                guard let o = old[t.id] else {
-                    if let o = takeGone(t) {
-                        // 同一首换了位置：标签、封面、手动修改、加入时间都保留，播放记录 / 收藏跟着换 id
-                        var m = o
-                        m.id = t.id; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
-                        if m.cover == nil { m.cover = t.cover }
-                        remap[o.id] = t.id
-                        remapPairs.append((o, m))
+            var merged: [MusicTrack] = []
+            merged.reserveCapacity(found.count)
+            for t in found {
+                var result935: MusicTrack
+                if let o = old[t.id] {
+                    if Self.fileChanged(o.file, t.file) {
                         tally.updated += 1
-                        return m
+                        // 内容变了：重新读标签（手动改过的字段在 merge 里不会被覆盖）
+                        var m = o; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
+                        m.tagged = false
+                        if t.isCue { m.cueStart = t.cueStart; m.cueEnd = t.cueEnd; m.duration = t.duration }
+                        result935 = m
+                    } else if t.isCue {
+                        // 分轨的起止时间以新的 CUE 为准；封面、音量信息、手动刮削的内容保留
+                        var n = t
+                        n.added = o.added
+                        n.cover = o.cover ?? t.cover
+                        n.coverManual = o.coverManual
+                        n.tagged = o.tagged
+                        n.genre = o.genre
+                        n.rgTrack = o.rgTrack; n.rgAlbum = o.rgAlbum; n.rgTrackPeak = o.rgTrackPeak; n.rgAlbumPeak = o.rgAlbumPeak
+                        if o.metaManual == true {
+                            n.title = o.title; n.artist = o.artist; n.album = o.album; n.albumArtist = o.albumArtist
+                            n.year = o.year; n.track = o.track; n.disc = o.disc; n.metaManual = true
+                        }
+                        result935 = n
+                    } else if !o.tagged {
+                        var n = t; n.added = o.added; result935 = n
+                    } else {
+                        var m = o; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
+                        if folder.k.spoken, o.metaManual != true { m.album = t.album; m.albumArtist = t.albumArtist; m.disc = t.disc }
+                        if m.cover == nil { m.cover = t.cover }
+                        result935 = m
                     }
-                    var n = t; n.added = now; tally.added += 1; return n
-                }
-                if Self.fileChanged(o.file, t.file) {
+                } else if let o = takeGone(t) {
+                    // 同一首换了位置：标签、封面、手动修改、加入时间都保留，播放记录 / 收藏跟着换 id
+                    var m = o
+                    m.id = t.id; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
+                    if m.cover == nil { m.cover = t.cover }
+                    remap[o.id] = t.id
+                    remapPairs.append((o, m))
                     tally.updated += 1
-                    // 内容变了：重新读标签（手动改过的字段在 merge 里不会被覆盖）
-                    var m = o; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
-                    m.tagged = false
-                    if t.isCue { m.cueStart = t.cueStart; m.cueEnd = t.cueEnd; m.duration = t.duration }
-                    return m
+                    result935 = m
+                } else {
+                    var n = t; n.added = now; tally.added += 1; result935 = n
                 }
-                if t.isCue {
-                    // 分轨的起止时间以新的 CUE 为准；封面、音量信息、手动刮削的内容保留
-                    var n = t
-                    n.added = o.added
-                    n.cover = o.cover ?? t.cover
-                    n.coverManual = o.coverManual
-                    n.tagged = o.tagged
-                    n.genre = o.genre
-                    n.rgTrack = o.rgTrack; n.rgAlbum = o.rgAlbum; n.rgTrackPeak = o.rgTrackPeak; n.rgAlbumPeak = o.rgAlbumPeak
-                    if o.metaManual == true {
-                        n.title = o.title; n.artist = o.artist; n.album = o.album; n.albumArtist = o.albumArtist
-                        n.year = o.year; n.track = o.track; n.disc = o.disc; n.metaManual = true
-                    }
-                    return n
-                }
-                guard o.tagged else { var n = t; n.added = o.added; return n }
-                var m = o; m.file = t.file; m.lyrics = t.lyrics; m.dir = t.dir
-                if folder.k.spoken, o.metaManual != true { m.album = t.album; m.albumArtist = t.albumArtist; m.disc = t.disc }
-                if m.cover == nil { m.cover = t.cover }
-                return m
+                // 594/596 文件夹动态封面/歌手动态海报以本次扫描为准同步（935 并入合并一遍，
+                // 原合并后再整表扫一遍 foundById；扫描没取到时不清空）
+                if let mc = t.motionCover { result935.motionCover = mc }
+                if let mc = t.artistMotionCover { result935.artistMotionCover = mc }
+                merged.append(result935)
             }
-            // 594/596 文件夹动态封面/歌手动态海报以本次扫描为准同步
-            // （已读标签的旧曲目上面保留旧字段，新放进文件夹的动态文件靠这里补上；
-            // 扫描没取到时不清空，避免 115 慢扫/增量保留把已有动态文件抹掉）
-            var merged596 = merged
-            let foundById596 = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            for i in merged596.indices {
-                guard let t = foundById596[merged596[i].id] else { continue }
-                if let m = t.motionCover { merged596[i].motionCover = m }
-                if let m = t.artistMotionCover { merged596[i].artistMotionCover = m }
-            }
-            tally.removed = gone.count
-            tracks.removeAll { $0.folderId == folder.id }
-            tracks.append(contentsOf: merged596)
+            let merged596 = merged
+            tally.removed = gone.count - taken935.count
+            // 935 一次整表发布（原 removeAll+append 两次 didSet，派生失效/拼音/别名/地区全重排两遍）
+            var allTracks935 = tracks
+            allTracks935.removeAll { $0.folderId == folder.id }
+            allTracks935.append(contentsOf: merged596)
+            tracks = allTracks935
             applyGrouping()
             if !remap.isEmpty {
                 MusicUserData.shared.remap(remap)
@@ -968,32 +1386,37 @@ final class MusicStore: ObservableObject {
                 if m.cover == nil { m.cover = t.cover }
                 return m
             }
-            mvs.removeAll { $0.folderId == folder.id }
-            mvs.append(contentsOf: mergedMV)
+            var allMVs935 = mvs
+            allMVs935.removeAll { $0.folderId == folder.id }
+            allMVs935.append(contentsOf: mergedMV)
+            mvs = allMVs935
             if let i = folders.firstIndex(where: { $0.id == folder.id }) {
-                folders[i].scannedAt = Date()
-                if let newStamps { folders[i].stamps = newStamps }
+                var f935 = folders[i]   // 935 一次发布（原两次下标赋值两次 didSet）
+                f935.scannedAt = Date()
+                if let newStamps { f935.stamps = newStamps }
+                folders[i] = f935
             }
+            if partialNote933 != nil { tally.partial933 = 1 }
             save()
-            lastResult = "「\(folder.title)」" + tally.text
+            lastResult = "「\(folder.title)」" + tally.text + (partialNote933.map { "（\($0)）" } ?? "")
             // 读文件自带的标签（115 风控，不读；播放时再读）。只读新增 / 变了的；完整重扫全部重读（手动改过的不覆盖）
             if s.kind != .pan115, !(p is EmbyProvider) {
                 _ = await tagPass(folder, provider: p, force: mode == .full)
                 guard !stopped(folder.id) else { return tally }
                 await mvTagPass(folder, provider: p)
                 guard !stopped(folder.id) else { return tally }
-                lastResult = "「\(folder.title)」" + tally.text
+                lastResult = "「\(folder.title)」" + tally.text + (partialNote933.map { "（\($0)）" } ?? "")
             }
             return tally
         } catch {
-            lastResult = "扫描失败：\(error.localizedDescription)"
+            lastResult = "「\(folder.title)」扫描失败：\(error.localizedDescription)"
             return nil
         }
     }
 
     /// stamps 非空 = 增量：修改时间没变的末级文件夹不重列（返回在 skipped 里，调用方保留里面原来的歌）
     private func crawl(_ p: SourceProvider, source s: MediaSource, folder: MusicFolder,
-                       stamps: [String: String]? = nil) async throws -> ([MusicTrack], [MusicTrack], [String: String], Set<String>, [String: String], Set<String>) {
+                       stamps: [String: String]? = nil) async throws -> ([MusicTrack], [MusicTrack], [String: String], Set<String>, [String: String], Set<String>, Int, Bool) {
         let slow = s.kind == .pan115
         var out: [MusicTrack] = []
         var mvOut: [MusicTrack] = []
@@ -1003,10 +1426,15 @@ final class MusicStore: ObservableObject {
         var artistTallDirs596: Set<String> = []
         // (dir, folder names below the music folder)
         var queue: [(RemoteFile?, [String])] = [(folder.dir, [])]
+        var queueHead935 = 0   // 935 队头指针代替 removeFirst（目录多时 O(D²) 搬移）
         var listed = 0
+        var failedDirs933 = 0   // 933 子目录列表失败数（原先静默保留，用户以为扫完了）
         let skipDirs = childFolderDirIds(of: folder)
-        while !queue.isEmpty, listed < 20000, !stopped(folder.id) {
-            let (dir, names) = queue.removeFirst()
+        while queueHead935 < queue.count, listed < 20000, !stopped(folder.id) {
+            let (dir, names) = queue[queueHead935]; queueHead935 += 1
+            let dirKey935 = Self.dirKey(names)   // 935 本目录只算一次（原每文件/每处重算含正则）
+            let rootName935 = folder.dir?.name ?? s.name
+            let rootDir935 = folder.dir?.name
             // 手机发烫时暂停
             while ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue, !stopped(folder.id) {
                 scanning = "\(folder.title)（手机太热，暂停中）"
@@ -1015,12 +1443,16 @@ final class MusicStore: ObservableObject {
             if slow && listed > 0 { try? await Task.sleep(nanoseconds: 1_200_000_000) }      // 115 风控
             let files: [RemoteFile]
             // A4 某个子文件夹临时列不出（限流 / 网络）：当成「没重列」，保留里面原来的歌，不当删除
-            do { files = try await p.list(dir) } catch { if listed == 0 { throw error }; skipped.insert(Self.dirKey(names)); continue }
+            do { files = try await p.list(dir) } catch {
+                if listed == 0 { throw error }
+                failedDirs933 += 1
+                skipped.insert(dirKey935); continue
+            }
             listed += 1
             if listed % 5 == 0 { scanning = "\(folder.title)（已看 \(listed) 个文件夹，\(out.count) 首）" }
             let subdirs = files.filter { $0.isDir && !$0.name.hasPrefix(".") && !skipDirs.contains($0.id) && ReadDirs.kind(folder.sourceId, $0.id) != .comic }      // 1.23.248 漫画文件夹只归漫画扫描
-            if let m = dir?.meta["mtime"], !names.isEmpty, Self.dirKey(names) == "/" + names.joined(separator: "/") {
-                newStamps[Self.dirKey(names)] = "\(m)|\(subdirs.isEmpty ? 1 : 0)|\(files.count)"
+            if let m = dir?.meta["mtime"], !names.isEmpty, dirKey935 == "/" + names.joined(separator: "/") {
+                newStamps[dirKey935] = "\(m)|\(subdirs.isEmpty ? 1 : 0)|\(files.count)"
             }
             for f in subdirs {
                 let sub = names + [f.name]
@@ -1035,22 +1467,32 @@ final class MusicStore: ObservableObject {
             // 不能等到有音频才记）；tall 版优先，存进 Covers，曲目按祖先目录就近取
             if folder.k == .music, !slow, let mf = Self.motionCoverFile596(files, artist: true),
                let saved = await saveMotion(p, mf) {
-                artistMotionByDir596[Self.dirKey(names)] = saved
+                artistMotionByDir596[dirKey935] = saved
                 let b = Self.motionName897(mf.baseName)
                 if b == "tall animated artwork" || b.hasPrefix("tall animated artwork ") {
-                    artistTallDirs596.insert(Self.dirKey(names))
+                    artistTallDirs596.insert(dirKey935)
                 }
             }
             // MV：只在「音乐」类型的文件夹里收视频（单独的 MV 文件夹、和歌混放的都算）
             // 897 动态封面类视频不当 MV：animated artwork 各种命名变体 + 封面目录里的视频
-            if folder.k == .music {
-                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) && !Self.isMVExcluded897($0, dirNames: names) }
-                if !vids.isEmpty {
-                    let imgs: [String: RemoteFile] = slow ? [:] : Dictionary(files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
+            // 935 同目录图片索引只建一次，MV 同名图与歌曲同名图共用（原建两遍）
+            var imgs935: [String: RemoteFile]?
+            func imageIndex935() -> [String: RemoteFile] {
+                if let d = imgs935 { return d }
+                let d: [String: RemoteFile] = slow ? [:] : Dictionary(
+                    files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
                         .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+                imgs935 = d
+                return d
+            }
+            if folder.k == .music {
+                let coverDir935 = Self.isCoverDir897(names)   // 935 每目录判一次（原每支 MV 重判）
+                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) && !coverDir935 && !Self.isAnimatedArtworkName897($0.baseName) }
+                if !vids.isEmpty {
+                    let imgs = imageIndex935()
                     for v in vids {
-                        var t = Self.parseMV(v, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
-                        t.dir = Self.dirKey(names)
+                        var t = Self.parseMV(v, names: names, rootName: rootName935, rootDir: rootDir935)
+                        t.dir = dirKey935
                         t.id = s.id.uuidString + ":" + v.id
                         t.sourceId = s.id
                         t.folderId = folder.id
@@ -1062,6 +1504,9 @@ final class MusicStore: ObservableObject {
             var audio = files.filter(\.isAudio)
             guard !audio.isEmpty else { continue }
             // CUE 整轨：读同目录的 .cue，拆成虚拟分轨，原整轨文件不再单独列出
+            // 935 目录级解析上下文只算一次：专辑/歌手/年份/碟号/书名原每文件重跑整套正则
+            let parseCtx935 = Self.dirParse935(names: names, rootName: rootName935, rootDir: rootDir935)
+            let bookCtx935 = folder.k.spoken ? Self.bookContext935(names: names, rootName: rootName935, rootDir: rootDir935) : nil
             var cueTracks: [MusicTrack] = []
             var cueDoneFiles: [RemoteFile] = []
             var cueDone: Set<String> = []          // A14 两个 .cue 指向同一整轨（如 GBK 版 + UTF-8 版）只拆一次
@@ -1069,8 +1514,8 @@ final class MusicStore: ObservableObject {
                 if slow { try? await Task.sleep(nanoseconds: 1_200_000_000) }
                 guard let d = try? await p.fetchData(cue), let text = MusicCue.decode(d), let sheet = MusicCue.parse(text) else {
                     // A4 .cue 这次读不到：保留原来拆好的分轨，整轨文件不单独列出
-                    let key = Self.dirKey(names)
-                    let prev = tracks.filter { t in t.folderId == folder.id && t.isCue && t.dir == key && audio.contains(where: { a in t.file.id == a.id }) }
+                    let audioIds935 = Set(audio.map(\.id))
+                    let prev = tracks.filter { t in t.folderId == folder.id && t.isCue && t.dir == dirKey935 && audioIds935.contains(t.file.id) }
                     cueTracks += prev
                     let ids = Set(prev.map(\.file.id))
                     audio.removeAll { ids.contains($0.id) }
@@ -1080,8 +1525,8 @@ final class MusicStore: ObservableObject {
                 for (ct, end) in sheet.ranges() {
                     guard let a = MusicCue.match(ct.file, cue: cue, audio: audio + cueDoneFiles), !cueDone.contains(a.id) else { continue }
                     used.insert(a.id)
-                    var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
-                    t.dir = Self.dirKey(names)
+                    var t = Self.parse935(a, ctx: parseCtx935)
+                    t.dir = dirKey935
                     t.id = s.id.uuidString + ":" + a.id + "#" + String(format: "%02d", ct.number)
                     t.sourceId = s.id
                     t.folderId = folder.id
@@ -1095,7 +1540,7 @@ final class MusicStore: ObservableObject {
                     t.cueStart = ct.start
                     t.cueEnd = end
                     if let end { t.duration = max(0, end - ct.start) }
-                    if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
+                    if let bookCtx935 { Self.applyBook935(&t, ctx: bookCtx935) }
                     cueTracks.append(t)
                 }
                 cueDoneFiles += audio.filter { used.contains($0.id) }
@@ -1108,36 +1553,39 @@ final class MusicStore: ObservableObject {
             var motion: String?
             if !slow, let m = Self.motionCoverFile596(files, artist: false) { motion = await saveMotion(p, m) }
             // 和歌曲同名的图片（「01 歌名.jpg」）优先当这首的封面；115 不额外取图
-            let sameName: [String: RemoteFile] = slow ? [:] : Dictionary(files.filter { !$0.isDir && FileKinds.image.contains($0.ext) }
-                .map { ($0.baseName.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
-            for a in audio {
-                var t = Self.parse(a, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name)
-                t.dir = Self.dirKey(names)
+            let sameName = imageIndex935()
+            let artistMotion935 = Self.artistMotion596(dir: dirKey935, byDir: artistMotionByDir596, tallDirs: artistTallDirs596)
+            for (ai935, a) in audio.enumerated() {
+                // 935 大目录逐文件解析让出主线程，界面不整段冻结
+                if ai935 > 0, ai935 % 200 == 0 { await Task.yield() }
+                var t = Self.parse935(a, ctx: parseCtx935)
+                t.dir = dirKey935
                 t.id = s.id.uuidString + ":" + a.id
                 t.sourceId = s.id
                 t.folderId = folder.id
                 t.cover = cover
                 t.coverFolder = cover != nil ? true : nil
                 t.motionCover = motion
-                t.artistMotionCover = Self.artistMotion596(dir: t.dir, byDir: artistMotionByDir596, tallDirs: artistTallDirs596)
+                t.artistMotionCover = artistMotion935
                 if let img = sameName[a.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c; t.coverFolder = nil }
                 t.lyrics = Self.lyric(for: a, in: lrcs)
-                if folder.k.spoken { Self.bookify(&t, names: names, rootName: folder.dir?.name ?? s.name, rootDir: folder.dir?.name) }
+                if let bookCtx935 { Self.applyBook935(&t, ctx: bookCtx935) }
                 out.append(t)
             }
             for var t in cueTracks {
                 // 881 CUE 分轨按曲名配同目录歌词（精确名优先，其次去曲序号的模糊名；整轨同名歌词不套到每轨）
                 t.lyrics = lrcs[t.title.lowercased()] ?? lrcs["~" + Self.lyricKey(t.title)]
                 t.motionCover = motion
-                t.artistMotionCover = Self.artistMotion596(dir: t.dir, byDir: artistMotionByDir596, tallDirs: artistTallDirs596)
+                t.artistMotionCover = artistMotion935
                 t.cover = cover
                 t.coverFolder = cover != nil ? true : nil
                 out.append(t)
             }
         }
-        // A4 到了 20000 个文件夹上限还没列完的：保留原来的歌，不删
-        for (_, n) in queue { skipped.insert(Self.dirKey(n)) }
-        return (out, mvOut, newStamps, skipped, artistMotionByDir596, artistTallDirs596)
+        // A4 到了 20000 个文件夹上限还没列完的：保留原来的歌，不删（933 超限明说，不算移除）
+        let hitLimit933 = listed >= 20000 && queueHead935 < queue.count
+        for (_, n) in queue[queueHead935...] { skipped.insert(Self.dirKey(n)) }
+        return (out, mvOut, newStamps, skipped, artistMotionByDir596, artistTallDirs596, failedDirs933, hitLimit933)
     }
 
     /// 1.23.147：同名 .lrc 先精确匹配，不行再按「去掉曲序号、空格、标点、大小写」后的名字匹配
@@ -1163,9 +1611,12 @@ final class MusicStore: ObservableObject {
         pass855(ttml, exact: true)
         return d
     }
+    private static let lyricPrefixRe935 = try! NSRegularExpression(pattern: #"^\s*(cd\s*\d+\s*[-_.]?\s*)?\d{1,3}\s*[-_.、)）\]]*\s*"#)
     static func lyricKey(_ name: String) -> String {
         var s = name.lowercased().precomposedStringWithCompatibilityMapping
-        if let r = s.range(of: #"^\s*(cd\s*\d+\s*[-_.]?\s*)?\d{1,3}\s*[-_.、)）\]]*\s*"#, options: .regularExpression), r.upperBound < s.endIndex { s.removeSubrange(r) }
+        // 935 预编译正则（原 range(of:.regularExpression) 每文件现编译）
+        if let m = lyricPrefixRe935.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+           let r = Range(m.range, in: s), r.upperBound < s.endIndex { s.removeSubrange(r) }
         return String(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
     }
     static func lyric(for a: RemoteFile, in d: [String: RemoteFile]) -> RemoteFile? {
@@ -1184,11 +1635,19 @@ final class MusicStore: ObservableObject {
     /// 897 动态封面命名归一：小写、_/-/. 换空格、并空格
     /// （tall_animated_artwork / square-animated-artwork / square animated artwork 同一口径）
     static func motionName897(_ s: String) -> String {
-        s.lowercased()
-            .replacingOccurrences(of: "_", with: " ")
-            .replacingOccurrences(of: "-", with: " ")
-            .replacingOccurrences(of: ".", with: " ")
-            .split(separator: " ").joined(separator: " ")
+        // 935 单遍归一（原三次 replacingOccurrences + split + joined，每视频/每目录都跑），结果同口径
+        var out935 = ""
+        out935.reserveCapacity(s.count)
+        var pendingSpace935 = false
+        for c in s.lowercased() {
+            if c == " " || c == "_" || c == "-" || c == "." {
+                if !out935.isEmpty { pendingSpace935 = true }
+            } else {
+                if pendingSpace935 { out935.append(" "); pendingSpace935 = false }
+                out935.append(c)
+            }
+        }
+        return out935
     }
 
     /// 897 动态封面类文件名：cover/folder/front/albumart 等封面名，
@@ -1237,8 +1696,13 @@ final class MusicStore: ObservableObject {
             if artist { return tall ? 0 : square ? 1 : 2 }
             return tall ? 2 : square ? 1 : 0
         }
-        return files.filter { isMotionCoverFile($0) }
-            .sorted { rank($0) < rank($1) }.first
+        // 935 rank 每文件只算一次取最小（原排序比较器里反复归一文件名）
+        var best935: (Int, RemoteFile)?
+        for f in files where isMotionCoverFile(f) {
+            let r = rank(f)
+            if best935 == nil || r < best935!.0 { best935 = (r, f) }
+        }
+        return best935?.1
     }
 
     /// 596 曲目目录的祖先目录（不含专辑目录本身）里就近找歌手动态海报；
@@ -1259,21 +1723,33 @@ final class MusicStore: ObservableObject {
     private func saveMotion(_ p: SourceProvider, _ f: RemoteFile) async -> String? {
         let name = Hash.md5(p.source.id.uuidString + f.id + "\(f.meta["mtime"] ?? "")") + "." + f.ext
         let url = coversDir.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: url.path) { return name }
+        let dir935 = coversDir
+        // 935 存在检查+写盘后台（原主线程文件 IO，扫描每目录都跑）
+        let exists935 = await Task.detached(priority: .utility) { FileManager.default.fileExists(atPath: url.path) }.value
+        if exists935 { return name }
         guard let d = try? await p.fetchData(f), d.count > 1000 else { return nil }
-        try? FileManager.default.createDirectory(at: coversDir, withIntermediateDirectories: true)
-        return (try? d.write(to: url)) != nil ? name : nil
+        let ok935 = await Task.detached(priority: .utility) { () -> Bool in
+            try? FileManager.default.createDirectory(at: dir935, withIntermediateDirectories: true)
+            return (try? d.write(to: url)) != nil
+        }.value
+        return ok935 ? name : nil
     }
 
     private func saveCover(_ p: SourceProvider, _ f: RemoteFile) async -> String? {
         let name = Hash.md5(p.source.id.uuidString + f.id) + ".jpg"
         let url = coversDir.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: url.path) { return name }
-        guard let d = try? await p.fetchData(f), let img = UIImage(data: d) else { return nil }
-        let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
-        guard let jpg = small.jpegData(compressionQuality: 0.85) else { return nil }
-        try? jpg.write(to: url)
-        return name
+        let exists935 = await Task.detached(priority: .utility) { FileManager.default.fileExists(atPath: url.path) }.value
+        if exists935 { return name }
+        guard let d = try? await p.fetchData(f) else { return nil }
+        // 935 ImageIO 缩略图后台解码+编码+写盘：原主线程 UIImage 整图解码+缩图+JPEG 编码+写盘，
+        // 扫描每目录/每首同名图都卡主线程
+        let ok935 = await Task.detached(priority: .utility) { () -> Bool in
+            guard let jpg = MusicStore.shrinkArt(d) else { return false }
+            // 941 写盘失败不返回文件名：原照常返回，曲目封面指向不存在的
+            // 文件且签名落盘，之后永不重抓
+            return (try? jpg.write(to: url)) != nil
+        }.value
+        return ok935 ? name : nil
     }
 
     static func fit(_ s: CGSize, _ m: CGFloat) -> CGSize {
@@ -1288,15 +1764,32 @@ final class MusicStore: ObservableObject {
         applyTags(id, t, artOverrides: false, persist: true)
     }
 
+    private var applyTagsChain935: Task<Void, Never>?
     /// artOverrides：标签里的封面替换文件夹里猜的图（手动选的封面不动）。单首（播放时）用。
     func applyTags(_ id: String, _ g: FileTags, artOverrides: Bool, persist: Bool) {
         if let o = MusicStore.store(ofTrack: id), o !== self { o.applyTags(id, g, artOverrides: artOverrides, persist: persist); return }
+        // 935 封面缩图放后台（原播放切歌时主线程 ImageIO 缩图）；链式排队保持多次调用顺序，
+        // 无封面的调用若排在有封面之后也走链，不被旧标签覆盖
+        if g.art != nil || applyTagsChain935 != nil {
+            let prev935 = applyTagsChain935
+            applyTagsChain935 = Task { [weak self] in
+                await prev935?.value
+                var g2 = g
+                if let a = g.art {
+                    g2.art = await Task.detached(priority: .utility) { MusicStore.shrinkArt(a) }.value
+                }
+                self?.applyTagsNow935(id, g2, artOverrides: artOverrides, persist: persist)
+            }
+            return
+        }
+        applyTagsNow935(id, g, artOverrides: artOverrides, persist: persist)
+    }
+    private func applyTagsNow935(_ id: String, _ g: FileTags, artOverrides: Bool, persist: Bool) {
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[i]
         let oldKey = t.albumKey
-        var g = g
-        if let a = g.art { g.art = Self.shrinkArt(a) }
-        Self.merge(&t, g, artOverrides: artOverrides, covers: coversDir)
+        var knownCovers935 = Set<String>()
+        Self.merge(&t, g, artOverrides: artOverrides, covers: coversDir, knownCovers935: &knownCovers935)
         guard t != tracks[i] else { return }
         var all = tracks
         all[i] = t
@@ -1320,7 +1813,9 @@ final class MusicStore: ObservableObject {
     }
 
     /// 把标签写进一首歌（不碰 tracks 数组）。g.art 要先用 shrinkArt 缩好。
-    private static func merge(_ t: inout MusicTrack, _ g: FileTags, artOverrides: Bool, covers coverDir: URL) {
+    /// 935 knownCovers：本批已确认落盘的封面名，同专辑后续曲目不再逐首 stat/写同一文件
+    private static func merge(_ t: inout MusicTrack, _ g: FileTags, artOverrides: Bool, covers coverDir: URL,
+                              knownCovers935: inout Set<String>) {
         if let v = g.rgTrack { t.rgTrack = v }
         if let v = g.rgAlbum { t.rgAlbum = v }
         if let v = g.rgTrackPeak { t.rgTrackPeak = v }
@@ -1329,8 +1824,13 @@ final class MusicStore: ObservableObject {
             // 分轨的歌名 / 曲序来自 CUE；整轨文件的标签只取封面
             if let jpg = g.art, t.coverManual != true, t.cover == nil || t.coverFolder == true {
                 let name = Hash.md5("art:" + t.albumKey) + ".jpg"
-                let url = coverDir.appendingPathComponent(name)
-                if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil { t.cover = name; t.coverFolder = nil }
+                if knownCovers935.contains(name) { t.cover = name; t.coverFolder = nil }
+                else {
+                    let url = coverDir.appendingPathComponent(name)
+                    if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil {
+                        t.cover = name; t.coverFolder = nil; knownCovers935.insert(name)
+                    }
+                }
             }
             t.tagged = true
             return
@@ -1356,8 +1856,13 @@ final class MusicStore: ObservableObject {
         if let v = g.artists { t.artistsTag = v }
         if let jpg = g.art, t.coverManual != true, t.cover == nil || artOverrides || t.coverFolder == true {
             let name = Hash.md5("art:" + t.albumKey) + ".jpg"
-            let url = coverDir.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil { t.cover = name; t.coverFolder = nil }
+            if knownCovers935.contains(name) { t.cover = name; t.coverFolder = nil }
+            else {
+                let url = coverDir.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil {
+                    t.cover = name; t.coverFolder = nil; knownCovers935.insert(name)
+                }
+            }
         }
         t.tagged = true
     }
@@ -1372,11 +1877,16 @@ final class MusicStore: ObservableObject {
             groups[all[i].folderId.uuidString + "|" + (all[i].dir ?? "") + "|" + c, default: []].append(i)
         }
         var n = 0
+        var artNameCache935: [String: String] = [:]   // 935 albumKey→标签封面名缓存，原逐首 md5
         for (_, ids) in groups where ids.count > 1 {
             // 同一张图被不同专辑共用 = 文件夹猜的（标签封面按专辑起名，不会跨专辑共用）
             guard Set(ids.map { all[$0].albumKey }).count >= 2 else { continue }
             for j in ids where all[j].coverFolder == true || folder == nil {
-                if all[j].cover == Hash.md5("art:" + all[j].albumKey) + ".jpg" { continue }
+                let key935 = all[j].albumKey
+                let artName935 = artNameCache935[key935] ?? {
+                    let v = Hash.md5("art:" + key935) + ".jpg"; artNameCache935[key935] = v; return v
+                }()
+                if all[j].cover == artName935 { continue }
                 all[j].cover = nil; all[j].coverFolder = true; n += 1
             }
         }
@@ -1394,37 +1904,43 @@ final class MusicStore: ObservableObject {
     }
 
     /// 读标签批量写回：一次替换整个数组，界面只刷新一次（以前每首都刷新，八千首会卡死）
-    private func commitTags(_ batch: [(String, FileTags)], folder: UUID) {
-        guard !batch.isEmpty else { return }
-        var all = tracks
-        var pos: [String: Int] = [:]
-        for (i, t) in all.enumerated() where t.folderId == folder { pos[t.id] = i }
-        let spoken = (folders.first { $0.id == folder }?.k ?? .music).spoken
-        // 1.23.33：同文件夹里多数文件判定的老编码（GBK / Big5），其余老标签也按它重试
-        var encCount = folderEnc[folder] ?? [:]
-        for (_, g) in batch { if let e = g.legacyEnc { encCount[e, default: 0] += 1 } }
-        folderEnc[folder] = encCount
-        let major = encCount.max { $0.value < $1.value }?.key
-        for (id, g0) in batch {
-            guard let i = pos[id] else { continue }
-            var g = g0
-            if let major { MusicTagReader.redecode(&g, as: major) }
-            let keep = (all[i].album, all[i].albumArtist, all[i].disc)
-            Self.merge(&all[i], g, artOverrides: false, covers: coversDir)
-            // 有声书 / 播客：标签里的专辑名不拆书，仍按文件夹归成一本
-            if spoken { all[i].album = keep.0; all[i].albumArtist = keep.1; all[i].disc = keep.2 }
-        }   // 文件夹里的封面图优先
-        tracks = all
+    /// 935 中间批只合并标签一次发布；专辑归并/散装封面清理/同专辑补封面推迟到 final 一次做完
+    /// （原每批 400 首整表发布三次 + 全库归并一遍，5000 首读标签连发十余轮）
+    private func commitTags(_ batch: [(String, FileTags)], folder: UUID, final935: Bool = true) {
+        if !batch.isEmpty {
+            var all = tracks
+            var pos: [String: Int] = [:]
+            for (i, t) in all.enumerated() where t.folderId == folder { pos[t.id] = i }
+            let spoken = (folders.first { $0.id == folder }?.k ?? .music).spoken
+            // 1.23.33：同文件夹里多数文件判定的老编码（GBK / Big5），其余老标签也按它重试
+            var encCount = folderEnc[folder] ?? [:]
+            for (_, g) in batch { if let e = g.legacyEnc { encCount[e, default: 0] += 1 } }
+            folderEnc[folder] = encCount
+            let major = encCount.max { $0.value < $1.value }?.key
+            var knownCovers935 = Set<String>()
+            for (id, g0) in batch {
+                guard let i = pos[id] else { continue }
+                var g = g0
+                if let major { MusicTagReader.redecode(&g, as: major) }
+                let keep = (all[i].album, all[i].albumArtist, all[i].disc)
+                Self.merge(&all[i], g, artOverrides: false, covers: coversDir, knownCovers935: &knownCovers935)
+                // 有声书 / 播客：标签里的专辑名不拆书，仍按文件夹归成一本
+                if spoken { all[i].album = keep.0; all[i].albumArtist = keep.1; all[i].disc = keep.2 }
+            }   // 文件夹里的封面图优先
+            tracks = all
+        }
+        guard final935 else { return }
         applyGrouping()
-        all = tracks
-        Self.dropMixedFolderCovers(&all, folder: folder)
+        var all = tracks
+        let dropped935 = Self.dropMixedFolderCovers(&all, folder: folder)
         // 同专辑没读到封面的歌用读到的封面
         var covers: [String: String] = [:]
         for t in all where t.folderId == folder { if let c = t.cover, covers[t.albumKey] == nil { covers[t.albumKey] = c } }
+        var filled935 = 0
         for i in all.indices where all[i].folderId == folder && all[i].cover == nil {
-            if let c = covers[all[i].albumKey] { all[i].cover = c }
+            if let c = covers[all[i].albumKey] { all[i].cover = c; filled935 += 1 }
         }
-        tracks = all
+        if dropped935 > 0 || filled935 > 0 { tracks = all }
     }
 
     /// 手动「重新读取标签」
@@ -1494,20 +2010,38 @@ final class MusicStore: ObservableObject {
     private func mvTagPass(_ folder: MusicFolder, provider p: SourceProvider) async {
         let need = mvs.filter { $0.folderId == folder.id && !$0.tagged && ["mp4", "m4v", "mov"].contains($0.file.ext) }
         guard !need.isEmpty else { return }
+        // 935 批量发布：原逐支 MV 下标赋值触发 @Published 整页刷新 + firstIndex 线性扫 O(M²)；
+        // 现 id 索引一次、攒 100 支一次整表发布，停止时先刷已读结果（口径同原逐支写回）
+        var pos935: [String: Int] = [:]
+        for (i, t) in mvs.enumerated() where pos935[t.id] == nil { pos935[t.id] = i }
+        var pending935: [(String, FileTags?)] = []
+        func flush935() {
+            guard !pending935.isEmpty else { return }
+            var all = mvs
+            for (id, g) in pending935 {
+                let i: Int?
+                if let j = pos935[id], j < all.count, all[j].id == id { i = j }
+                else { i = all.firstIndex(where: { $0.id == id }) }
+                guard let i else { continue }
+                all[i].tagged = true
+                if let v = g?.title?.trimmed, !v.isEmpty { all[i].title = v }
+                if let v = g?.artist?.trimmed, !v.isEmpty { all[i].artist = v }
+                if let v = g?.year { all[i].year = v }
+                if let v = g?.duration, v > 0 { all[i].duration = v }
+            }
+            pending935 = []
+            mvs = all
+        }
         var done = 0
         for t in need {
-            if stopped(folder.id) { return }
+            if stopped(folder.id) { flush935(); return }
             done += 1
             if done % 5 == 0 { scanning = "\(folder.title)（读取 MV 标签 \(done)/\(need.count)）" }
-            let f = t.file
-            let g = await MusicTagReader.readSmallArt(p, f, wantArt: false)
-            guard let i = mvs.firstIndex(where: { $0.id == t.id }) else { continue }
-            mvs[i].tagged = true
-            if let v = g?.title?.trimmed, !v.isEmpty { mvs[i].title = v }
-            if let v = g?.artist?.trimmed, !v.isEmpty { mvs[i].artist = v }
-            if let v = g?.year { mvs[i].year = v }
-            if let v = g?.duration, v > 0 { mvs[i].duration = v }
+            let g = await MusicTagReader.readSmallArt(p, t.file, wantArt: false)
+            pending935.append((t.id, g))
+            if pending935.count >= 100 { flush935() }
         }
+        flush935()
         save()
     }
 
@@ -1524,6 +2058,7 @@ final class MusicStore: ObservableObject {
         guard !todo.isEmpty else { return 0 }
         var done = 0, got = 0
         var pending: [(String, FileTags)] = []
+        var committedAny935 = false
         var lastCommit = Date()
         let fid = folder.id
         await withTaskGroup(of: (String, FileTags?).self) { g in
@@ -1542,13 +2077,13 @@ final class MusicStore: ObservableObject {
                 if done % 10 == 0 || done == todo.count { scanning = "\(folder.title)（读取标签 \(done)/\(todo.count)）" }
                 // 每 400 首或 15 秒写回一次
                 if (pending.count >= 400 || (!pending.isEmpty && Date().timeIntervalSince(lastCommit) > 15)) && !MenuGate.isOpen {
-                    commitTags(pending, folder: fid); pending = []; lastCommit = Date()
+                    commitTags(pending, folder: fid, final935: false); pending = []; committedAny935 = true; lastCommit = Date()
                 }
                 if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil || t.coverFolder == true; g.addTask(priority: .utility) { (nid, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
             }
         }
         guard !stopped(fid) else { lastResult = "「\(folder.title)」已移除，读取标签已停止"; return got }
-        commitTags(pending, folder: fid)
+        if !pending.isEmpty || committedAny935 { commitTags(pending, folder: fid, final935: true) }
         folderEnc[fid] = nil
         save()
         return got
@@ -1589,17 +2124,18 @@ final class MusicStore: ObservableObject {
 
     func setAlbumCover(_ key: String, data d: Data, manual: Bool) -> Bool {
         if let o = MusicStore.store(ofAlbum: key), o !== self { return o.setAlbumCover(key, data: d, manual: manual) }
-        guard let img = UIImage(data: d) else { return false }
-        let small = img.preparingThumbnail(of: Self.fit(img.size, 600)) ?? img
-        guard let jpg = small.jpegData(compressionQuality: 0.85) else { return false }
+        // 935 ImageIO 缩略图代替整图解码（同步 API 保留，手动选封面单次）
+        guard let jpg = Self.shrinkArt(d) else { return false }
         let name = Hash.md5("web:" + key + String(Date().timeIntervalSince1970)) + ".jpg"
         do { try jpg.write(to: coversDir.appendingPathComponent(name)) } catch { return false }
+        // 935 一次整表发布（原逐首下标赋值，每首触发 tracks didSet 全套失效）
+        var all = tracks
         var changed = false
-        for j in tracks.indices where tracks[j].albumKey == key && (manual || tracks[j].cover == nil) {
-            tracks[j].cover = name; changed = true
-            if manual { tracks[j].coverManual = true }
+        for j in all.indices where all[j].albumKey == key && (manual || all[j].cover == nil) {
+            all[j].cover = name; changed = true
+            if manual { all[j].coverManual = true }
         }
-        if changed { save() }
+        if changed { tracks = all; save() }
         return changed
     }
 
@@ -1622,8 +2158,13 @@ final class MusicStore: ObservableObject {
 
     static func clean(_ s: String) -> String {
         var t = s
-        t = junk.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
-        t = yearRe.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
+        // 935 快路径：无括号不跑 junk 正则、开头非数字/括号不跑 yearRe（结果不变）
+        if t.contains(where: { "[(【（".contains($0) }) {
+            t = junk.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
+        }
+        if let first935 = t.first(where: { !$0.isWhitespace }), first935.isNumber || first935 == "[" || first935 == "(" {
+            t = yearRe.stringByReplacingMatches(in: t, range: NSRange(t.startIndex..., in: t), withTemplate: "")
+        }
         t = t.replacingOccurrences(of: "_", with: " ").trimmed
         return t.isEmpty ? s : t
     }
@@ -1631,7 +2172,10 @@ final class MusicStore: ObservableObject {
     /// 歌所在子文件夹（相对音乐库文件夹）；最后一层是 CD1 / Disc 2 / 碟1 时算到上一层，同一张专辑的各碟归在一起
     static func dirKey(_ names: [String]) -> String {
         var d = names
-        if let last = d.last, groups(discRe, last.trimmed) != nil { d.removeLast() }
+        // 935 快路径：末层不以 cd/disc/disk/碟 开头不跑正则
+        if let last = d.last?.trimmed.lowercased(),
+           last.hasPrefix("cd") || last.hasPrefix("disc") || last.hasPrefix("disk") || last.hasPrefix("碟"),
+           groups(discRe, last) != nil { d.removeLast() }
         return "/" + d.joined(separator: "/")
     }
 
@@ -1640,38 +2184,50 @@ final class MusicStore: ObservableObject {
         return (1..<m.numberOfRanges).map { i in Range(m.range(at: i), in: s).map { String(s[$0]) } ?? "" }
     }
 
-    /// 有声书 / 播客：音乐库文件夹下的第一层子文件夹是一本书，再往下的「第一季 / 第二季 / 1 / 2」只是分卷，不拆成几本
-    static func bookify(_ t: inout MusicTrack, names: [String], rootName: String, rootDir: String?) {
+    /// 935 书籍目录上下文（同目录只算一次，原 bookify 每集重跑 parse 整套正则）
+    struct BookCtx935 { var album: String; var albumArtist: String; var year: Int?; var disc: Int? }
+    static func bookContext935(names: [String], rootName: String, rootDir: String?) -> BookCtx935 {
         // 音乐库直接加的是这本书的文件夹（下面就是 Season 1 / 第一季 / 1 …）：书名用库文件夹名
         if names.isEmpty || isVolumeDir(names[0]) {
-            t.album = clean(rootName)
-            t.albumArtist = "未知歌手"
-            t.disc = names.first.flatMap { volumeNumber($0) }
-            return
+            return BookCtx935(album: clean(rootName), albumArtist: "未知歌手", year: nil,
+                              disc: names.first.flatMap { volumeNumber($0) })
         }
         // 作者只从文件夹名推断：文件名「歌名 - 歌手」会把每首拆成一本（1.23.27）
-        var plain = t.file
-        plain.name = "x." + t.file.ext
-        let book = Self.parse(plain, names: Array(names.prefix(1)), rootName: rootName, rootDir: rootDir)
-        t.album = book.album
-        t.albumArtist = book.artist
-        t.year = book.year ?? t.year
-        t.disc = names.count > 1 ? volumeNumber(names[1]) : nil
+        let ctx = dirParse935(names: Array(names.prefix(1)), rootName: rootName, rootDir: rootDir)
+        return BookCtx935(album: ctx.album, albumArtist: ctx.artist ?? "未知歌手", year: ctx.year,
+                          disc: names.count > 1 ? volumeNumber(names[1]) : nil)
+    }
+    static func applyBook935(_ t: inout MusicTrack, ctx: BookCtx935) {
+        t.album = ctx.album
+        t.albumArtist = ctx.albumArtist
+        if let y = ctx.year { t.year = y }
+        t.disc = ctx.disc
+    }
+    /// 有声书 / 播客：音乐库文件夹下的第一层子文件夹是一本书，再往下的「第一季 / 第二季 / 1 / 2」只是分卷，不拆成几本
+    static func bookify(_ t: inout MusicTrack, names: [String], rootName: String, rootDir: String?) {
+        applyBook935(&t, ctx: bookContext935(names: names, rootName: rootName, rootDir: rootDir))
     }
 
     /// 「Season 1」「S02」「第一季」「第2部」「卷三」「上部」「1」「CD2」这类分卷文件夹
+    private static let volumeRe935: [NSRegularExpression] = [
+        try! NSRegularExpression(pattern: #"^\d{1,3}$"#),
+        try! NSRegularExpression(pattern: #"^(season|s|vol|volume|part|cd|disc|disk)[\s._-]*\d{1,3}$"#),
+        try! NSRegularExpression(pattern: #"^第?[\d一二两三四五六七八九十]{1,3}\s*[季部卷册篇辑期]"#),
+    ]
     static func isVolumeDir(_ name: String) -> Bool {
         let s = name.trimmed.lowercased()
-        if s.range(of: #"^\d{1,3}$"#, options: .regularExpression) != nil { return true }
-        if s.range(of: #"^(season|s|vol|volume|part|cd|disc|disk)[\s._-]*\d{1,3}$"#, options: .regularExpression) != nil { return true }
-        if s.range(of: #"^第?[\d一二两三四五六七八九十]{1,3}\s*[季部卷册篇辑期]"#, options: .regularExpression) != nil { return true }
+        // 935 预编译正则（原三条 range(of:.regularExpression) 每目录现编译）
+        let ns935 = NSRange(s.startIndex..., in: s)
+        if volumeRe935.contains(where: { $0.firstMatch(in: s, range: ns935) != nil }) { return true }
         return ["上", "中", "下", "上部", "中部", "下部", "上册", "下册", "上卷", "下卷"].contains(s)
     }
 
     /// 「第二季」「S02」「2」「卷三」→ 2 / 2 / 2 / 3；认不出返回 nil
+    private static let volumeNumRe935 = try! NSRegularExpression(pattern: #"\d{1,3}"#)
     static func volumeNumber(_ name: String) -> Int? {
         let s = name.trimmed
-        if let r = s.range(of: #"\d{1,3}"#, options: .regularExpression), let n = Int(s[r]) { return n }
+        if let m = volumeNumRe935.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+           let r = Range(m.range, in: s), let n = Int(s[r]) { return n }
         let map: [Character: Int] = ["一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10]
         var v = 0, cur = 0, found = false
         for ch in s {
@@ -1685,7 +2241,10 @@ final class MusicStore: ObservableObject {
         return found ? v + cur : nil
     }
 
-    static func parse(_ f: RemoteFile, names: [String], rootName: String, rootDir: String? = nil) -> MusicTrack {
+    /// 935 目录级解析上下文：同目录文件的专辑/歌手/年份/碟号只算一次
+    /// （原 parse 每文件重跑 clean/indexRe/dateTail 等整套正则，扫描主线程大头）
+    struct DirParse935 { var artist: String?; var album: String; var year: Int?; var disc: Int?; var dirsEmpty: Bool }
+    static func dirParse935(names: [String], rootName: String, rootDir: String?) -> DirParse935 {
         var dirs = names
         var disc: Int?
         if let last = dirs.last, let g = groups(discRe, last.trimmed) { disc = Int(g[1]); dirs.removeLast() }
@@ -1714,20 +2273,28 @@ final class MusicStore: ObservableObject {
         } else {
             album = clean(rootName)
         }
+        return DirParse935(artist: artist, album: album, year: year, disc: disc, dirsEmpty: dirs.isEmpty)
+    }
+    static func parse935(_ f: RemoteFile, ctx: DirParse935) -> MusicTrack {
+        var artist = ctx.artist
         var title = f.baseName.trimmed
         var track: Int?
-        if let g = groups(trackRe, title) { track = Int(g[0]); title = g[1].trimmed }
+        // 935 快路径：标题不以数字开头不跑 trackRe
+        if title.first?.isNumber == true, let g = groups(trackRe, title) { track = Int(g[0]); title = g[1].trimmed }
         if let r = title.range(of: " - ") {
             let left = String(title[..<r.lowerBound]).trimmed, right = String(title[r.upperBound...]).trimmed
             if !right.isEmpty {
-                if artist == nil || dirs.isEmpty { artist = left }
+                if artist == nil || ctx.dirsEmpty { artist = left }
                 title = right
             }
         }
-        var t = MusicTrack(id: f.id, sourceId: UUID(), folderId: UUID(), file: f, title: title, artist: artist ?? "未知歌手", album: album,
-                           track: track, disc: disc)
-        t.year = year
+        var t = MusicTrack(id: f.id, sourceId: UUID(), folderId: UUID(), file: f, title: title, artist: artist ?? "未知歌手", album: ctx.album,
+                           track: track, disc: ctx.disc)
+        t.year = ctx.year
         return t
+    }
+    static func parse(_ f: RemoteFile, names: [String], rootName: String, rootDir: String? = nil) -> MusicTrack {
+        parse935(f, ctx: dirParse935(names: names, rootName: rootName, rootDir: rootDir))
     }
 
     static func track(emby f: RemoteFile, source s: MediaSource, folder: MusicFolder) -> MusicTrack {

@@ -161,6 +161,8 @@ final class DanmakuStore: ObservableObject {
     @Published var candidates: [DanmakuCandidate] = []
     @Published var current: DanmakuCandidate?
     @Published var searching = false
+    /// 933 手动选源结果（成功/失败），播放页据此弹提示，不再后台无声
+    @Published var manualNotice933: String?
     private var loadedFor: String?
     private var request: PlayRequest?
     private var manualPick904: String?   // 904 手动选源在途：自动 load 不抢/不覆盖
@@ -247,10 +249,12 @@ final class DanmakuStore: ObservableObject {
             }
             comments = cs
             status = cs.isEmpty ? "这一集暂无弹幕" : "已加载 \(cs.count) 条弹幕"
+            if remember { manualNotice933 = status }
         } catch {
             guard gen == chooseGen904 else { return }
             manualPick904 = nil
             status = "弹幕源加载失败：\(error.localizedDescription)"
+            if remember { manualNotice933 = status }
             // 手动选源失败且还没自动匹配过：回落自动匹配，不把结果丢光
             if loadedFor != key, DanmakuPrefs.enabled { await load(r) }
         }
@@ -259,7 +263,10 @@ final class DanmakuStore: ObservableObject {
     struct SearchGroup: Identifiable { let id = UUID(); let base: String; let hits: [DanmakuAPI.AnimeHit] }
 
     /// 搜索 sheet: "折月亮 S01E01" / "折月亮 第1集" / "折月亮".
-    func search(_ q: String) async -> [SearchGroup] {
+    func search(_ q: String) async -> [SearchGroup] { await search933(q).groups }
+
+    /// 933 搜索失败与真没结果分开：每个已配置来源失败都明说，不再装没搜到
+    func search933(_ q: String) async -> (groups: [SearchGroup], failure: String?) {
         var anime = q.trimmingCharacters(in: .whitespaces), ep: Int?
         for pat in ["\\s*[Ss]\\d+[Ee](\\d+)\\s*$", "\\s*[Ee][Pp]?(\\d+)\\s*$", "\\s*第\\s*(\\d+)\\s*[集话話]\\s*$"] {
             if let re = try? NSRegularExpression(pattern: pat), let m = re.firstMatch(in: anime, range: NSRange(anime.startIndex..., in: anime)),
@@ -268,10 +275,18 @@ final class DanmakuStore: ObservableObject {
             }
         }
         var out: [SearchGroup] = []
+        var failures933: [String] = []
         for base in DanmakuPrefs.activeBases {
-            if let hits = try? await DanmakuAPI.search(base, anime: anime, episode: ep), !hits.isEmpty { out.append(SearchGroup(base: base, hits: hits)) }
+            do {
+                let hits = try await DanmakuAPI.search(base, anime: anime, episode: ep)
+                if !hits.isEmpty { out.append(SearchGroup(base: base, hits: hits)) }
+            } catch {
+                failures933.append("\(DanmakuPrefs.name(base))：\(error.localizedDescription)")
+            }
         }
-        return out
+        if failures933.isEmpty { return (out, nil) }
+        let msg933 = failures933.joined(separator: "；")
+        return (out, out.isEmpty ? "弹幕搜索失败：\(msg933)" : "部分弹幕来源搜索失败：\(msg933)")
     }
 
     /// What the 搜索 box starts with: 片名 S01E01.
@@ -564,6 +579,8 @@ struct DanmakuSearchView: View {
     @State private var groups: [DanmakuStore.SearchGroup] = []
     @State private var busy = false
     @State private var searched = false
+    @State private var searchError933: String?
+    @State private var searchGen933 = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -618,7 +635,11 @@ struct DanmakuSearchView: View {
                             }
                         }
                     }
-                    if searched, !busy, groups.isEmpty {
+                    if let searchError933, !busy {
+                        Text(searchError933)
+                            .font(.subheadline).foregroundStyle(.red.opacity(0.85))
+                            .frame(maxWidth: .infinity).padding(.top, 30).padding(.horizontal, 12)
+                    } else if searched, !busy, groups.isEmpty {
                         Text(DanmakuPrefs.activeBases.isEmpty ? "还没有弹幕来源，去 设置 › 弹幕 › 编辑来源 添加" : "没搜到，换个片名试试")
                             .font(.subheadline).foregroundStyle(.black.opacity(0.55)).frame(maxWidth: .infinity).padding(.top, 30)
                     }
@@ -640,8 +661,21 @@ struct DanmakuSearchView: View {
     private func run() {
         let s = q.trimmingCharacters(in: .whitespaces)
         guard !s.isEmpty else { return }
+        // 933 新搜索先清旧结果防误点，旧请求回来不覆盖
+        searchGen933 += 1
+        let gen933 = searchGen933
         busy = true
-        Task { groups = await store.search(s); busy = false; searched = true }
+        searched = false
+        searchError933 = nil
+        groups = []
+        Task {
+            let r = await store.search933(s)
+            guard gen933 == searchGen933 else { return }
+            groups = r.groups
+            searchError933 = r.failure
+            busy = false
+            searched = true
+        }
     }
 }
 

@@ -175,6 +175,7 @@ struct DetailView: View {
     @State private var editVersion: String?     // 版本 long-press › 编辑信息: that file only
     @State private var barsVisible = true
     @State private var confirmRemove = false
+    @State private var confirmDeleteDownload933 = false
     @State private var deleteVersion: LibraryFile?
     @State private var deleteError: String?
     @ObservedObject private var dl = DownloadStore.shared
@@ -309,6 +310,14 @@ struct DetailView: View {
             Button("取消", role: .cancel) {}
         }
         .sheet(isPresented: $showEdit, onDismiss: { editVersion = nil }) { if let item { EditInfoView(item: item, splitFileId: editVersion).sheetSize623(.large) } }
+        .confirmationDialog("删除下载？", isPresented: $confirmDeleteDownload933, titleVisibility: .visible) {
+            if let item {
+                Button("删除 \(downloadTargets(item).count) 个已下载文件", role: .destructive) {
+                    for f in downloadTargets(item) { dl.delete(f.id) }
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { Text("只删本机离线副本，媒体库和网盘文件不受影响。") }
         .confirmationDialog("从媒体库中移除？", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("移除", role: .destructive) { library.removeItem(library.resolve(itemId)); dismiss() }
         } message: { Text("网盘里的文件不会被删除，可在 设置 › 媒体库 里恢复。") }
@@ -321,6 +330,7 @@ struct DetailView: View {
         .sheet(isPresented: $showAllEpisodes) {
             if let item { AllEpisodesSheet(item: item, season: $season, play: { play($0, item) }).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
         }
+        .dynamicTypeSize(.large)   // 942 详情主干字号锁定（原搜索栈进锁、主页栈进不锁两张脸）
     }
 
     // MARK: hero
@@ -687,14 +697,26 @@ struct DetailView: View {
 
     private func versions(_ item: LibraryItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("版本").font(.title2.bold()).padding(.horizontal, 20)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("版本").font(.title2.bold())
+                // 933 点选/再点播放/下载口径写明，不再点卡无反应、下载下错版
+                Text("点选版本，再点一次播放；下载下的是选中的版本")
+                    .font(.caption).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+            }
+            .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(item.files) { f in
-                        let on = (pickedEp ?? item.files.first?.id) == f.id
-                        Button { withAnimation(.easeInOut(duration: 0.15)) { pickedEp = f.id } } label: {
+                        let on = (pickedEp ?? firstPlayable(item)?.id) == f.id
+                        Button {
+                            if pickedEp == f.id { play(f, item) }
+                            else { withAnimation(.easeInOut(duration: 0.15)) { pickedEp = f.id } }
+                        } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(f.file.name).font(.footnote.weight(.semibold)).lineLimit(2)
+                                HStack(spacing: 6) {
+                                    if on { Image(systemName: "play.circle.fill").font(.caption) }
+                                    Text(f.file.name).font(.footnote.weight(.semibold)).lineLimit(2)
+                                }
                                 Text([sources.source(f.sourceId)?.name ?? "", f.file.sizeText].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.caption2).foregroundStyle(.white.opacity(0.7))
                             }
@@ -970,8 +992,11 @@ struct DetailView: View {
                 }
                 Section {
                     let targets = downloadTargets(item)
-                    if !targets.isEmpty && targets.allSatisfy({ dl.isDownloaded($0.id) }) {
-                        Button(role: .destructive) { for f in targets { dl.delete(f.id) } } label: { Label("删除下载", systemImage: "trash") }
+                    if targets.isEmpty {
+                        Button {} label: { Label("没有可下载的文件", systemImage: "arrow.down.to.line") }
+                            .disabled(true)
+                    } else if targets.allSatisfy({ dl.isDownloaded($0.id) }) {
+                        Button(role: .destructive) { confirmDeleteDownload933 = true } label: { Label("删除下载", systemImage: "trash") }
                     } else if targets.contains(where: { dl.progress[$0.id] != nil }) {
                         Button { for f in targets { dl.cancel(f.id) } } label: { Label("取消下载", systemImage: "xmark.circle") }
                     } else {
@@ -1003,7 +1028,10 @@ struct DetailView: View {
     // MARK: menu helpers
 
     private func downloadTargets(_ item: LibraryItem) -> [LibraryFile] {
-        item.isTV ? item.episodes(season: season ?? item.seasons.first) : Array(item.files.prefix(1))
+        // 933 电影下载下选中的版本（原恒下第一个文件，选了别的版也下错）
+        if item.isTV { return item.episodes(season: season ?? item.seasons.first) }
+        if let f = firstPlayable(item) { return [f] }
+        return Array(item.files.prefix(1))
     }
 
     private func setWatched(_ item: LibraryItem, _ on: Bool) {
@@ -1029,17 +1057,27 @@ struct DetailView: View {
             if !active.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("正在下载 \(Int(active.reduce(0, +) / Double(active.count) * 100))%" + (active.count > 1 ? "（剩 \(active.count) 个）" : ""))
+                    Text(ids.allSatisfy { dl.queuedIds933.contains($0) }
+                         ? "下载排队中…"
+                         : "正在下载 \(Int(active.reduce(0, +) / Double(active.count) * 100))%" + (active.count > 1 ? "（剩 \(active.count) 个）" : ""))
                         .font(.footnote.monospacedDigit())
                 }
                 .padding(.horizontal, 16).frame(height: 40)
                 .glass(in: Capsule())
                 .padding(.bottom, 24)
-            } else if let e = dl.lastError {
+            } else if let e = dl.lastError,
+                      dl.lastErrorFileId933 == nil || item.files.contains(where: { $0.id == dl.lastErrorFileId933 }) {
+                // 933 下载失败只挂对应影片详情，不再任意详情都挂
                 Text(e).font(.footnote).lineLimit(2).padding(12)
                     .glass(in: RoundedRectangle(cornerRadius: 14))
                     .padding(.bottom, 24).padding(.horizontal, 16)
-                    .onTapGesture { dl.lastError = nil }
+                    .onTapGesture { dl.lastError = nil; dl.lastErrorFileId933 = nil }
+            } else if let note933 = dl.lastNotice933,
+                      dl.lastNoticeFileId933 == nil || item.files.contains(where: { $0.id == dl.lastNoticeFileId933 }) {
+                Text(note933).font(.footnote).lineLimit(2).padding(12)
+                    .glass(in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.bottom, 24).padding(.horizontal, 16)
+                    .onTapGesture { dl.lastNotice933 = nil; dl.lastNoticeFileId933 = nil }
             }
         }
     }
@@ -1085,7 +1123,20 @@ struct AllEpisodesSheet: View {
     let play: (LibraryFile) -> Void
     @Environment(\.dismiss) private var dismiss
 
+    /// 942 当前集：本季里最近播放且有进度的一集（Resume 真数据）；没有则无标识不假标
+    private func currentId942(_ eps: [LibraryFile]) -> String? {
+        eps.filter { Resume.get($0.id) > 10_000 && Resume.playedAt($0.id) != nil }
+            .max { (Resume.playedAt($0.id) ?? .distantPast) < (Resume.playedAt($1.id) ?? .distantPast) }?.id
+    }
+    private func progress942(_ ep: LibraryFile) -> Double {
+        let total = Resume.total(ep.id)
+        guard total > 0 else { return 0 }
+        return min(1, max(0, Double(Resume.get(ep.id)) / Double(total)))
+    }
+
     var body: some View {
+        let eps = item.episodes(season: season ?? item.seasons.first)
+        let cur942 = currentId942(eps)
         NavigationStack {
             List { Group {
                 if item.seasons.count > 1 {
@@ -1093,32 +1144,75 @@ struct AllEpisodesSheet: View {
                         ForEach(item.seasons, id: \.self) { Text(DetailView.seasonName($0)).tag($0) }
                     }
                     .pickerStyle(.menu)   // 1.23.162：季多时分段控件挤不下，改菜单
+                    .font(.system(size: 15))
+                } else {
+                    // 942 季信息行（预览口径 13 白 60%）
+                    Text("\(DetailView.seasonName(season ?? item.seasons.first ?? 1)) · 共 \(eps.count) 集")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.6))
                 }
-                ForEach(item.episodes(season: season ?? item.seasons.first)) { ep in
+                ForEach(eps) { ep in
                     Button {
                         dismiss()
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { play(ep) }   // let the sheet finish closing first
                     } label: {
                         HStack(spacing: 12) {
-                            EpisodeThumb(still: ep.still, backdrop: item.backdrop, poster: item.poster)
-                                .frame(width: 128, height: 72)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            // 942 缩略图 112×63 圆角 10，当前集白描边 2 + 正在播放胶囊 + 进度条（同 ATV 917）
+                            ZStack(alignment: .topLeading) {
+                                EpisodeThumb(still: ep.still, backdrop: item.backdrop, poster: item.poster)
+                                    .frame(width: 112, height: 63)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                if ep.id == cur942 {
+                                    Text("正在播放").font(.system(size: 11, weight: .medium))
+                                        .padding(.horizontal, 7).frame(height: 18)
+                                        .background(Capsule().fill(.black.opacity(0.6))).padding(6)
+                                }
+                                let prog = progress942(ep)
+                                if prog > 0 {
+                                    VStack { Spacer()
+                                        GeometryReader { g in
+                                            ZStack(alignment: .leading) {
+                                                Capsule().fill(.white.opacity(0.3))
+                                                Capsule().fill(.white).frame(width: g.size.width * prog)
+                                            }
+                                        }.frame(height: 3).padding(.horizontal, 8).padding(.bottom, 6)
+                                    }
+                                    .frame(width: 112, height: 63)
+                                }
+                            }
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(.white, lineWidth: ep.id == cur942 ? 2 : 0))
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(ep.episode.map { "第 \($0) 集" } ?? "未知集数").font(.subheadline.bold())
-                                Text(ep.episodeTitle ?? ep.file.name).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text(ep.episode.map { "第 \($0) 集" } ?? "未知集数").font(.system(size: 15, weight: .bold))
+                                Text(ep.episodeTitle ?? ep.file.name).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)).lineLimit(2)
                             }
                             Spacer(minLength: 0)
                         }
+                        .frame(minHeight: 87)   // 942 行高 87（预览口径）
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .listRowBackground(ep.id == cur942 ? Color.white.opacity(0.14) : Color.white.opacity(0.075))   // 942 当前集整行提亮
                 }
-            }.glassRows() }.glassPage()
-            .navigationTitle(item.title)
+            }.glassRows() }.videoSheet942(poster: Device.isPad ? (item.backdrop ?? item.poster) : (item.poster ?? item.backdrop))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(item.title).font(.system(size: 17, weight: .bold)).lineLimit(1)   // 942 标题 17 粗居中
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    // 942 完成玻璃胶囊高 38 字 15
+                    Button { dismiss() } label: {
+                        Text("完成").font(.system(size: 15))
+                            .padding(.horizontal, 16).frame(height: 38)
+                            .background(Capsule().fill(Color.white.opacity(0.12)))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.7))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
         .preferredColorScheme(.dark)
+        .dynamicTypeSize(.large)   // 942 字号锁定
     }
 }
 

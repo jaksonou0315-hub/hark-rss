@@ -91,14 +91,23 @@ struct VideoMorePanel: View {
     }
 
     private var panelBackground: some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .overlay(Color(red: 0.07, green: 0.07, blue: 0.09).opacity(0.72))
-            .environment(\.colorScheme, .dark)
-            .clipShape(UnevenRoundedRectangle(
-                topLeadingRadius: isLandscape ? 0 : 28,
-                topTrailingRadius: isLandscape ? 0 : 28))
-            .ignoresSafeArea()
+        // 942 液态玻璃 2.0：iOS 26 真 Glass.clear 深 tint（同 ATV 菜单 regular 玻璃口径），
+        // 旧系统才回退 ultraThinMaterial + 深罩；圆角 28 为 840 面板原值保留
+        let shape942 = UnevenRoundedRectangle(
+            topLeadingRadius: isLandscape ? 0 : 28,
+            topTrailingRadius: isLandscape ? 0 : 28)
+        return Group {
+            if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(Glass.clear.tint(Color.black.opacity(0.35)), in: shape942)
+            } else {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Color(red: 0.07, green: 0.07, blue: 0.09).opacity(0.72))
+                    .clipShape(shape942)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .ignoresSafeArea()
     }
 
     // MARK: 内容
@@ -107,7 +116,7 @@ struct VideoMorePanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("更多").font(.system(size: 18, weight: .bold))
+                    Text("更多").font(.system(size: 17, weight: .bold))   // 942 字阶收敛同选集标题 17
                     Spacer()
                     Button(action: close) {
                         Image(systemName: "xmark")
@@ -134,21 +143,29 @@ struct VideoMorePanel: View {
                 // 840 旧更多功能保留行
                 HStack(spacing: 8) {
                     if showEpisodeTiles851 {
-                        tile("backward.end", "上一集") { onPrev840(); close() }
+                        // 933 灰时写明无上下集，不只变暗
+                        tile("backward.end", hasPrev840 ? "上一集" : "无上一集") { onPrev840(); close() }
                             .disabled(!hasPrev840).opacity(hasPrev840 ? 1 : 0.4)
-                        tile("forward.end", "下一集") { onNext840(); close() }
+                        tile("forward.end", hasNext840 ? "下一集" : "无下一集") { onNext840(); close() }
                             .disabled(!hasNext840).opacity(hasNext840 ? 1 : 0.4)
                     }
                     tile("rectangle.portrait", "画面设置") { onDisplay840() }
-                    tile("pip", "画中画") { onPiP840(); close() }
+                    // 933 PiP 不可用原全亮假装可用：变暗，点按仍给原因（onPiP840 明说）
+                    tile("pip", pipUnavailable851 ? "画中画不可用" : "画中画") { onPiP840(); close() }
+                        .opacity(pipUnavailable851 ? 0.4 : 1)
                 }
                 .padding(.top, 8)
+                if pipUnavailable851 {
+                    Text("画中画当前不可用，点按查看原因")
+                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                        .padding(.top, 6)
+                }
 
                 // 片头片尾
                 HStack {
                     sectionTitle("跳过片头片尾")
                     Spacer()
-                    Text("自动跳过").font(.system(size: 12)).foregroundStyle(.white.opacity(0.78))   // C路Low 深底小字对比
+                    Text("自动跳过").font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))   // C路Low 深底小字对比
                     Toggle("", isOn: $state.autoSkip).labelsHidden().scaleEffect(0.8)
                         .tint(Color(red: 0.20, green: 0.78, blue: 0.35))
                 }
@@ -173,9 +190,9 @@ struct VideoMorePanel: View {
                 // 弹幕
                 Button(action: { onDanmakuSettings() }) {
                     HStack {
-                        Text("弹幕设置").font(.system(size: 14))
+                        Text("弹幕设置").font(.system(size: 15))
                         Spacer()
-                        Text(state.danmakuSummary).font(.system(size: 12)).foregroundStyle(.white.opacity(0.78))
+                        Text(state.danmakuSummary).font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))
                         Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.65))
                     }
@@ -203,12 +220,12 @@ struct VideoMorePanel: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 17))
-                Text(title).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(on ? .black : .white)
             .frame(maxWidth: .infinity)
             .frame(height: 62)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(on ? Color.white : Color.white.opacity(0.08)))
         }
         .buttonStyle(.plain)
@@ -225,12 +242,12 @@ struct VideoMorePanel: View {
             let on = state.sleepTimer != .off
             VStack(spacing: 5) {
                 Image(systemName: "timer").font(.system(size: 17))
-                Text(state.sleepTimer.label).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(state.sleepTimer.label).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(on ? .black : .white)
             .frame(maxWidth: .infinity)
             .frame(height: 62)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(on ? Color.white : Color.white.opacity(0.08)))
         }
     }
@@ -242,7 +259,7 @@ struct VideoMorePanel: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(title) · 点按设为当前")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.78))
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Text(value.wrappedValue.map(timeString) ?? "未设置")
@@ -252,7 +269,7 @@ struct VideoMorePanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .frame(height: 52)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.08)))
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -267,7 +284,7 @@ struct VideoMorePanel: View {
     private func segment(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: on ? .bold : .regular))
+                .font(.system(size: 13, weight: on ? .bold : .regular))
                 .foregroundStyle(on ? .black : .white.opacity(0.8))
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
@@ -279,7 +296,7 @@ struct VideoMorePanel: View {
     }
 
     private func sectionTitle(_ s: String) -> some View {
-        Text(s).font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+        Text(s).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.65))   // 942 分区题 13 同 ATV 副字档
     }
 
     private func timeString(_ t: Double) -> String {

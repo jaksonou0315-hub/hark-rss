@@ -256,11 +256,15 @@ struct CPPlayerScreen: View {
                 )
 
                 if vm.isLoading {
-                    ProgressView()
-                        .tint(.white)
-                        .scaleEffect(1.2)
-                        .padding(22)
-                        .glass(in: RoundedRectangle(cornerRadius: 18), tint: .black.opacity(0.18))
+                    // 933 缓冲层上移不盖中央播放/暂停键，并写明正在缓冲
+                    VStack(spacing: 8) {
+                        ProgressView().tint(.white).scaleEffect(1.2)
+                        Text("正在缓冲…").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 22).padding(.vertical, 16)
+                    .glass(in: RoundedRectangle(cornerRadius: 18), tint: .black.opacity(0.18))
+                    .offset(y: -120)
+                    .allowsHitTesting(false)
                 }
 
                 if let message = vm.statusMessage {
@@ -333,6 +337,10 @@ struct CPPlayerScreen: View {
             vm.cancelSleep840()
             vm.backend.stop()
             if !CPPlayerScreen.switching { OrientationLock.set(.portrait, force: .portrait) }
+        }
+        .onChange(of: vm.danmaku.manualNotice933) { _, note933 in
+            // 933 手动选弹幕源结果弹提示，不再后台无声（菜单/搜索页关了也看得到）
+            if let note933 { vm.statusMessage = note933 }
         }
         .onChange(of: vm.ended) { _, ended in
             guard ended, !CPPlayerScreen.switching else { return }

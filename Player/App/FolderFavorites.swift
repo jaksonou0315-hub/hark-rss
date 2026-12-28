@@ -333,6 +333,11 @@ struct FavoriteSourcesView: View {
     @State private var visible859 = false       // 881 本页在不在场（延时开选择器竞态判定）
     @State private var pendingPick859 = false   // 881 选择器待开：页不在场/弹窗没关净就等下次机会
     @State private var pendingRemove711: FavoriteFolder?   // 711 黄星移除先确认
+    @ObservedObject private var music931 = MusicStore.shared
+    @ObservedObject private var books931 = MusicStore.books
+    @ObservedObject private var reading931 = ReadingStore.shared
+    @ObservedObject private var fsync933 = FSyncBridge890.shared.engine   // 933 同步忙/失败在文件源页也可见
+    @State private var rescanBusy931: Int?   // 931 正在全部重扫的分段，防重复点叠任务
 
     /// 1.23.158：按网盘（文件源）分组，组内保持收藏顺序；值是 favs.items 的下标
     private var favGroups: [(UUID, [Int])] {
@@ -364,11 +369,11 @@ struct FavoriteSourcesView: View {
               Section {
                 Button {
                     toast = "正在重新扫描 \(f.title)…"
-                    Task { await library.rescanDir(source: s, dir: f.dir); toast = "已重新扫描 \(f.title)" }
+                    Task { toast = await library.rescanDir(source: s, dir: f.dir) }   // 933 真实结果，不假报完成
                 } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                 Button {
                     toast = "正在只扫新增 \(f.title)…"
-                    Task { await library.rescanDir(source: s, dir: f.dir, newOnly: true); toast = "已扫完新增 \(f.title)" }
+                    Task { toast = await library.rescanDir(source: s, dir: f.dir, newOnly: true) }
                 } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
                 ReadingAddMenu(source: s, dir: f.dir) { toast = $0 }
               }
@@ -403,6 +408,127 @@ struct FavoriteSourcesView: View {
         .overlay(Capsule().strokeBorder(SourceInk759.cardLine, lineWidth: 1))
     }
 
+
+    // 931 文件源三段「重新扫描全部」：分段胶囊正下方整行按钮，顺手可见不挤顶栏＋。
+    // 各段只扫自己分类（924 隔离）：影视走 LibraryStore.scan(force) 强制重爬全部影视文件夹，
+    // 音乐走两个 MusicStore rescanAll(.full)（音乐+有声书/播客/环境音），阅读走 ReadingStore.rescanAll 队列。
+    private var rescanCount931: Int {
+        switch section {
+        case 1: return MusicStore.allFolders.count
+        case 2: return reading931.folders.count
+        // 941 影视计数 = 实际将扫集合（LibraryStore.scanOnce 同口径：
+        // 已登记影视文件夹过滤掉音乐/阅读等非影视分类），不再数收藏夹
+        default: return library.folders.filter { !ScanScope924.isNonVideo($0.sourceId, $0.dir) }.count
+        }
+    }
+    /// 941 本按钮自己发起的重扫（排队/在扫）
+    private var rescanOwnBusy941: Bool { rescanBusy931 == section }
+    /// 941 其他入口正在扫本段（与本按钮区分：阅读可排队，影视/音乐等它扫完）
+    private var rescanOtherBusy941: Bool {
+        if rescanOwnBusy941 { return false }
+        switch section {
+        case 1: return music931.scanning != nil || books931.scanning != nil
+        case 2: return reading931.status != nil
+        default: return library.scanning || library.dirScan != nil
+        }
+    }
+    private var rescanBusyNow931: Bool { rescanOwnBusy941 || rescanOtherBusy941 }
+    private var rescanProgress931: String? {
+        guard rescanBusyNow931 else { return nil }
+        switch section {
+        case 1: return "正在扫描 \(music931.scanning ?? books931.scanning ?? "")"
+        case 2: return rescanOwnBusy941 ? (reading931.status ?? "已排队，前面扫完就轮到本次全部重扫")
+                                        : "其他入口正在扫描：\(reading931.status ?? "")"
+        default: return library.live.line ?? library.dirScan.map { "正在\($0)…" }
+        }
+    }
+    private var rescanBar931: some View {
+        VStack(alignment: .leading, spacing: S750(6)) {
+            Button { rescanAll931() } label: {
+                HStack(spacing: S750(8)) {
+                    if rescanOwnBusy941 { ProgressView().controlSize(.small) }
+                    else { Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: S750(15), weight: .semibold)) }
+                    Text(rescanOwnBusy941 ? "正在重新扫描全部…"
+                         : (section == 2 && rescanOtherBusy941) ? "阅读正在扫描，点按排队全部重扫"
+                         : "重新扫描全部\(["影视", "音乐", "阅读"][section])")
+                        .font(.system(size: S750(15), weight: .semibold))
+                    Spacer()
+                    Text(rescanCount931 == 0 ? "还没有登记的文件夹" : "\(rescanCount931) 个文件夹")
+                        .font(.system(size: S750(13))).foregroundStyle(SourceInk759.secondary)
+                }
+                .foregroundStyle(rescanOwnBusy941 || rescanCount931 == 0 ? SourceInk759.secondary : SourceInk759.primary)
+                .padding(.horizontal, S750(16)).frame(height: S750(44))
+                .background(Capsule().fill(SourceInk759.card))
+                .overlay(Capsule().strokeBorder(SourceInk759.cardLine, lineWidth: 1))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            // 941 阅读他扫时可排队不禁用；影视/音乐他扫时禁用并在下方写明进度
+            .disabled(rescanOwnBusy941 || rescanCount931 == 0 || (section != 2 && rescanOtherBusy941))
+            if let line = rescanProgress931 {
+                Text(line).font(.system(size: S750(13))).foregroundStyle(SourceInk759.secondary)
+                    .lineLimit(1).padding(.horizontal, S750(16))
+            }
+        }
+        .padding(.horizontal, S750(20)).padding(.top, S750(12))
+    }
+    private func rescanAll931() {
+        // 941 本按钮已在排队/在扫不叠任务；阅读他扫可排队，影视/音乐他扫等扫完再点
+        guard !rescanOwnBusy941, rescanCount931 > 0, section == 2 || !rescanOtherBusy941 else { return }
+        let sec = section
+        rescanBusy931 = sec
+        Task {
+            switch sec {
+            case 1:
+                await music931.rescanAll(.full)
+                await books931.rescanAll(.full)
+                // 933 两库结果都报，失败/排队不被「完成」盖掉
+                toast = [music931.lastResult, books931.folders.isEmpty ? nil : books931.lastResult]
+                    .compactMap { $0 }.joined(separator: "；")
+                if toast?.isEmpty != false { toast = "音乐重新扫描已结束" }
+            case 2:
+                // 941 结果走 enqueueAndWait933 回调逐夹等真实结果，不再轮询 status
+                // （轮询会错过快扫、也会把他扫的结束误认成本按钮的）；他扫中入队即排队，
+                // 已在队列的夹等那次扫完也算数。快照后新增的文件夹不在本次内。
+                let folders941 = reading931.folders
+                if rescanOtherBusy941 || reading931.status != nil {
+                    toast = "阅读正在扫描，本次全部重扫已排队（\(folders941.count) 个文件夹）"
+                }
+                let results941: [String] = await withTaskGroup(of: String.self) { group in
+                    for f in folders941 {
+                        group.addTask { await ReadingStore.shared.enqueueAndWait933(f) }
+                    }
+                    var out: [String] = []
+                    for await r in group { out.append(r) }
+                    return out
+                }
+                let failed941 = results941.filter {
+                    $0.contains("失败") || $0.contains("已取消") || $0.contains("没有进入")
+                }.count
+                let partial941 = results941.filter { $0.contains("部分") }.count
+                toast = "阅读重新扫描结束：完成 \(results941.count - failed941) 个文件夹"
+                    + (partial941 > 0 ? "（\(partial941) 个部分没读到，已保留原有的书）" : "")
+                    + (failed941 > 0 ? "，失败 \(failed941) 个" : "")
+                    + "，共 \(reading931.books.count) 本"
+            default:
+                // 941 scan 忙时只排队就 return、文件源未恢复超时也 return：
+                // 等本轮真跑完（scanning 落下且 lastScan 更新）才报真实结果，
+                // 不拿旧 lastResult 假报完成；没真开始就明说
+                let before941 = library.lastScan
+                await library.scan(force: true, manual: true)
+                while library.scanning || library.scanQueued933 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+                if library.lastScan != before941 {
+                    toast = library.lastResult ?? "影视重新扫描完成"
+                } else {
+                    toast = "影视重新扫描没能开始：文件源还没恢复完成，稍后再试"
+                }
+            }
+            if rescanBusy931 == sec { rescanBusy931 = nil }
+        }
+    }
+
     /// 881 延时开本地文件选择器：本页在场且没有弹窗占着才开，否则重试；
     /// 重试耗尽保留待开标记，onAppear/弹窗关闭时补开，不静默丢意图
     private func schedulePick859(_ attempt: Int) {
@@ -429,6 +555,18 @@ struct FavoriteSourcesView: View {
                         // 见下方 .toolbar）；原内容区大标题行+顶距64 删除，整体上移去顶部空白。
                         // 818 添加/管理入口保留在顶栏＋（已添加网盘页的＋仍不恢复）
                         capsuleTabs704.padding(.horizontal, S750(20)).padding(.top, S750(8))
+                        rescanBar931
+                        if fsync933.isSyncing || fsync933.errorMessage != nil {
+                            HStack(spacing: S750(8)) {
+                                if fsync933.isSyncing { ProgressView().controlSize(.small) }
+                                Text(fsync933.errorMessage.map { "多设备同步出错：\($0)（设置 › 多设备同步可重新选择）" } ?? "多设备同步中…")
+                                    .font(.system(size: S750(13)))
+                                    .foregroundStyle(fsync933.errorMessage == nil ? SourceInk759.secondary : Color.red)
+                                    .lineLimit(2)
+                            }
+                            .padding(.horizontal, S750(20)).padding(.top, S750(8))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         if section == 1 {
                             MusicSourcesList() { toast = $0 }
                         } else if section == 2 {
@@ -826,11 +964,13 @@ struct FavoriteFileHit: Identifiable {
 
 extension ScanCenter {
     /// Make sure a starred folder's tree is in the snapshot DB (lists only dirs never seen or past their TTL; paced per source).
-    func index(_ s: MediaSource, _ dir: RemoteFile?, progress: @escaping (String) -> Void) async {
-        guard !s.kind.isMediaServer else { return }
+    @discardableResult
+    func index(_ s: MediaSource, _ dir: RemoteFile?, progress: @escaping (String) -> Void) async -> [String] {
+        guard !s.kind.isMediaServer else { return [] }
         let run = CrawlRunHandle.make(center: self, source: s, db: db(s.id), gate: gate(s), progress: progress)
-        await run(dir)
+        let errors933 = await run(dir)
         db(s.id).flush()
+        return errors933
     }
 
     /// Name search over the snapshot trees of the starred folders only (no network).
@@ -965,7 +1105,7 @@ struct FavoriteFilesSearchView: View {
             Section {
                 Button {
                     toast = "正在重新扫描 \(h.file.name)…"
-                    Task { await LibraryStore.shared.rescanDir(source: h.source, dir: h.file, music: MusicDirs.contains(h.source.id, h.file.id)); toast = "已重新扫描 \(h.file.name)"; refresh() }
+                    Task { toast = await LibraryStore.shared.rescanDir(source: h.source, dir: h.file, music: MusicDirs.contains(h.source.id, h.file.id)); refresh() }
                 } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
             }
         }
@@ -1000,14 +1140,17 @@ struct FavoriteFilesSearchView: View {
     }
 
     private func buildIndex() async {
+        var failed933 = 0
         for f in favs.items {
-            guard let s = SourceStore.shared.source(f.sourceId) else { continue }
+            guard let s = SourceStore.shared.source(f.sourceId) else { failed933 += 1; continue }
             indexing = "正在读取 \(f.title)…"
-            await ScanCenter.shared.index(s, f.dir) { msg in indexing = msg }
+            let errors933 = await ScanCenter.shared.index(s, f.dir) { msg in indexing = msg }
+            if !errors933.isEmpty { failed933 += 1 }
             refresh()
         }
         indexing = nil
         refresh()
+        toast = failed933 == 0 ? "索引更新完成" : "索引更新完成，\(failed933) 个收藏文件夹读取失败，已保留旧索引"
     }
 }
 
@@ -1159,7 +1302,10 @@ struct ReadingSourcesList: View {
             .buttonStyle(.plain)
             .lockedContextMenu {
                 Section {
-                    Button { reading.enqueue(f); toast("正在重新扫描 \(f.name)") } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
+                    Button {
+                        toast("正在重新扫描 \(f.name)…")
+                        Task { toast(await reading.enqueueAndWait933(f)) }   // 933 等真实结果再报
+                    } label: { Label("重新扫描", systemImage: "arrow.clockwise") }
                 }
                 Section("作为") {
                     ForEach(ReadKind.allCases) { k in

@@ -60,10 +60,20 @@ struct SheetSizeModifier623<Background: View>: ViewModifier {
                 .onPreferenceChange(SheetHeightKey623.self) { h in
                     if h > 0, fitHeight623.map({ abs(h - $0) > 0.5 }) ?? true { fitHeight623 = h }
                 }
+                // 935 关掉清量高：同一宿主换一份菜单重开时不沿用上一份的
+                // 高度先弹错高再跳，首帧重新量（占位档逻辑不变）
+                .onDisappear { fitHeight623 = nil }
             } else {
                 content
                     .frame(maxHeight: .infinity, alignment: .top)   // 内容变化不改变弹窗高度
             }
+        }
+        // 935 fit 量高兜底：偏好值迟迟不来（内容首帧高度为 0 等）时
+        // 0.6 秒后给 360 档，不卡在 10pt 占位档打不开/看不见
+        .task {
+            guard size == .fit, fitHeight623 == nil else { return }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            if !Task.isCancelled, fitHeight623 == nil { fitHeight623 = 360 }
         }
         .presentationDetents(detents623)
         .presentationDragIndicator(.visible)
@@ -106,10 +116,45 @@ struct BookSheetModifier623<SheetContent: View, Background: View>: ViewModifier 
     let background: (() -> Background)?
     let sheetContent: () -> SheetContent
     var cornerRadius623: CGFloat = 28   // 667 height667 分支引用补齐（原缺此属性会编译失败），默认 28 布局不变
+    /// 935 内部呈现态与调用方状态分开：关掉后 0.45 秒内调用方又置 true
+    /// （关菜单立刻开另一份）时，系统 sheet 收起动画没走完、直接置 true
+    /// 会被吞且状态卡 true 再也打不开。内部态延迟到收起走完再置 true；
+    /// 延迟期间调用方改回 false 则取消（代次），不迟到弹出。
+    @State private var presented935 = false
+    @State private var reopenTask935: Task<Void, Never>?
+    @State private var lastClose935 = Date.distantPast
 
     func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented) {
-            sheetBody623
+        content
+            .sheet(isPresented: Binding(
+                get: { presented935 },
+                set: { v in
+                    if !v {
+                        presented935 = false
+                        lastClose935 = Date()
+                        if isPresented { isPresented = false }
+                    }
+                })) {
+                sheetBody623
+            }
+            .onAppear { sync935(isPresented) }
+            .onChange(of: isPresented) { _, v in sync935(v) }
+            .onDisappear { reopenTask935?.cancel(); reopenTask935 = nil }
+    }
+
+    private func sync935(_ want: Bool) {
+        reopenTask935?.cancel(); reopenTask935 = nil
+        if !want {
+            if presented935 { presented935 = false; lastClose935 = Date() }
+            return
+        }
+        guard !presented935 else { return }
+        let wait935 = 0.45 - Date().timeIntervalSince(lastClose935)
+        if wait935 <= 0 { presented935 = true; return }
+        reopenTask935 = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(wait935 * 1_000_000_000))
+            guard !Task.isCancelled, isPresented else { return }
+            presented935 = true
         }
     }
 
@@ -174,6 +219,16 @@ struct SystemSheet623<Content: View, Background: View>: View {
     var onClose: () -> Void
     @ViewBuilder var content: () -> Content
     @State private var presented623 = false
+    /// 935 关闭回调代次：下滑关闭后 0.35 秒才回调 onClose 清调用方状态；
+    /// 这期间视图重新出现（切 tab 回来 / 同宿主换新菜单复用本视图）时
+    /// 取消旧回调并重新呈现，不让旧 onClose 把新菜单清掉、也不卡在
+    /// presented=false 打不开。调用方换新菜单时另给 .id 换身份（见
+    /// TrackMenu550Host），旧实例的 onClose 由调用方按 id 校验。
+    @State private var closeTask935: Task<Void, Never>?
+    @State private var closeGen935 = 0
+    /// 935 MenuGate 配对：重复 onAppear（无 onDisappear 间隔）不重复计数，
+    /// 免得计数只增不减、后台刷新被长期锁住；941 存持有者 token 精确关闭
+    @State private var gateToken941: UUID?
 
     var body: some View {
         Color.clear
@@ -183,14 +238,36 @@ struct SystemSheet623<Content: View, Background: View>: View {
                 set: { v in
                     if !v {
                         presented623 = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onClose() }
+                        scheduleClose935()
                     }
                 })) {
                 content()
                     .modifier(SheetSizeModifier623(size: size, background: background, cornerRadius623: cornerRadius623))
             }
-            .onAppear { presented623 = true; MenuGate.opened() }
-            .onDisappear { MenuGate.closed() }
+            .onAppear {
+                // 935 重新出现 = 还要开着：取消待发的旧关闭回调
+                closeGen935 += 1
+                closeTask935?.cancel(); closeTask935 = nil
+                if gateToken941 == nil { gateToken941 = MenuGate.opened(tracked: true) }
+                presented623 = true
+            }
+            .onDisappear {
+                if let t = gateToken941 { gateToken941 = nil; MenuGate.closed(t) }
+                // 935 不在消失时补发 onClose：父状态已被行内动作清掉时
+                // 补发会误清 0.35 秒内新开的菜单；父页被推走时系统收
+                // sheet 会走绑定 false 排关闭回调，状态不会卡死。
+            }
+    }
+
+    private func scheduleClose935() {
+        closeGen935 += 1
+        let gen = closeGen935
+        closeTask935?.cancel()
+        closeTask935 = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled, gen == closeGen935 else { return }
+            onClose()
+        }
     }
 }
 

@@ -142,6 +142,7 @@ struct BrandPageView: View {
             }
         }
         .toolbarBackground(.hidden, for: .navigationBar)
+        .dynamicTypeSize(.large)   // 942 品牌页字号锁定
         .onAppear { rebuild() }
         .onReceive(library.$items.debounce(for: .seconds(1.5), scheduler: RunLoop.main)) { _ in rebuild() }
         .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in rebuild() }

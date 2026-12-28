@@ -1,6 +1,8 @@
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
+import ImageIO
+import PDFKit
 
 // 墨与纸 · 漫画导入阅读
 // 米白纸感 + 墨黑 + 朱红。导入你自己的漫画：ZIP / CBZ、RAR / CBR、EPUB、PDF、图片文件夹，
@@ -115,6 +117,25 @@ enum ReadMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// 940 删除文案说真话：网盘书删源 = 网盘文件一起删；本机导入只删 App 内副本，
+/// 原文件（「文件」/共享文件夹里那份）App 动不了，不再写「源文件一起删掉」骗人
+private func mangaDeleteSourceLabel940(_ b: Book?) -> String {
+    guard let b, MYZBridge.isBridged(b.id) else { return "删除 App 内副本" }
+    return "从源文件删除"
+}
+private func mangaDeleteSourceSub940(_ b: Book) -> String {
+    MYZBridge.isBridged(b.id) ? "网盘上的源文件一起删掉" : "只删 App 内副本，原文件保留"
+}
+private func mangaRemoveSub940(_ b: Book) -> String {
+    MYZBridge.isBridged(b.id) ? "源文件保留，漫画页面不再显示" : "删 App 内副本，原文件保留，页面不再显示"
+}
+private func mangaDeleteMessage940(_ b: Book?) -> String {
+    guard let b, MYZBridge.isBridged(b.id) else {
+        return "只在漫画页面移除：删掉 App 内副本，原文件保留，漫画页面不再显示。删除 App 内副本：副本和阅读进度一起删，原文件不在 App 里、不会被删除。"
+    }
+    return "只在漫画页面移除：网盘源文件保留，漫画页面不再显示。从源文件删除：网盘上的源文件一起删掉。"
+}
+
 // MARK: - App 入口
 
 /// 1.23.579 漫画自绘底部弹窗（首页三点/长按菜单/详情菜单）打开时隐藏根底栏。
@@ -132,6 +153,95 @@ final class MangaPopup579: ObservableObject {
     /// 纸面页（主页/更多/收藏/详情）深字。底栏挂在根视图 safeAreaInset、
     /// 拿不到导航栈内当前页，故各页 onAppear 同步此状态（同 579 弹窗藏栏口径）。
     @Published var darkBar659 = false
+    /// 940 删源确认当前页弹：各页出现时登记、消失时注销，只有栈顶页
+    /// 呈现 ReadDeleteCenter 的确认/结果，栈底页不抢弹、不留过期弹窗
+    @Published var deleteStack940: [UUID] = []
+    func pushDelete940(_ token: UUID) {
+        if !deleteStack940.contains(token) { deleteStack940.append(token) }
+    }
+    func popDelete940(_ token: UUID) { deleteStack940.removeAll { $0 == token } }
+}
+
+/// 940 删源确认挂当前页（主页/更多/继续/收藏/详情共用）：
+/// 网盘删源走 ReadDeleteCenter，确认只在栈顶可见页弹，
+/// 不再先退回主页、也不压在栈底等返回时过期误点。
+private struct MangaDeleteDialogs940: ViewModifier {
+    @ObservedObject private var center = ReadDeleteCenter.shared
+    @ObservedObject private var popup = MangaPopup579.shared
+    @State private var token = UUID()
+    private var isTop: Bool { popup.deleteStack940.last == token }
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog("删除「\(center.pending?.title ?? "")」的源文件？",
+                                isPresented: Binding(
+                                    get: { isTop && center.pending != nil },
+                                    set: { if !$0, isTop { center.pending = nil } }),
+                                titleVisibility: .visible) {
+                if let b = center.pending {
+                    Button("删除源文件", role: .destructive) { center.run(b) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                if let b = center.pending { Text(center.note(b)) }
+            }
+            .alert(center.result ?? "",
+                   isPresented: Binding(
+                       get: { isTop && center.result != nil },
+                       set: { if !$0, isTop { center.result = nil } })) {
+                Button("好", role: .cancel) {}
+            }
+            .overlay(alignment: .bottom) {
+                if isTop, center.busy {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("正在删除源文件…").font(.footnote)
+                    }
+                    .padding(.horizontal, 14).frame(height: 36)
+                    .glass(in: Capsule()).padding(.bottom, 100)
+                }
+            }
+            .onAppear { popup.pushDelete940(token) }
+            .onDisappear { popup.popDelete940(token) }
+    }
+}
+
+extension View {
+    func mangaDeleteDialogs940() -> some View { modifier(MangaDeleteDialogs940()) }
+}
+
+/// 940 派生列表缓存：书架/收藏/作者页 body 每帧重算时，
+/// 指纹没变就复用上次排序结果，不每帧全量排序
+final class MangaMemo940 {
+    private var store: [String: (key: String, value: Any)] = [:]
+    func get<T>(_ slot: String, key: String, _ make: () -> T) -> T {
+        if let hit = store[slot], hit.key == key, let v = hit.value as? T { return v }
+        let v = make()
+        store[slot] = (key, v)
+        return v
+    }
+}
+
+/// 书单指纹：只揉便宜字段（不遍历每页），够判断排序/筛选结果是否过期
+func mangaFingerprint940(_ books: [Book]) -> String {
+    var h: UInt64 = 1469598103934665603
+    func mix(_ v: UInt64) { h ^= v; h &*= 1099511628211 }
+    mix(UInt64(books.count))
+    for b in books {
+        mix(UInt64(bitPattern: Int64(b.id.hashValue)))
+        mix(UInt64(bitPattern: Int64(b.title.hashValue)))
+        mix(UInt64(bitPattern: Int64((b.author ?? "").hashValue)))
+        mix(b.favorite ? 1 : 0)
+        mix(UInt64(bitPattern: Int64(b.coverVersion ?? 0)))
+        mix(UInt64(bitPattern: Int64((b.score ?? 0).hashValue)))
+        mix(UInt64(b.chapters.count))
+        mix(UInt64(max(b.pageCount, 0)))
+        mix(UInt64(bitPattern: Int64(b.progress?.chapter ?? -1)))
+        mix(UInt64(bitPattern: Int64(b.progress?.page ?? -1)))
+        mix(UInt64(bitPattern: Int64((b.tags ?? []).joined().hashValue)))
+        mix(UInt64(bitPattern: Int64(b.lastReadAt?.timeIntervalSince1970.hashValue ?? 0)))
+        mix(UInt64(bitPattern: Int64(b.addedAt.timeIntervalSince1970.hashValue)))
+    }
+    return String(h)
 }
 
 // 1.23.250 Hark 影音：App 入口去掉，MYZRootView 作为漫画频道根视图（MYZBridge.swift 里的 MYZComicChannel 挂载）
@@ -177,8 +287,138 @@ struct MYZRootView: View {
             .tint(Ink.seal)
         }
         .fullScreenCover(isPresented: $showComicSearch790) {
-            ComicSearch790().environment(MYZBridge.library)
+            ComicSearch940().environment(MYZBridge.library)   // 940 与主页同口径
         }
+    }
+}
+
+// MARK: - 底栏漫画搜索（940 与主页同口径）
+// 书名+作者简繁折叠、同一排序、同一「隐藏已读完」口径；
+// 原 ComicSearch790 不吃排序/隐藏已读，与主页结果对不上。
+struct ComicSearch940: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("shelfSort") private var sort: ShelfSort = .recent
+    @AppStorage("mangaHideFinished576") private var hideFinished = false
+    @State private var query = ""
+    @FocusState private var focused: Bool
+    @State private var memo940 = MangaMemo940()
+
+    private var matched940: [Book] {
+        memo940.get("search", key: mangaFingerprint940(library.books) + "|" + query) {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            guard !q.isEmpty else { return library.books }
+            return library.books.filter { YUEZhFold.contains([$0.title, $0.author ?? ""], query: q) }
+        }
+    }
+    private var results: [Book] {
+        memo940.get("results", key: mangaFingerprint940(matched940) + "|\(sort.rawValue)|\(hideFinished)") {
+            let base = hideFinished
+                ? matched940.filter { !($0.pageCount > 0 && library.fraction($0) >= 1) }
+                : matched940
+            return library.sorted(base, by: sort)
+        }
+    }
+    private var hiddenDoneCount940: Int {
+        hideFinished ? matched940.count - results.count : 0
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    searchField
+                    if results.isEmpty {
+                        VStack(spacing: 8) {
+                            Text(query.isEmpty ? "书架里还没有漫画" : "没有找到「\(query)」")
+                                .font(.system(size: 15)).foregroundStyle(Ink.muted)
+                            if hiddenDoneCount940 > 0 {
+                                Text("有 \(hiddenDoneCount940) 部已读完的被「隐藏已读完」藏起来了")
+                                    .font(Ink.caption).foregroundStyle(Ink.muted)
+                                Button("显示已读完的漫画") {
+                                    withAnimation(.snappy) { hideFinished = false }
+                                }
+                                .font(Ink.caption.bold()).foregroundStyle(Ink.seal).hit44(14)
+                            }
+                        }
+                        .frame(maxWidth: .infinity).padding(.top, 60)
+                    } else {
+                        Text(query.isEmpty ? "全部漫画 · \(results.count)" : "找到 \(results.count) 部")
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(Ink.ink)
+                        if hiddenDoneCount940 > 0 {
+                            Text("另有 \(hiddenDoneCount940) 部已读完的已隐藏")
+                                .font(Ink.caption).foregroundStyle(Ink.muted)
+                        }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 16, alignment: .top)],
+                                  alignment: .leading, spacing: 20) {
+                            ForEach(results) { b in
+                                NavigationLink { BookDetailView(bookID: b.id) } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Cover(book: b, radius: 12)
+                                        Text(b.title)
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundStyle(Ink.ink)
+                                            .lineLimit(2).multilineTextAlignment(.leading)
+                                        if let a = b.author, !a.isEmpty {
+                                            Text(a).font(.system(size: 12)).foregroundStyle(Ink.muted)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 20).padding(.top, 64).padding(.bottom, 40)
+                .frame(maxWidth: Device.isPad ? 1120 : .infinity)
+                .frame(maxWidth: .infinity)
+            }
+            .background(MangaPaperBackground())
+            .scrollDismissesKeyboard(.interactively)
+            .tapBlankDismissKeyboard801()
+            .overlay(alignment: .top) {
+                HStack {
+                    Button { dismiss() } label: {
+                        MangaTopCircle580 { MangaTopBack580() }
+                    }
+                    .buttonStyle(.plain).hit44(2).accessibilityLabel("返回")
+                    Spacer()
+                    Text("搜索漫画").font(.system(size: 17, weight: .semibold)).foregroundStyle(Ink.ink)
+                    Spacer()
+                    Color.clear.frame(width: 40, height: 40)
+                }
+                .padding(.horizontal, 16).padding(.top, 6)
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .searchSwipeBackCover813 { dismiss() }
+            .navigationDestination(for: MYZPersonRoute.self) { r in MYZPersonView(name: r.name) }
+            .navigationDestination(for: MYZBookRoute.self) { r in BookDetailView(bookID: r.id) }
+        }
+        .preferredColorScheme(.light)
+        .dynamicTypeSize(.large)
+        .task {
+            try? await Task.sleep(for: .seconds(0.35))
+            focused = true
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Ink.muted)
+            TextField("搜索书名 / 作者", text: $query).tint(.textSelection833)
+                .font(.system(size: 15)).foregroundStyle(Ink.ink)
+                .focused($focused).submitLabel(.search)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.muted)
+                }
+                .buttonStyle(.plain).hit44(12).accessibilityLabel("清空")
+            }
+        }
+        .padding(.horizontal, 14).frame(height: 44)
+        .background(Color.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -291,6 +531,26 @@ struct ImportJobsCard: View {
                             ProgressView(value: job.fraction).tint(Ink.seal)
                             Text(job.status).font(Ink.tiny).foregroundStyle(Ink.muted)
                         }
+                    }
+                    // 940 导入队列可取消/失败重试（原队列的任务不给假钮）
+                    let state940 = library.importJobState940(job)
+                    if state940.canRetry {
+                        Button { library.retryImport940(job) } label: {
+                            Text("重试").font(Ink.caption.bold()).foregroundStyle(Ink.seal)
+                                .padding(.horizontal, 10).frame(height: 28)
+                                .background { MangaSoftGlass533(shape: Capsule()) }
+                        }
+                        .buttonStyle(.plain).hit44(8)
+                        .accessibilityLabel("重试导入\(job.name)")
+                    }
+                    if state940.canCancel {
+                        Button { library.cancelImport940(job) } label: {
+                            Text("取消").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+                                .padding(.horizontal, 10).frame(height: 28)
+                                .background { MangaSoftGlass533(shape: Capsule()) }
+                        }
+                        .buttonStyle(.plain).hit44(8)
+                        .accessibilityLabel("取消导入\(job.name)")
                     }
                     if job.error != nil {
                         Button { withAnimation { library.dismissJob(job) } } label: {
@@ -461,12 +721,12 @@ enum MangaGridLayout {
 /// 的卡片、长按菜单、导入与删除确认，只换页面内容；收藏走既有 MangaFavoritesView。
 enum MangaShelfMode470 { case home, continueMore, myMangaMore }
 
-/// 1.23.470 网盘删源确认只挂主页实例，更多新页面不重复挂（防双弹）；
-/// 新页面删网盘源先回主页再弹，同收藏页/详情页。
+/// 940 网盘删源确认改挂当前页：每页都挂 MangaDeleteDialogs940，
+/// 靠栈顶登记防双弹（原 470 只挂主页、子页删源先退回主页已废弃）
 private struct MangaReadDelete470: ViewModifier {
     let enabled: Bool
     func body(content: Content) -> some View {
-        if enabled { content.readDeleteDialogs() } else { content }
+        if enabled { content.mangaDeleteDialogs940() } else { content }
     }
 }
 
@@ -530,6 +790,14 @@ private extension View {
     }
 }
 
+/// 940 继续读直达阅读器目标（书 + 话 + 页）
+struct ReaderTarget940: Identifiable {
+    let id = UUID()
+    let bookID: UUID
+    let chapter: Int
+    let page: Int
+}
+
 struct ShelfView: View {
     let mode470: MangaShelfMode470
     /// 1.23.575 仅主页（根页）左上返回钮用：退出漫画回媒体库；更多页推入不用，走 dismiss470
@@ -566,6 +834,10 @@ struct ShelfView: View {
     @State private var selected576: Set<UUID> = []
     @State private var confirmBatchRemove576 = false
     @State private var scrolled797 = false   // 797 滚动后顶部衬底渐显，封面残片不露状态栏/胶囊下
+    @State private var memo940 = MangaMemo940()          // 940 派生列表缓存，不每帧全量排序
+    @State private var reader940: ReaderTarget940?       // 940 继续读直达阅读器
+    @State private var batchMsg940: String?              // 940 批量收藏反馈
+    @State private var batchMsgSeq940 = 0
 
     init(mode470: MangaShelfMode470 = .home, initialTab470: Int = 0,
          initialQuery470: String = "", initialShowSearch470: Bool = false,
@@ -585,9 +857,12 @@ struct ShelfView: View {
         hideFinished576 ? xs.filter { !($0.pageCount > 0 && library.fraction($0) >= 1) } : xs
     }
     var items: [Book] {
-        let base = hideDone576([library.books, library.reading, library.favorited][tab])
-        let q = query.trimmingCharacters(in: .whitespaces)
-        return library.sorted(q.isEmpty ? base : base.filter { YUEZhFold.contains([$0.title, $0.author ?? ""], query: q) }, by: sort)   // 926 与真入口同口径书名+作者+简繁折叠
+        let key = mangaFingerprint940(library.books) + "|\(tab)|\(sort.rawValue)|\(hideFinished576)|" + query
+        return memo940.get("items", key: key) {
+            let base = hideDone576([library.books, library.reading, library.favorited][tab])
+            let q = query.trimmingCharacters(in: .whitespaces)
+            return library.sorted(q.isEmpty ? base : base.filter { YUEZhFold.contains([$0.title, $0.author ?? ""], query: q) }, by: sort)   // 926 与真入口同口径书名+作者+简繁折叠
+        }
     }
 
     // 1.23.426 漫画主页照定版图：分镜网点速度线白纸底，漫格大标题中间偏下，
@@ -595,10 +870,26 @@ struct ShelfView: View {
     // 导入/排序/筛选/搜索收进「更多」菜单，功能不变。玻璃真 Glass.clear 在内容之下。
     /// 1.23.485 修 bug：主页我的漫画不再吃更多页的筛选/搜索/竖排状态——483 去掉主页工具行后，
     /// 若在更多页选了在读/收藏筛选或竖排，主页会被悄悄过滤/只剩一条且无处改回。主页恒全部书、恒网格一行。
-    private var homeMangaItems485: [Book] { library.sorted(hideDone576(library.books), by: sort) }
-    private var featured: Book? { library.lastRead ?? library.sorted(library.books, by: sort).first }
-    private var readingItems: [Book] { library.sorted(library.reading, by: .recent) }
-    private var favoriteItems: [Book] { library.sorted(library.favorited, by: sort) }
+    private var homeMangaItems485: [Book] {
+        memo940.get("home", key: mangaFingerprint940(library.books) + "|\(sort.rawValue)|\(hideFinished576)") {
+            library.sorted(hideDone576(library.books), by: sort)
+        }
+    }
+    private var featured: Book? {
+        memo940.get("featured", key: mangaFingerprint940(library.books) + "|\(sort.rawValue)") {
+            library.lastRead ?? library.sorted(library.books, by: sort).first
+        }
+    }
+    private var readingItems: [Book] {
+        memo940.get("reading", key: mangaFingerprint940(library.books)) {
+            library.sorted(library.reading, by: .recent)
+        }
+    }
+    private var favoriteItems: [Book] {
+        memo940.get("fav", key: mangaFingerprint940(library.books) + "|\(sort.rawValue)") {
+            library.sorted(library.favorited, by: sort)
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -673,7 +964,7 @@ struct ShelfView: View {
             }
         }
         .dropDestination(for: DroppedFile.self) { files, _ in
-            library.importItems(files.map(\.url), source: "拖放", deleteSource: true); return true
+            library.importItems940(files.map(\.url), source: "拖放", deleteSource: true); return true
         } isTargeted: { dropTargeted = $0 }
         .toolbar(.hidden, for: .navigationBar)
         // 1.23.486 详情 destination 同栈只注册一份（home）；原 Book.self 那份无任何
@@ -685,7 +976,7 @@ struct ShelfView: View {
                       allowsMultipleSelection: true) { result in
             switch result {
             case .success(let urls):
-                library.importItems(urls, source: "文件")
+                library.importItems940(urls, source: "文件")
             case .failure(let e):
                 // 881 用户取消静默；真失败明说，不再无声吞掉
                 if !isReadingImportCancel881(e) {
@@ -712,34 +1003,65 @@ struct ShelfView: View {
                             titleVisibility: .visible) {
             Button("只在漫画页面移除") { if let b = removeAsk { withAnimation { library.removeOnly(b) } } }
             Button("取消", role: .cancel) {}
-        } message: { Text("源文件保留，只是漫画页面不再显示这本。") }
-        .confirmationDialog("删除「\(sourceAsk?.title ?? "")」的源文件？",
+        } message: { Text(mangaDeleteMessage940(removeAsk)) }
+        .confirmationDialog("删除「\(sourceAsk?.title ?? "")」的 App 内副本？",
                             isPresented: Binding(get: { sourceAsk != nil }, set: { if !$0 { sourceAsk = nil } }),
                             titleVisibility: .visible) {
-            Button("从源文件删除", role: .destructive) { if let b = sourceAsk { withAnimation { library.deleteSource(b) } } }
+            Button("删除 App 内副本", role: .destructive) { if let b = sourceAsk { withAnimation { library.deleteSource(b) } } }
             Button("取消", role: .cancel) {}
-        } message: { Text("会删掉导入的源文件和阅读进度，删了找不回来。") }
-        .modifier(MangaReadDelete470(enabled: mode470 == .home))   // 1.23.439/470 网盘删源确认只挂主页
+        } message: { Text("只删 App 内的副本和阅读进度，删了找不回来；原文件不在 App 里，不会被删除。") }
+        .modifier(MangaReadDelete470(enabled: true))   // 940 删源确认在当前页弹（主页/更多/继续都弹）
         .navigationDestination(isPresented: $goBatch576) {
             ShelfView(mode470: .myMangaMore, initialManaging576: true)
         }
         .navigationDestination(isPresented: $goWebDAV623) { WebDAVServersView() }
         .overlay { if showTopMenu576 { topMenuSheet576 } }
-        .safeAreaInset(edge: .bottom) { if managing576 { batchBar576 } }
-        .confirmationDialog("只在漫画页面移除 \(selected576.count) 部？", isPresented: $confirmBatchRemove576, titleVisibility: .visible) {
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) {
+                if let batchMsg940 {
+                    Text(batchMsg940).font(Ink.caption.bold()).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(height: 34)
+                        .background(Capsule().fill(Ink.ink))
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if managing576 { batchBar576 }
+            }
+        }
+        // 940 继续读直达阅读器
+        .fullScreenCover(item: $reader940) { t in
+            if let b = library.books.first(where: { $0.id == t.bookID }) {
+                ReaderView(book: b, chapterIndex: t.chapter, startPage: t.page)
+            } else {
+                VStack(spacing: 12) {
+                    Text("这本书已经不在书架里了").font(Ink.headline).foregroundStyle(Ink.ink)
+                    Button("返回") { reader940 = nil }.font(Ink.headline).foregroundStyle(Ink.seal)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(MangaPaperBackground())
+            }
+        }
+        .confirmationDialog("只在漫画页面移除 \(batchExisting940) 部？", isPresented: $confirmBatchRemove576, titleVisibility: .visible) {
             Button("只在漫画页面移除", role: .destructive) {
                 let ids = selected576
+                let n940 = batchExisting940
                 withAnimation {
                     for b in library.books where ids.contains(b.id) { library.removeOnly(b) }
                     selected576.removeAll(); managing576 = false
                 }
+                showBatchMsg940("已移除 \(n940) 部，原文件保留")
             }
             Button("取消", role: .cancel) {}
-        } message: { Text("源文件保留，只是漫画页面不再显示这几部。") }
+        } message: { Text("只是漫画页面不再显示这几部：网盘源文件保留；本机书删 App 内副本，原文件保留。") }
         // 579 三点弹窗/长按菜单打开时藏根底栏，弹窗+暗幕盖满底部；关/离页恢复
+        .onChange(of: library.books.map(\.id)) { _, ids in
+            selected576.formIntersection(Set(ids))   // 940 选中只留还存在的书
+        }
         .onChange(of: showTopMenu576) { _, _ in syncPopup579() }
         .onChange(of: menuBook?.id) { _, _ in syncPopup579() }
-        .onAppear { syncPopup579(); MangaPopup579.shared.darkBar659 = false }   // 659 纸面深字
+        .onAppear {
+            syncPopup579(); MangaPopup579.shared.darkBar659 = false   // 659 纸面深字
+            if mode470 == .home { library.recordScanIgnored940() }   // 940 扫描忽略有记录
+        }
         .onDisappear { MangaPopup579.shared.bottomBarHidden = false }
     }
 
@@ -805,12 +1127,14 @@ struct ShelfView: View {
                     quick576("square.and.arrow.down", "导入漫画", filled: true) {
                         withAnimation(.snappy(duration: 0.2)) { importOpen576.toggle() }
                     }
-                    quick576("checkmark.circle", "批量管理", filled: false) {
+                    quick576("checkmark.circle", library.books.isEmpty ? "批量管理（书架为空）" : "批量管理", filled: false) {
                         showTopMenu576 = false
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { goBatch576 = true }   // 623 等 sheet 收完再推页
                     }
+                    .disabled(library.books.isEmpty)
+                    .opacity(library.books.isEmpty ? 0.45 : 1)
                     quick576("arrow.clockwise", "刷新书库", filled: false) {
-                        library.scanDocuments()
+                        library.scanDocuments940()   // 940 扫描忽略文件有记录
                         withAnimation(.snappy(duration: 0.25)) { showTopMenu576 = false }
                     }
                 }
@@ -834,10 +1158,13 @@ struct ShelfView: View {
                 VStack(spacing: 0) {
                     // 1.23.589 「我的」从底栏收进三点弹窗，点按关弹窗切我的页
                     // 926 主页三点原无搜索行，searchBar 永远打不开是死代码；补入口真开搜索框
-                    sheetRow576("magnifyingglass", showSearch ? "收起搜索" : "搜索漫画", value: nil) {
+                    sheetRow576("magnifyingglass", showSearch ? "收起搜索" : "搜索漫画",
+                                value: library.books.isEmpty ? "书架为空" : nil) {
                         showTopMenu576 = false
                         withAnimation(.snappy) { showSearch.toggle(); if !showSearch { query = "" } }
                     }
+                    .disabled(library.books.isEmpty && !showSearch)
+                    .opacity(library.books.isEmpty && !showSearch ? 0.45 : 1)
                     sheetSep576
                     sheetRow576("person", "我的", value: "") {
                         showTopMenu576 = false; onOpenMe589?()
@@ -926,10 +1253,24 @@ struct ShelfView: View {
         Button(action: action) { sheetRowLabel576(icon, title, value: value) }.buttonStyle(.plain)
     }
 
+    /// 940 选中里还真实存在的部数（书被删/筛选变化后计数不虚报）
+    private var batchExisting940: Int {
+        library.books.reduce(0) { $0 + (selected576.contains($1.id) ? 1 : 0) }
+    }
+    private func showBatchMsg940(_ msg: String) {
+        batchMsg940 = msg
+        batchMsgSeq940 += 1
+        let seq = batchMsgSeq940
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if seq == batchMsgSeq940 { withAnimation(.snappy) { batchMsg940 = nil } }
+        }
+    }
+
     /// 1.23.576 批量管理底栏：已选 N 部/全选/收藏/只移除/完成（真操作，删除二次确认）
     private var batchBar576: some View {
         HStack(spacing: 10) {
-            Text("已选 \(selected576.count) 部").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+            Text(batchExisting940 == 0 ? "先选漫画，再操作" : "已选 \(batchExisting940) 部").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
                 .lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             Button(selected576.count == items.count && !items.isEmpty ? "取消全选" : "全选") {
@@ -937,7 +1278,14 @@ struct ShelfView: View {
             }
             .font(Ink.caption.bold()).foregroundStyle(Ink.ink).hit44(14)
             Button("收藏") {
-                for b in library.books where selected576.contains(b.id) && !b.favorite { library.toggleFavorite(b) }
+                // 940 收藏给反馈并清选中：新收藏几部、原本已收藏几部说清
+                let picked = library.books.filter { selected576.contains($0.id) }
+                let fresh = picked.filter { !$0.favorite }
+                for b in fresh { library.toggleFavorite(b) }
+                withAnimation(.snappy) { selected576.removeAll() }
+                showBatchMsg940(fresh.isEmpty
+                    ? "选中的 \(picked.count) 部原本都已收藏"
+                    : "已收藏 \(fresh.count) 部" + (picked.count > fresh.count ? "（\(picked.count - fresh.count) 部原本已收藏）" : ""))
             }
             .font(Ink.caption.bold()).foregroundStyle(Ink.ink)
             .disabled(selected576.isEmpty).opacity(selected576.isEmpty ? 0.45 : 1).hit44(14)
@@ -994,7 +1342,7 @@ struct ShelfView: View {
     private var searchBar: some View {
         HStack {
             Image(systemName: "magnifyingglass").foregroundStyle(Ink.muted)
-            TextField("搜索书名", text: $query).tint(.textSelection833).foregroundStyle(Ink.ink)
+            TextField("搜索书名 / 作者", text: $query).tint(.textSelection833).foregroundStyle(Ink.ink)   // 940 与底栏搜索同口径
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Ink.muted) }
                     .buttonStyle(.plain)
@@ -1145,7 +1493,7 @@ struct ShelfView: View {
                 Text(readingItems.isEmpty ? "还没有继续阅读" : "这个筛选下还没有漫画").foregroundStyle(Ink.muted)
                     .frame(maxWidth: .infinity).padding(.top, 30)
             } else {
-                VStack(spacing: 10) {
+                LazyVStack(spacing: 10) {   // 940 懒加载
                     ForEach(contShown471) { b in continueRow471(b) }
                 }
             }
@@ -1180,8 +1528,12 @@ struct ShelfView: View {
     }
 
     private func continueRow471(_ b: Book) -> some View {
-        // 1.23.488 继续阅读更多页行卡改直接推详情（486 value 路由真机证伪，见 MangaBookRoute486 注释）
-        NavigationLink { BookDetailView(bookID: b.id) } label: {
+        // 940 继续读直达阅读器（原先进详情再点继续，多绕一步）；详情从我的漫画/收藏进
+        Button {
+            reader940 = ReaderTarget940(bookID: b.id,
+                                        chapter: b.progress?.chapter ?? 0,
+                                        page: b.progress?.page ?? 0)
+        } label: {
             HStack(alignment: .top, spacing: 11) {
                 Cover(book: b, radius: 9).frame(width: 54)
                     .padding(3)
@@ -1261,10 +1613,14 @@ struct ShelfView: View {
     }
 
     private func continueMiniCard(_ b: Book, srcTag470: String = "mcont") -> some View {
-        NavigationLink(value: MYZZoom.route(b.id, srcTag470)) {
+        // 940 继续读直达阅读器
+        Button {
+            reader940 = ReaderTarget940(bookID: b.id,
+                                        chapter: b.progress?.chapter ?? 0,
+                                        page: b.progress?.page ?? 0)
+        } label: {
             HStack(alignment: .top, spacing: 10) {
                 Cover(book: b, radius: 8).frame(width: 46)
-                    .bookZoomSource(MYZZoom.src(b.id, srcTag470), corner: 8)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(b.title).font(Ink.headline).foregroundStyle(Ink.ink).lineLimit(1)
                         .minimumScaleFactor(0.75)
@@ -1405,9 +1761,24 @@ struct ShelfView: View {
                 }
             }
             if shown485.isEmpty {
-                Text(full470 && !query.isEmpty ? "没有找到「\(query)」" : "这里还没有书").foregroundStyle(Ink.muted)
-                    .frame(maxWidth: .infinity).padding(.top, 30)
-            } else if full470 && listLayout {
+                // 940 空状态说清原因：隐藏已读完时明说并给出口，不装书架是空的
+                VStack(spacing: 8) {
+                    Text(full470 && !query.isEmpty ? "没有找到「\(query)」"
+                         : (hideFinished576 && !library.books.isEmpty
+                            ? "已读完的漫画已隐藏（共 \(library.books.count) 本）"
+                            : "这里还没有书"))
+                        .foregroundStyle(Ink.muted)
+                        .multilineTextAlignment(.center)
+                    if hideFinished576, !library.books.isEmpty, query.isEmpty {
+                        Button("显示已读完的漫画") {
+                            withAnimation(.snappy) { hideFinished576 = false }
+                        }
+                        .font(Ink.caption.bold()).foregroundStyle(Ink.seal).hit44(14)
+                    }
+                }
+                .frame(maxWidth: .infinity).padding(.top, 30)
+            } else if listLayout {
+                // 940 主页三点选的显示方式当页生效（原主页恒网格，选了竖排没反应）
                 list470(full470: full470)
             } else {
                 let cols470 = MangaGridLayout.count(width: shelfWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10)
@@ -1520,7 +1891,9 @@ struct ShelfView: View {
 
     private var moreMenu: some View {
         Menu {
-            Button { withAnimation(.snappy) { showSearch.toggle() } } label: {
+            Button {
+                withAnimation(.snappy) { showSearch.toggle(); if !showSearch { query = "" } }   // 940 关搜索清词
+            } label: {
                 Label(showSearch ? "收起搜索" : "搜索", systemImage: "magnifyingglass")
             }
             Picker("筛选", selection: $tab) {
@@ -1542,7 +1915,7 @@ struct ShelfView: View {
         FSyncFolderPicker890.shared.pick { result in
             switch result {
             case .success(let url):
-                library.importItems([url], source: "文件")
+                library.importItems940([url], source: "文件")
             case .failure(let error):
                 // 895 取消静默，只真失败明说
                 if let msg = error.errorDescription { importPickError881 = msg }
@@ -1587,7 +1960,7 @@ struct ShelfView: View {
     // 竖排视图（434 照定版图）：液态玻璃行卡，白纸底衬 + 真 Glass.clear 在内容之下 + 细墨描边，
     // 小封面盖玻璃框、话数/页数胶囊、进度、评分（有才显示）
     private func list470(full470: Bool) -> some View {
-        VStack(spacing: 10) {
+        LazyVStack(spacing: 10) {   // 940 竖排懒加载
             ForEach(full470 ? items : Array(items.prefix(1))) { b in
                 // 1.23.488 更多页竖排同网格：直接推详情；主页竖排保留 value+zoom（见 mangaGridCell 注释）
                 if full470 && managing576 {
@@ -1683,18 +2056,17 @@ struct ShelfView: View {
                 }
                 shelfLongDivider
             }
-            shelfLongRow("trash", "删除", "只移除，或删源文件", destructive: true) {
+            shelfLongRow("trash", "删除", MYZBridge.isBridged(b.id) ? "只移除，或删源文件" : "只移除，或删 App 内副本", destructive: true) {
                 withAnimation(.snappy(duration: 0.2)) { menuDeleteOpen.toggle() }
             }
             if menuDeleteOpen {
-                shelfLongRow("eye.slash", "只在漫画页面移除", "源文件保留，漫画页面不再显示", compact: true) {
+                shelfLongRow("eye.slash", "只在漫画页面移除", mangaRemoveSub940(b), compact: true) {
                     closeLongThen { removeAsk = b }
                 }
-                shelfLongRow("trash.slash", "从源文件删除", "源文件一起删掉", destructive: true, compact: true) {
+                shelfLongRow("trash.slash", mangaDeleteSourceLabel940(b), mangaDeleteSourceSub940(b), destructive: true, compact: true) {
                     if MYZBridge.isBridged(b.id) {
                         closeLongMenu()
-                        if mode470 != .home { dismiss470() }   // 470 更多页先回主页，确认挂主页
-                        library.deleteSource(b)   // 网盘：ReadDeleteCenter 延迟弹自己的确认
+                        library.deleteSource(b)   // 940 确认在当前页弹（更多/继续页也弹），不退回主页
                     } else {
                         closeLongThen { sourceAsk = b }
                     }
@@ -1761,23 +2133,46 @@ struct MangaFavoritesView: View {
     @State private var favWidth442: CGFloat = 0
     @State private var selected: Set<UUID> = []
     @State private var confirmRemove = false
+    @State private var memo940 = MangaMemo940()   // 940 不每帧全量排序/统计
 
-    private var all: [Book] { library.sorted(library.favorited, by: sort) }
-    private var tags: [String] {
-        Array(Set(all.flatMap { $0.tags ?? [] }.filter { !$0.isEmpty })).sorted()
-    }
-    private var shown: [Book] {
-        all.filter { b in
-            let stateOK = favState471 == 0
-                || (favState471 == 1 && b.progress != nil && library.fraction(b) < 1)
-                || (favState471 == 2 && b.pageCount > 0 && library.fraction(b) >= 1)
-            let tagOK = tag == nil || (b.tags ?? []).contains(tag!)
-            return stateOK && tagOK
+    private var all: [Book] {
+        memo940.get("all", key: mangaFingerprint940(library.books) + "|\(sort.rawValue)") {
+            library.sorted(library.favorited, by: sort)
         }
     }
-    private var totalPages: Int { all.reduce(0) { $0 + $1.pageCount } }
-    private var readingCount: Int { all.filter { $0.progress != nil && library.fraction($0) < 1 }.count }
-    private var doneCount: Int { all.filter { $0.progress != nil && $0.pageCount > 0 && library.fraction($0) >= 1 }.count }
+    private var tags: [String] {
+        memo940.get("tags", key: mangaFingerprint940(all)) {
+            Array(Set(all.flatMap { $0.tags ?? [] }.filter { !$0.isEmpty })).sorted()
+        }
+    }
+    private var shown: [Book] {
+        memo940.get("shown", key: mangaFingerprint940(all) + "|\(favState471)|" + (tag ?? "")) {
+            all.filter { b in
+                let stateOK = favState471 == 0
+                    || (favState471 == 1 && b.progress != nil && library.fraction(b) < 1)
+                    || (favState471 == 2 && b.pageCount > 0 && library.fraction(b) >= 1)
+                let tagOK = tag == nil || (b.tags ?? []).contains(tag!)
+                return stateOK && tagOK
+            }
+        }
+    }
+    private var totalPages: Int {
+        memo940.get("pages", key: mangaFingerprint940(all)) { all.reduce(0) { $0 + $1.pageCount } }
+    }
+    private var readingCount: Int {
+        memo940.get("reading", key: mangaFingerprint940(all)) {
+            all.filter { $0.progress != nil && library.fraction($0) < 1 }.count
+        }
+    }
+    private var doneCount: Int {
+        memo940.get("done", key: mangaFingerprint940(all)) {
+            all.filter { $0.progress != nil && $0.pageCount > 0 && library.fraction($0) >= 1 }.count
+        }
+    }
+    /// 940 选中里还真实存在的收藏部数
+    private var selectedExisting940: Int {
+        all.reduce(0) { $0 + (selected.contains($1.id) ? 1 : 0) }
+    }
 
     var body: some View {
         ScrollView {
@@ -1826,18 +2221,21 @@ struct MangaFavoritesView: View {
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible) {
             Button("只在漫画页面移除") { if let b = deleting { withAnimation { library.removeOnly(b) } } }
-            Button("从源文件删除", role: .destructive) {
+            Button(mangaDeleteSourceLabel940(deleting), role: .destructive) {
                 if let b = deleting {
-                    if MYZBridge.isBridged(b.id) { dismiss() }   // 网盘删源确认挂在主页，先回主页再弹
-                    withAnimation { library.deleteSource(b) }
+                    withAnimation { library.deleteSource(b) }   // 940 确认在收藏页当前页弹，不退回主页
                 }
             }
             Button("取消", role: .cancel) {}
-        } message: { Text("只在漫画页面移除：源文件保留，漫画页面不再显示。从源文件删除：源文件一起删掉。") }
-        .confirmationDialog("移出收藏 \(selected.count) 部？", isPresented: $confirmRemove, titleVisibility: .visible) {
+        } message: { Text(mangaDeleteMessage940(deleting)) }
+        .confirmationDialog("移出收藏 \(selectedExisting940) 部？", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("移出收藏", role: .destructive) { removeSelected() }
             Button("取消", role: .cancel) {}
         } message: { Text("只是取消收藏，漫画和阅读进度都还在书架里。") }
+        .mangaDeleteDialogs940()   // 940 删源确认在收藏页弹
+        .onChange(of: library.books.map(\.id)) { _, ids in
+            selected.formIntersection(Set(ids))   // 940 选中只留还存在的书
+        }
         .onAppear { MangaPopup579.shared.darkBar659 = false }   // 659 收藏纸面深字
     }
 
@@ -1892,13 +2290,13 @@ struct MangaFavoritesView: View {
 
     /// 红色计数圆（446：三位数时字可缩，不撑破圆）
     private var manageCountBadge: some View {
-        Text("\(selected.count)").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+        Text("\(selectedExisting940)").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
             .lineLimit(1).minimumScaleFactor(0.7)
             .frame(width: 26, height: 26).background(Circle().fill(Ink.seal))
     }
 
     private var manageSelectedLabel: some View {
-        Text("已选择 \(selected.count) 部").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
+        Text(selectedExisting940 == 0 ? "先选漫画，再移出" : "已选择 \(selectedExisting940) 部").font(Ink.caption.bold()).foregroundStyle(Ink.ink)
             .lineLimit(1).minimumScaleFactor(0.8)
     }
 
@@ -2060,11 +2458,18 @@ struct MangaFavoritesView: View {
     private var filterRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                filterChip("全部", active: favState471 == 0 && tag == nil) { favState471 = 0; tag = nil }
-                filterChip("在读", active: favState471 == 1) { favState471 = 1 }
-                filterChip("已读完", active: favState471 == 2) { favState471 = 2 }
+                filterChip("全部 \(all.count)", active: favState471 == 0 && tag == nil) { favState471 = 0; tag = nil }
+                // 940 筛选胶囊再点一次取消（状态回全部、标签清掉）
+                filterChip("在读 \(readingCount)", active: favState471 == 1) {
+                    favState471 = favState471 == 1 ? 0 : 1
+                }
+                filterChip("已读完 \(doneCount)", active: favState471 == 2) {
+                    favState471 = favState471 == 2 ? 0 : 2
+                }
                 ForEach(tags, id: \.self) { t in
-                    filterChip(t, active: tag == t) { tag = t }
+                    filterChip(tag == t ? "\(t) ✕" : t, active: tag == t) {
+                        tag = tag == t ? nil : t
+                    }
                 }
             }
             .padding(.vertical, 2)
@@ -2108,8 +2513,8 @@ struct MangaFavoritesView: View {
         HStack(spacing: 10) {
             Image(systemName: "heart").font(.system(size: 16, weight: .semibold)).foregroundStyle(Ink.seal)
             VStack(alignment: .leading, spacing: 2) {
-                Text(all.isEmpty ? "还没有收藏" : "这个标签下还没有收藏").font(Ink.headline).foregroundStyle(Ink.ink)
-                Text("长按漫画，或在详情页点心号收藏").font(Ink.caption).foregroundStyle(Ink.muted)
+                Text(emptyNote940.title).font(Ink.headline).foregroundStyle(Ink.ink)
+                Text(emptyNote940.sub).font(Ink.caption).foregroundStyle(Ink.muted)
             }
             Spacer(minLength: 0)
         }
@@ -2119,6 +2524,18 @@ struct MangaFavoritesView: View {
             MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+    }
+
+    /// 940 收藏空状态按当前筛选说清，不一律写「这个标签下」
+    private var emptyNote940: (title: String, sub: String) {
+        if all.isEmpty { return ("还没有收藏", "长按漫画，或在详情页点心号收藏") }
+        let state = favState471 == 1 ? "在读" : (favState471 == 2 ? "已读完" : nil)
+        switch (state, tag) {
+        case let (s?, t?): return ("「\(t)」里没有\(s)的收藏", "换个筛选，或点已选胶囊取消")
+        case let (s?, nil): return ("没有\(s)的收藏", "点「\(s)」胶囊可取消筛选")
+        case let (nil, t?): return ("「\(t)」下还没有收藏", "点标签胶囊可取消筛选")
+        case (nil, nil): return ("还没有收藏", "长按漫画，或在详情页点心号收藏")
+        }
     }
 
     @ViewBuilder private func favGridCell(_ b: Book) -> some View {
@@ -2185,7 +2602,7 @@ struct MangaFavoritesView: View {
     }
 
     private var favList: some View {
-        VStack(spacing: 10) {
+        LazyVStack(spacing: 10) {   // 940 竖排懒加载
             ForEach(shown) { b in
                 // D批：选择（管理）模式不挂长按菜单（同 favGridCell）
                 if managing {
@@ -2278,12 +2695,34 @@ struct BookDetailView: View {
     @State private var coverExpanded = false
     @State private var showPhotos = false
     @State private var photo: PhotosPickerItem?
+    @State private var coverError933: String? = nil   // 933 相册换封面失败提示
     /// 1.23.270 标题区淡入（减弱动态效果时只淡入不位移）
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let book = library.book(bookID) { content(book) } else { Color.clear.onAppear { dismiss() } }
+        Group {
+            if let book = library.book(bookID) {
+                content(book)
+            } else {
+                // 940 书不存在明说（原静默 dismiss，像点了没反应）
+                VStack(spacing: 14) {
+                    Image(systemName: "books.vertical").font(.system(size: 38)).foregroundStyle(Ink.line)
+                    Text("这本书已经不在书架里了").font(Ink.title).foregroundStyle(Ink.ink)
+                    Text("可能刚被删除或移除，返回书架看看").font(Ink.caption).foregroundStyle(Ink.muted)
+                    Button { dismiss() } label: {
+                        Text("返回").font(Ink.headline).foregroundStyle(.white)
+                            .padding(.horizontal, 22).frame(height: 42)
+                            .background(Ink.ink, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(MangaPaperBackground())
+                .toolbar(.hidden, for: .navigationBar)
+            }
+        }
+        .mangaDeleteDialogs940()   // 940 删源确认在详情当前页弹
     }
 
     // 1.23.427 漫画详情照定版图：分镜网点纸底（同主页 MangaPaperBackground），
@@ -2404,7 +2843,7 @@ struct BookDetailView: View {
                             .buttonStyle(.plain).hit44(7)
                         }
                     }
-                    VStack(spacing: 10) {
+                    LazyVStack(spacing: 10) {   // 940 目录懒加载：不一次建全部话、不下载全部话
                         ForEach(chapters) { ch in
                             let current = progress?.chapter == ch.index
                             let done = (progress?.chapter ?? -1) > ch.index
@@ -2412,7 +2851,8 @@ struct BookDetailView: View {
                                 HStack(spacing: 12) {
                                     // 533 缩略图用该话首页内页，无页44序号方块
                                     if let first = ch.pages.first {
-                                        PageThumb(page: PageItem(book: book.id, ref: first, pdf: book.pdfFile))
+                                        PageThumb(page: PageItem(book: book.id, ref: first, pdf: book.pdfFile),
+                                                  detailLazy940: true)   // 940 逐话按需，未下载不触发整话下载
                                             .frame(width: 44, height: 44)
                                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     } else {
@@ -2426,10 +2866,15 @@ struct BookDetailView: View {
                                             .font(Ink.body.weight(current ? .bold : .semibold))
                                             .foregroundStyle(done ? Ink.muted : Ink.ink).lineLimit(1)
                                         // 533 标题下一行页数·进度，右侧只放继续
-                                        Text(current ? "\(ch.pages.count) 页 · 看到 \(Int(library.fraction(book) * 100))%" : "\(ch.pages.count) 页")
+                                        // 940 百分比是本话进度（原拿整本书进度冒充本话）
+                                        let chFrac940 = current ? chapterFraction940(book, ch, progress) : nil
+                                        Text(current
+                                             ? (chFrac940.map { "\(ch.pages.count) 页 · 本话看到 \(Int($0 * 100))%" }
+                                                ?? "看到第 \(Self.isPlaceholder940(ch) ? max(progress?.page ?? 0, 0) + 1 : min(max(progress?.page ?? 0, 0) + 1, max(ch.pages.count, 1))) 页")
+                                             : "\(ch.pages.count) 页")
                                             .font(Ink.caption).foregroundStyle(Color(red: 0.42, green: 0.42, blue: 0.42)).lineLimit(1)
-                                        if current {
-                                            ProgressView(value: library.fraction(book)).tint(Ink.seal)
+                                        if let chFrac940 {
+                                            ProgressView(value: chFrac940).tint(Ink.seal)
                                         }
                                     }
                                     Spacer(minLength: 0)
@@ -2519,16 +2964,26 @@ struct BookDetailView: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
-                    await library.setCover(img, for: book.id)
+                    switch await library.setCover(img, for: book.id) {
+                    case .ok: break
+                    case .failed: coverError933 = "封面保存失败，请换一张照片重试"
+                    case .bookGone: coverError933 = "这本书已经不在书架里了（可能刚被删除），封面没有换上"
+                    }
+                } else {
+                    coverError933 = "无法读取这张照片，请换一张重试"
                 }
                 photo = nil
             }
         }
+        .alert("更换封面失败", isPresented: Binding(
+            get: { coverError933 != nil }, set: { if !$0 { coverError933 = nil } })) {
+            Button("好") { coverError933 = nil }
+        } message: { Text(coverError933 ?? "") }
         .confirmationDialog("删除「\(book.title)」？", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("只在漫画页面移除") { library.removeOnly(book); dismiss() }
-            Button("从源文件删除", role: .destructive) { dismiss(); library.deleteSource(book) }
+            Button(mangaDeleteSourceLabel940(book), role: .destructive) { library.deleteSource(book) }   // 940 确认在详情当前页弹，删完本页明说书已不存在
             Button("取消", role: .cancel) {}
-        } message: { Text("只在漫画页面移除：源文件保留，漫画页面不再显示。从源文件删除：源文件一起删掉。") }
+        } message: { Text(mangaDeleteMessage940(book)) }
         .fullScreenCover(item: $reading) { t in
             ReaderView(book: book, chapterIndex: t.chapter, startPage: t.page)
         }
@@ -2558,7 +3013,7 @@ struct BookDetailView: View {
                 detailMenuRow("photo", "从相册选", nil, compact: true, chevron: nil) { closeThen { showPhotos = true } }
             }
             menuDivider
-            detailMenuRow("trash", "删除", "只移除，或删源文件", destructive: true) {
+            detailMenuRow("trash", "删除", MYZBridge.isBridged(book.id) ? "只移除，或删源文件" : "只移除，或删 App 内副本", destructive: true) {
                 closeThen { confirmDelete = true }
             }
         }
@@ -2677,10 +3132,36 @@ struct BookDetailView: View {
         return (t, nil)
     }
 
+    /// 940 网盘话还没打开、页数未知（占位 1 页）
+    private static func isPlaceholder940(_ ch: Chapter) -> Bool {
+        guard let first = ch.pages.first, case .image(let rel) = first,
+              rel.hasPrefix(MYZDrive.prefix), let t = MYZDrive.parse(rel) else { return false }
+        return MYZDrive.resolved(t.h) == nil && ch.pages.count <= 1
+    }
+
+    /// 940 本话真实进度：网盘话还没打开、页数未知（占位 1 页）时返回 nil 不报假百分比
+    private func chapterFraction940(_ book: Book, _ ch: Chapter, _ progress: ReadingProgress?) -> Double? {
+        guard let p = progress, p.chapter == ch.index else { return nil }
+        var total = ch.pages.count
+        if let first = ch.pages.first, case .image(let rel) = first,
+           rel.hasPrefix(MYZDrive.prefix), let t = MYZDrive.parse(rel) {
+            guard let resolved = MYZDrive.resolved(t.h) else {
+                return total > 1 ? Double(min(p.page + 1, total)) / Double(total) : nil
+            }
+            total = resolved.count
+        }
+        guard total > 0 else { return nil }
+        return min(1, Double(min(p.page + 1, total)) / Double(total))
+    }
+
     // 继续阅读副题：集数 + 小标题（有才拼），单卷照旧显示页码
     private func continueSubtitle(_ book: Book, _ progress: ReadingProgress?) -> String? {
         guard let p = progress else { return nil }
-        if book.isSingleChapter { return "第\(p.page + 1)页 / \(book.pageCount)页" }
+        if book.isSingleChapter {
+            // 940 页码钳制：网盘占位 1 页时不报「第51/1页」，只报真页码；真页数已知才钳到总页数
+            if let ch = book.chapters.first, Self.isPlaceholder940(ch) { return "第\(max(p.page, 0) + 1)页" }
+            return "第\(min(max(p.page, 0) + 1, max(book.pageCount, 1)))页 / \(book.pageCount)页"
+        }
         guard let ch = book.chapters.first(where: { $0.index == p.chapter }) else {
             return "第\(p.chapter + 1)话"
         }
@@ -2724,18 +3205,27 @@ struct BookDetailView: View {
 struct MangaVolumePickerView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
-    let book: Book
+    private let bookSnapshot940: Book
     let onPick: (Int) -> Void
-    @State private var filter = 0          // 0 全部 1 未读 2 已读
+    @State private var filter = 0          // 0 全部 1 未读完（含阅读中）2 已读完
     @State private var ascending = true
 
+    init(book: Book, onPick: @escaping (Int) -> Void) {
+        self.bookSnapshot940 = book
+        self.onPick = onPick
+    }
+    /// 940 用书库里的活书（页数补全/进度变化后计数跟着真），快照只兜底
+    private var book: Book { library.books.first { $0.id == bookSnapshot940.id } ?? bookSnapshot940 }
+
     private var progress: ReadingProgress? { book.progress }
+    /// 940 已读完 = 当前话之前的卷数；阅读中那卷算未读完，不两边都不算
     private var readCount: Int { min(progress?.chapter ?? 0, book.chapters.count) }
+    private var unreadCount940: Int { book.chapters.count - readCount }
     private var shown: [Chapter] {
         let base = ascending ? book.chapters : book.chapters.reversed()
         switch filter {
-        case 1: return base.filter { $0.index > (progress?.chapter ?? -1) }
-        case 2: return base.filter { $0.index < (progress?.chapter ?? -1) }
+        case 1: return base.filter { $0.index >= (progress?.chapter ?? 0) }
+        case 2: return base.filter { $0.index < (progress?.chapter ?? 0) }
         default: return base
         }
     }
@@ -2766,7 +3256,9 @@ struct MangaVolumePickerView: View {
                     filterRow
                     HStack(alignment: .firstTextBaseline) {
                         Text("卷数").font(.system(size: 18, weight: .black)).foregroundStyle(Ink.ink)
-                        Text("\(book.chapters.count) 卷").font(Ink.caption).foregroundStyle(Ink.muted)
+                        Text(filter == 0 ? "共 \(book.chapters.count) 卷"
+                             : "显示 \(shown.count) / 共 \(book.chapters.count) 卷")
+                            .font(Ink.caption).foregroundStyle(Ink.muted)
                         Spacer()
                         Button { withAnimation(.snappy) { ascending.toggle() } } label: {
                             Label(ascending ? "按卷号排序" : "倒序", systemImage: "chevron.down")
@@ -2775,7 +3267,7 @@ struct MangaVolumePickerView: View {
                         .buttonStyle(.plain).hit44(14)
                     }
                     if shown.isEmpty {
-                        Text(filter == 2 ? "还没有读完的卷" : "都读完了")
+                        Text(filter == 2 ? "还没有读完的卷" : "都读完了，没有未读完的卷")
                             .font(Ink.sub).foregroundStyle(Ink.muted)
                             .frame(maxWidth: .infinity).padding(.vertical, 40)
                     } else {
@@ -2811,8 +3303,9 @@ struct MangaVolumePickerView: View {
                         .padding(.horizontal, 8).frame(height: 24)
                         .background { MangaSoftGlass533(shape: Capsule()) }
                     Spacer(minLength: 0)
-                    Text("共 \(book.chapters.count) 卷 · 已读 \(readCount) 卷")
+                    Text("共 \(book.chapters.count) 卷 · 已读完 \(readCount) · 未读完 \(unreadCount940)")
                         .font(Ink.caption).foregroundStyle(Ink.muted)
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .padding(.top, 2)
                 HStack(spacing: 8) {
@@ -2832,28 +3325,26 @@ struct MangaVolumePickerView: View {
     }
 
     private var filterRow: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 4) {
-                ForEach(Array(["全部", "未读", "已读"].enumerated()), id: \.offset) { i, t in
-                    Button { withAnimation(.snappy) { filter = i } } label: {
-                        Text(t).font(Ink.sub.weight(filter == i ? .bold : .regular))
-                            .foregroundStyle(Ink.ink)
-                            .padding(.horizontal, 14).frame(height: 31)
-                            .background {
-                                if filter == i {
-                                    MangaSoftGlass533(shape: Capsule())
-                                } else {
-                                    MangaSoftGlass533(shape: Capsule())
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain).hit44(6.5)
+        // 940 筛选带真实计数、选中态黑胶囊白字一眼可辨；
+        // 原右侧「网格」标签像按钮却点不动，已去掉不装假钮
+        HStack(spacing: 4) {
+            ForEach(Array([("全部", book.chapters.count),
+                           ("未读完", unreadCount940),
+                           ("已读完", readCount)].enumerated()), id: \.offset) { i, pair in
+                Button { withAnimation(.snappy) { filter = filter == i && i != 0 ? 0 : i } } label: {
+                    Text("\(pair.0) \(pair.1)")
+                        .font(Ink.sub.weight(filter == i ? .bold : .regular))
+                        .foregroundStyle(filter == i ? .white : Ink.ink)
+                        .padding(.horizontal, 14).frame(height: 31)
+                        .background {
+                            if filter == i { Capsule().fill(Ink.ink) }
+                            else { MangaSoftGlass533(shape: Capsule()) }
+                        }
                 }
+                .buttonStyle(.plain).hit44(6.5)
+                .accessibilityAddTraits(filter == i ? .isSelected : [])
             }
             Spacer(minLength: 0)
-            Label("网格", systemImage: "square.grid.2x2.fill").font(Ink.sub.bold()).foregroundStyle(Ink.ink)
-                .padding(.horizontal, 13).frame(height: 34)
-                .background { MangaSoftGlass533(shape: Capsule()) }
         }
     }
 
@@ -2874,8 +3365,9 @@ struct MangaVolumePickerView: View {
                 }
                 Text("\(ch.pages.count)页").font(.system(size: 10))
                     .foregroundStyle(current ? .white.opacity(0.85) : Ink.muted)
-                if current, let p = progress, !ch.pages.isEmpty {
-                    ProgressView(value: Double(p.page + 1) / Double(ch.pages.count))
+                if current, let p = progress, ch.pages.count > 1 {
+                    // 940 页数未知（占位 1 页）不画假进度条
+                    ProgressView(value: min(1, Double(p.page + 1) / Double(ch.pages.count)))
                         .tint(.white).scaleEffect(y: 0.7)
                 }
             }
@@ -2953,6 +3445,7 @@ struct MangaVolumePickerView: View {
 struct ReaderView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase940
     let book: Book
     @State var chapterIndex: Int
     @State private var page: Int
@@ -2967,13 +3460,24 @@ struct ReaderView: View {
     @State private var confirmApplyAll = false
     @State private var edgeHint851: String? = nil   // 851 翻到头提示（原章首上一页死区无反馈）
     @State private var cruising = false
+    @State private var endVisible940 = false        // 940 条漫话末卡已露出
+    @State private var dragAtEnd940 = false         // 940 这次拖动开始时已在话末（再上滑才进下一话）
+    @State private var dragSeen940 = false          // 940 只在拖动第一次变化时判定起始位置
+    @State private var swipeStartSpread940: Int?    // 940 翻页滑动开始时所在跨页（滑到末页那一下不误跳下一话）
     // 1.23.588 预上色：看着当前页时后台提前上色后面 2 页
     @State private var prefetchTask588: Task<Void, Never>?
     @State private var prefetchTargets588: [String] = []
     @State private var prefetchKey588 = ""
     @State private var prefetchGen588 = 0
 
-    @AppStorage("readMode") private var mode: ReadMode = .manga
+    @AppStorage("readMode") private var globalMode940: ReadMode = .manga
+    /// 940 EPUB 右开本只在本书记忆里覆盖方向，不写全局 readMode（原打开一本右开 EPUB，
+    /// 全局默认被改掉，别的书跟着变向）；工具面板手动选模式才写全局并清覆盖
+    @State private var sessionMode940: ReadMode?
+    private var mode: ReadMode {
+        get { sessionMode940 ?? globalMode940 }
+        set { sessionMode940 = nil; globalMode940 = newValue }
+    }
     @AppStorage("cruiseSeconds") private var cruiseSeconds = 5
     @AppStorage("translateEngine") private var engine: TranslateMode = .local
 
@@ -2985,17 +3489,38 @@ struct ReaderView: View {
 
     init(book: Book, chapterIndex: Int, startPage: Int) {
         self.book = book
-        _chapterIndex = State(initialValue: min(max(chapterIndex, 0), max(book.chapters.count - 1, 0)))
-        _page = State(initialValue: startPage)
+        let c = min(max(chapterIndex, 0), max(book.chapters.count - 1, 0))
+        _chapterIndex = State(initialValue: c)
+        // 940 页码钳制：真页数已知才钳（进度 50 页但本话真只有 1 页 → 第 1 页，不报第51/1页）；
+        // 网盘占位 1 页（页数未知）保留真页码，等这一话打开页数补全后落到原页，不覆盖继续阅读进度
+        let ch = book.chapters.indices.contains(c) ? book.chapters[c] : nil
+        let placeholder = ch.map { Self.isPlaceholder940($0) } ?? false
+        _page = State(initialValue: placeholder ? max(startPage, 0)
+                                                : min(max(startPage, 0), max((ch?.pages.count ?? 1) - 1, 0)))
         let own = ReaderConfigStore.book(book.id)
         _cfg = State(initialValue: own ?? ReaderConfigStore.global())
         _bookHasOwn = State(initialValue: own != nil)
     }
 
-    var chapter: Chapter { book.chapters[chapterIndex] }
+    /// 940 用书库活书的话表：网盘话打开后页数从占位 1 页补全，阅读器跟着展开（快照会卡在 1 页）
+    var liveChapters940: [Chapter] { liveBook.chapters }
+    /// 940 0 话不崩：没有话时给空话占位，body 显示空状态，不下标越界
+    var chapter: Chapter {
+        liveChapters940.indices.contains(chapterIndex)
+            ? liveChapters940[chapterIndex]
+            : Chapter(index: 0, title: "", pages: [])
+    }
+    static func isPlaceholder940(_ ch: Chapter) -> Bool {
+        guard let first = ch.pages.first, case .image(let rel) = first,
+              rel.hasPrefix(MYZDrive.prefix), let t = MYZDrive.parse(rel) else { return false }
+        return MYZDrive.resolved(t.h) == nil && ch.pages.count <= 1
+    }
+    var isPlaceholder940: Bool { Self.isPlaceholder940(chapter) }
+    /// 显示用钳制页码（占位时也只显示到总页数，不出现第51/1页；真页码状态不动）
+    var displayPage940: Int { min(max(page, 0), max(chapter.pages.count - 1, 0)) }
     func item(_ ref: PageRef) -> PageItem { PageItem(book: book.id, ref: ref, pdf: book.pdfFile) }
     var hasPrev: Bool { chapterIndex > 0 }
-    var hasNext: Bool { chapterIndex + 1 < book.chapters.count }
+    var hasNext: Bool { chapterIndex + 1 < liveChapters940.count }
     var options: PageOptions {
         PageOptions(enhance: cfg.enhance, autoCrop: cfg.autoCrop, colorize: cfg.colorize,
                     translate: cfg.translate, targetLang: cfg.targetLang, sourceLang: cfg.sourceLang)
@@ -3008,8 +3533,8 @@ struct ReaderView: View {
         var out: [PageItem] = []
         var c = chapterIndex
         var p = (mode.isPaged ? (spreads[spreadIndex.wrappedValue].max() ?? page) : page) + 1
-        while out.count < count, c < book.chapters.count {
-            let pages = book.chapters[c].pages
+        while out.count < count, c < liveChapters940.count {
+            let pages = liveChapters940[c].pages
             while out.count < count, p < pages.count {
                 out.append(item(pages[p])); p += 1
             }
@@ -3063,27 +3588,47 @@ struct ReaderView: View {
     }
     var spreadIndex: Binding<Int> {
         Binding(get: { spreads.firstIndex { $0.contains(page) } ?? 0 },
-                set: { page = spreads[min(max($0, 0), spreads.count - 1)][0] })
+                set: {
+                    guard !spreads.isEmpty else { return }
+                    let sp = spreads[min(max($0, 0), spreads.count - 1)]
+                    if let first = sp.first { page = first }
+                })
     }
     var pageLabel: String {
+        guard spreads.indices.contains(spreadIndex.wrappedValue) else { return "0 / 0" }
         let s = spreads[spreadIndex.wrappedValue]
-        let txt = s.count == 2 ? "\(s[0] + 1)-\(s[1] + 1)" : "\(s[0] + 1)"
+        guard let first = s.first else { return "0 / 0" }
+        let txt = s.count == 2 ? "\(first + 1)-\(s[1] + 1)" : "\(first + 1)"
         return "\(txt) / \(chapter.pages.count)"
     }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            GeometryReader { geo in
-                Group {
-                    if mode.isPaged { pagedReader } else { verticalReader }
+            if liveChapters940.isEmpty || chapter.pages.isEmpty {
+                // 940 0 话 / 0 页不崩：明说并给出口，不进翻页器
+                VStack(spacing: 14) {
+                    Image(systemName: "book.closed").font(.system(size: 36)).foregroundStyle(.white.opacity(0.6))
+                    Text(liveChapters940.isEmpty ? "这本书还没有话" : "这一话还没有页").font(Ink.headline)
+                    Text("可能还没扫描到内容，返回书架刷新后再试").font(Ink.caption).foregroundStyle(.white.opacity(0.65))
+                    Button("返回") { dismiss() }
+                        .font(Ink.headline).foregroundStyle(.black)
+                        .padding(.horizontal, 22).frame(height: 42)
+                        .background(Color.white, in: Capsule()).hit44(2)
                 }
-                .readerFilter(cfg.filter)
-                .onTapGesture(coordinateSpace: .local) { loc in handleTap(x: loc.x, width: geo.size.width) }
+                .padding(.horizontal, 24)
+            } else {
+                GeometryReader { geo in
+                    Group {
+                        if mode.isPaged { pagedReader } else { verticalReader }
+                    }
+                    .readerFilter(cfg.filter)
+                    .onTapGesture(coordinateSpace: .local) { loc in handleTap(x: loc.x, width: geo.size.width) }
+                }
+                .ignoresSafeArea()
             }
-            .ignoresSafeArea()
 
-            if showUI {
+            if showUI, !liveChapters940.isEmpty, !chapter.pages.isEmpty {
                 VStack(spacing: 0) {
                     topBar.transition(.move(edge: .top).combined(with: .opacity))
                     Spacer()
@@ -3100,12 +3645,19 @@ struct ReaderView: View {
         }
         .foregroundStyle(.white)
         .statusBarHidden(!showUI)
-        .onChange(of: page) { _, p in library.setProgress(book.id, chapter: chapterIndex, page: p) }
-        .onChange(of: chapterIndex) { _, c in library.setProgress(book.id, chapter: c, page: 0) }
+        // 940 进度只在真翻页/换话时写：打开阅读器不写（点目录里的旧话看一眼就关，
+        // 继续阅读进度不被覆盖）；换话不单独写 page 0（原 chapterIndex 的 onChange
+        // 会和 page 的 onChange 抢写，章首上一页回上话末页时把末页进度冲成第 1 页），
+        // 换话统一走 goChapter940 一次写最终话+页
+        .onChange(of: page) { _, p in
+            guard !liveChapters940.isEmpty else { return }
+            library.setProgress(book.id, chapter: chapterIndex, page: p)
+        }
         .onAppear {
-            library.setProgress(book.id, chapter: chapterIndex, page: page)
-            // EPUB 里写明了翻页方向就跟着它
-            if let rtl = book.rightToLeft, mode.isPaged { mode = rtl ? .manga : .comic }
+            // 940 真页数已知且页码越界才钳回（占位 1 页保真页码，等补全）
+            if !isPlaceholder940, !chapter.pages.isEmpty, page != displayPage940 { page = displayPage940 }
+            // EPUB 里写明了翻页方向就跟着它（只覆盖本书记忆，不改全局 readMode）
+            if let rtl = book.rightToLeft, globalMode940.isPaged { sessionMode940 = rtl ? .manga : .comic }
         }
         .sensoryFeedback(.selection, trigger: page)
         .onChange(of: cfg) { _, c in
@@ -3113,12 +3665,16 @@ struct ReaderView: View {
             if c == ReaderConfigStore.global() { ReaderConfigStore.clearBook(book.id); bookHasOwn = false }
             else { ReaderConfigStore.saveBook(book.id, c); bookHasOwn = true }
         }
-        // 自动巡航：每隔 N 秒翻一页，到本话末尾自动进下一话，全书读完停下
-        .task(id: cruising) {
-            guard cruising else { return }
+        // 自动巡航：每隔 N 秒翻一页，到本话末尾自动进下一话，全书读完停下。
+        // 940 切后台 / 打开 sheet（目录/翻译/巡航设置/应用到所有书）暂停，不在后台或
+        // sheet 后面偷偷翻页；手动翻页（page/chapter 变）重启计时，从这一页重新数满 N 秒，
+        // 回前台/关 sheet 也重新数满，不补翻错过的页
+        .task(id: CruiseKey940(cruising: cruising, chapter: chapterIndex, page: page,
+                               seconds: cruiseSeconds, suspended: cruiseSuspended940)) {
+            guard cruising, !cruiseSuspended940 else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(cruiseSeconds))
-                guard cruising, !Task.isCancelled else { break }
+                guard cruising, !cruiseSuspended940, !Task.isCancelled else { break }
                 cruiseStep()
             }
         }
@@ -3133,6 +3689,25 @@ struct ReaderView: View {
         .sheet(isPresented: $showCruise) { cruiseSheet.presentationBackground { MYZSheetGlassBackground(tint: Color.black.opacity(0.30)) } }
     }
 
+    struct CruiseKey940: Equatable {
+        let cruising: Bool; let chapter: Int; let page: Int; let seconds: Int; let suspended: Bool
+    }
+    /// 940 巡航暂停条件：不在前台，或有 sheet/popover 打开
+    private var cruiseSuspended940: Bool {
+        scenePhase940 != .active || showChapters || showTranslate || showCruise || confirmApplyAll
+    }
+
+    /// 940 换话一次写最终进度（话+页同写），不靠两个 onChange 抢写；
+    /// 页码相同时 page 的 onChange 不触发，这里显式写保证进度落到新话
+    private func goChapter940(_ c: Int, page p: Int) {
+        guard liveChapters940.indices.contains(c) else { return }
+        let ch = liveChapters940[c]
+        let target = Self.isPlaceholder940(ch) ? max(p, 0) : min(max(p, 0), max(ch.pages.count - 1, 0))
+        chapterIndex = c
+        page = target
+        library.setProgress(book.id, chapter: c, page: target)
+    }
+
     // 点击分区：中间显隐工具栏；两侧翻页（日漫左侧是下一页，美漫右侧是下一页）
     private func handleTap(x: CGFloat, width: CGFloat) {
         guard mode.isPaged, x < width / 3 || x > width * 2 / 3 else {
@@ -3143,18 +3718,19 @@ struct ReaderView: View {
     }
 
     private func next() {
+        if isPlaceholder940 { showEdgeHint851("这一话还没打开完"); return }
         let i = spreadIndex.wrappedValue
         if i + 1 < spreads.count { withAnimation(.snappy) { spreadIndex.wrappedValue = i + 1 } }
-        else if hasNext { chapterIndex += 1; page = 0 }
+        else if hasNext { goChapter940(chapterIndex + 1, page: 0) }
         else { showEdgeHint851("已是最后一页") }
     }
     private func prev() {
         let i = spreadIndex.wrappedValue
         if i > 0 { withAnimation(.snappy) { spreadIndex.wrappedValue = i - 1 } }
         else if hasPrev {
-            // 851 章首上一页真接上一话末页（原死区点了没反应）
-            chapterIndex -= 1
-            page = max(book.chapters[chapterIndex].pages.count - 1, 0)
+            // 851 章首上一页真接上一话末页；940 一次写最终进度，不被 page 0 冲掉
+            let c = chapterIndex - 1
+            goChapter940(c, page: max(liveChapters940[c].pages.count - 1, 0))
         } else { showEdgeHint851("已是第一页") }
     }
     private func showEdgeHint851(_ t: String) {
@@ -3166,14 +3742,16 @@ struct ReaderView: View {
     }
 
     private func cruiseStep() {
+        // 940 占位 1 页还没打开完：巡航等这一话补全，不误判话末跳下一话
+        guard !isPlaceholder940 else { return }
         if mode.isPaged {
             let i = spreadIndex.wrappedValue
             if i + 1 < spreads.count { withAnimation(.easeInOut(duration: 0.35)) { spreadIndex.wrappedValue = i + 1 } }
-            else if hasNext { chapterIndex += 1; page = 0 }
+            else if hasNext { goChapter940(chapterIndex + 1, page: 0) }
             else { cruising = false }
         } else {
             if page + 1 < chapter.pages.count { withAnimation(.easeInOut(duration: 0.6)) { page += 1 } }
-            else if hasNext { chapterIndex += 1; page = 0 }
+            else if hasNext { goChapter940(chapterIndex + 1, page: 0) }
             else { cruising = false }
         }
     }
@@ -3194,7 +3772,21 @@ struct ReaderView: View {
             }
             .scrollTargetLayout()
         }
-        .scrollPosition(id: Binding<Int?>(get: { page }, set: { if let v = $0 { page = v } }), anchor: .top)
+        .scrollPosition(id: Binding<Int?>(get: { displayPage940 }, set: { if let v = $0, !isPlaceholder940 { page = v } }), anchor: .top)
+        // 940 条漫滑到话末再上滑进下一话（话末卡已露出时开始的拖动才算，
+        // 一路滑到底的那一下不误跳；按钮保留）
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onChanged { _ in
+                    if !dragSeen940 { dragSeen940 = true; dragAtEnd940 = endVisible940 }
+                }
+                .onEnded { v in
+                    defer { dragAtEnd940 = false; dragSeen940 = false }
+                    guard dragAtEnd940, hasNext, v.translation.height < -70,
+                          abs(v.translation.height) > abs(v.translation.width) else { return }
+                    goChapter940(chapterIndex + 1, page: 0)
+                }
+        )
     }
 
     private var pagedReader: some View {
@@ -3212,6 +3804,28 @@ struct ReaderView: View {
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        // 940 滑到话末再往下一页方向滑进下一话（章首反向滑回上话末页）：
+        // 只在首/末跨页生效，中间翻页照常走 TabView；日漫下一页方向是右滑，美漫左滑
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onChanged { _ in
+                    if swipeStartSpread940 == nil { swipeStartSpread940 = spreadIndex.wrappedValue }
+                }
+                .onEnded { v in
+                    defer { swipeStartSpread940 = nil }
+                    guard abs(v.translation.width) > 64,
+                          abs(v.translation.width) > abs(v.translation.height),
+                          let start = swipeStartSpread940 else { return }
+                    let towardNext = mode.isRightToLeft ? v.translation.width > 0 : v.translation.width < 0
+                    let i = start
+                    if towardNext, i >= spreads.count - 1, hasNext {
+                        goChapter940(chapterIndex + 1, page: 0)
+                    } else if !towardNext, i <= 0, hasPrev {
+                        let c = chapterIndex - 1
+                        goChapter940(c, page: max(liveChapters940[c].pages.count - 1, 0))
+                    }
+                }
+        )
         // 日漫：整个翻页方向改成从右往左
         .environment(\.layoutDirection, mode.isRightToLeft ? .rightToLeft : .leftToRight)
         .id("\(mode.rawValue)-\(cfg.doublePage)-\(chapterIndex)")
@@ -3221,20 +3835,22 @@ struct ReaderView: View {
         VStack(spacing: 12) {
             Text("\(chapter.title) 完").font(Ink.headline).foregroundStyle(.white.opacity(0.7))
             if hasNext {
-                Button("下一话 ›") { chapterIndex += 1; page = 0 }
+                Button("下一话 ›") { goChapter940(chapterIndex + 1, page: 0) }
                     .font(Ink.headline).padding(.horizontal, 22).padding(.vertical, 10)
                     .background(Ink.seal, in: Capsule()).hit44(3)
             }
         }
         .padding(.vertical, 60)
+        .onAppear { endVisible940 = true }
+        .onDisappear { endVisible940 = false; dragAtEnd940 = false }
     }
 
     // MARK: 工具栏（参考截图：顶部玻璃圆按钮 + 底部进度胶囊 + 缩略图条 + 可收起的工具面板）
 
     var liveBook: Book { library.books.first { $0.id == book.id } ?? book }
     var percent: Int {
-        let n = max(chapter.pages.count, 1)
-        return Int((Double(page + 1) / Double(n) * 100).rounded())
+        guard !chapter.pages.isEmpty else { return 0 }
+        return min(100, Int((Double(displayPage940 + 1) / Double(chapter.pages.count) * 100).rounded()))
     }
 
     private func glassCircle<L: View>(_ active: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
@@ -3253,14 +3869,14 @@ struct ReaderView: View {
             glassCircle(action: { dismiss() }) { Image(systemName: "xmark") }
                 .accessibilityLabel("关闭")
             // 点标题打开目录（多话的书用）；851 单话时纯文本不装按钮（原点了没反应）
-            if book.chapters.count > 1 {
+            if liveChapters940.count > 1 {
                 Button { showChapters = true } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 4) {
                             Text(chapter.title).font(Ink.headline).lineLimit(1)
                             Image(systemName: "chevron.down").font(Ink.tiny)
                         }
-                        Text("第 \(page + 1) / \(chapter.pages.count) 页 · \(percent)%")
+                        Text("第 \(chapter.pages.isEmpty ? 0 : displayPage940 + 1) / \(chapter.pages.count) 页 · \(percent)%")
                             .font(Ink.sub.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                     }
                 }
@@ -3269,7 +3885,7 @@ struct ReaderView: View {
             } else {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(book.title).font(Ink.headline).lineLimit(1)
-                    Text("第 \(page + 1) / \(chapter.pages.count) 页 · \(percent)%")
+                    Text("第 \(chapter.pages.isEmpty ? 0 : displayPage940 + 1) / \(chapter.pages.count) 页 · \(percent)%")
                         .font(Ink.sub.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                 }
             }
@@ -3292,7 +3908,7 @@ struct ReaderView: View {
     private var bottomBar: some View {
         VStack(spacing: 10) {
             if showStrip { thumbStrip.transition(.move(edge: .bottom)) }   // 592 只滑不淡
-            if scrubbing, !showStrip, let p = chapter.pages[safe: page] {
+            if scrubbing, !showStrip, let p = chapter.pages[safe: displayPage940] {
                 PageThumb(page: item(p)).frame(width: 96, height: 136)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.25)))
@@ -3316,7 +3932,7 @@ struct ReaderView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 10) {
                     ForEach(Array(chapter.pages.enumerated()), id: \.offset) { i, ref in
-                        Button { withAnimation(.snappy) { page = i } } label: {
+                        Button { if !isPlaceholder940 { withAnimation(.snappy) { page = i } } } label: {
                             VStack(spacing: 4) {
                                 PageThumb(page: item(ref)).frame(width: 66, height: 96)
                                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -3333,8 +3949,8 @@ struct ReaderView: View {
                 .padding(.horizontal, 12).padding(.vertical, 10)
             }
             .environment(\.layoutDirection, mode.isRightToLeft ? .rightToLeft : .leftToRight)
-            .onAppear { proxy.scrollTo(page, anchor: .center) }
-            .onChange(of: page) { _, p in withAnimation(.snappy) { proxy.scrollTo(p, anchor: .center) } }
+            .onAppear { proxy.scrollTo(displayPage940, anchor: .center) }
+            .onChange(of: page) { _, _ in withAnimation(.snappy) { proxy.scrollTo(displayPage940, anchor: .center) } }
         }
         .frame(height: 130)
         .nativeGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -3343,16 +3959,19 @@ struct ReaderView: View {
     // 进度胶囊：«10  页码  滑杆  10»  |  缩略图
     private var progressCapsule: some View {
         HStack(spacing: 10) {
-            jumpButton("chevron.left.2", "10", leading: true) { jump(-10) }
+            // 940 日漫胶囊方向：左侧是前进（+10），右侧后退（-10）；美漫/条漫反之
+            jumpButton("chevron.left.2", "10", leading: true) { jump(mode.isRightToLeft ? 10 : -10) }
+                .accessibilityLabel(mode.isRightToLeft ? "前进 10 跨页" : "后退 10 跨页")
             Text(pageLabel).font(.system(size: Self.textSize).monospacedDigit()).foregroundStyle(.white.opacity(0.7))
                 .frame(minWidth: 48)
             Slider(value: Binding(get: { Double(spreadIndex.wrappedValue) },
-                                  set: { spreadIndex.wrappedValue = Int($0.rounded()) }),
+                                  set: { if !isPlaceholder940 { spreadIndex.wrappedValue = Int($0.rounded()) } }),
                    in: 0...Double(max(spreads.count - 1, 1)), step: 1,
                    onEditingChanged: { e in withAnimation(.easeOut(duration: 0.15)) { scrubbing = e } })
                 .tint(.white)
                 .environment(\.layoutDirection, mode.isRightToLeft ? .rightToLeft : .leftToRight)
-            jumpButton("chevron.right.2", "10", leading: false) { jump(10) }
+            jumpButton("chevron.right.2", "10", leading: false) { jump(mode.isRightToLeft ? -10 : 10) }
+                .accessibilityLabel(mode.isRightToLeft ? "后退 10 跨页" : "前进 10 跨页")
             Rectangle().fill(.white.opacity(0.2)).frame(width: 0.8, height: 24)
             // 进度条最右边的图标：点一下弹出本话所有页的缩略图，再点收起；打开时图标变朱红
             Button { withAnimation(.snappy) { showStrip.toggle() } } label: {
@@ -3382,9 +4001,20 @@ struct ReaderView: View {
         .buttonStyle(.plain).hit44(6)
     }
 
-    /// 前后跳 10 页，到头就停在首页/末页
+    /// 前后跳 10：翻页模式按跨页跳（双页一跳 10 个跨页，不按单页数），
+    /// 条漫按页跳；到头停在首/末。940 占位 1 页时不跳，免得把真进度冲成第 1 页
     private func jump(_ d: Int) {
-        withAnimation(.snappy) { page = min(max(page + d, 0), max(chapter.pages.count - 1, 0)) }
+        guard !isPlaceholder940, !chapter.pages.isEmpty else {
+            if isPlaceholder940 { showEdgeHint851("这一话还没打开完") }
+            return
+        }
+        withAnimation(.snappy) {
+            if mode.isPaged {
+                spreadIndex.wrappedValue = min(max(spreadIndex.wrappedValue + d, 0), max(spreads.count - 1, 0))
+            } else {
+                page = min(max(page + d, 0), max(chapter.pages.count - 1, 0))
+            }
+        }
     }
 
     // 工具面板（在进度条下面）：阅读模式 + 画面处理 + 底部「默认设置」行，没有整块背景
@@ -3412,13 +4042,14 @@ struct ReaderView: View {
                 chip(cruising ? "巡航中 \(cruiseSeconds)s" : "自动巡航", cruising ? "pause.fill" : "play.fill", on: cruising) {
                     if cruising { cruising = false } else { showCruise = true }
                 }
-                chip("双页", "book.pages", on: cfg.doublePage && mode.isPaged) { cfg.doublePage.toggle() }
+                chip(mode.isPaged ? "双页" : "双页·需翻页模式", "book.pages", on: cfg.doublePage && mode.isPaged) { cfg.doublePage.toggle() }
                     .disabled(!mode.isPaged).opacity(mode.isPaged ? 1 : 0.4)
+                    .accessibilityHint(mode.isPaged ? "" : "滚动模式下不能双页，先切到翻页模式")
             }
             // 页脚：设置按书记住；「应用到所有书」把当前设置设为默认并清掉其他书单独存的
             HStack(spacing: 6) {
                 Image(systemName: "bookmark.fill").font(Ink.caption).foregroundStyle(.white.opacity(0.7))
-                Text(bookHasOwn ? "设置已为本书记住" : "本书使用默认设置")
+                Text(bookHasOwn ? "设置已为本书记住" : "本书使用默认设置，改过后可应用/恢复")
                     .font(Ink.caption).foregroundStyle(.white.opacity(0.8))
                 Spacer()
                 Button("应用到所有书") { confirmApplyAll = true }
@@ -3645,8 +4276,8 @@ struct ReaderView: View {
 
     private var chapterSheet: some View {
         NavigationStack {
-            List(book.chapters) { ch in
-                Button { chapterIndex = ch.index; page = 0; showChapters = false } label: {
+            List(liveChapters940) { ch in
+                Button { goChapter940(ch.index, page: 0); showChapters = false } label: {
                     HStack {
                         Text(ch.title).foregroundStyle(Ink.ink)
                         Spacer()
@@ -3656,7 +4287,7 @@ struct ReaderView: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .navigationTitle("目录 · 共\(book.chapters.count)话")
+            .navigationTitle("目录 · 共\(liveChapters940.count)话")
             .navigationBarTitleDisplayMode(.inline)
         }
         .sheetSize623(.fixed)   // 623 固定62%可上拉large
@@ -3665,16 +4296,88 @@ struct ReaderView: View {
 /// 小缩略图（进度条预览用），后台解码、缩到 300px
 struct PageThumb: View {
     let page: PageItem
+    /// 940 详情目录专用：网盘话还没打开/没缓存时只占位，
+    /// 不为一张缩略图下载整话（逐话 resolve 按需，点进阅读器才下载那一话）
+    var detailLazy940 = false
     @State private var img: UIImage?
+    @State private var failed933 = false   // 933 缩略图读不出不再无限转圈
+    @State private var placeholder940 = false
+    @State private var retry940 = 0        // 940 失败点重试真重读这一页
     var body: some View {
         ZStack {
             Color.white.opacity(0.08)
-            if let img { Image(uiImage: img).resizable().scaledToFit() } else { ProgressView().tint(.white) }
+            if let img { Image(uiImage: img).resizable().scaledToFit() }
+            else if placeholder940 {
+                Image(systemName: "book.pages").foregroundStyle(Ink.muted)
+                    .accessibilityLabel("这一话还没下载，点开阅读时下载")
+            } else if failed933 {
+                // 940 失败给真重试（原只有警告图标，读不出就永远读不出）
+                Button { retry940 += 1 } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "arrow.clockwise").foregroundStyle(.orange)
+                        Text("重试").font(Ink.tiny).foregroundStyle(.orange)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("这一页加载失败，点重试")
+            } else { ProgressView().tint(.white) }
         }
-        .task(id: page) {
+        .task(id: "\(page.key)|\(detailLazy940)|\(retry940)") {
             let item = page
-            img = await MYZDrive.thumb(item)   // 1.23.250 网盘页等下载；后台解码、缩到 300px 不变
+            // 940 换页/重试先清旧图，不拿上一页的图冒充这一页（串图）；旧任务结果不写回
+            img = nil; failed933 = false; placeholder940 = false
+            let loaded = await Self.load940(item, detailLazy: detailLazy940)
+            guard !Task.isCancelled, item == page else { return }
+            img = loaded
+            if loaded == nil {
+                if detailLazy940, Self.isUndownloaded940(item) { placeholder940 = true }
+                else { failed933 = true }
+            }
         }
+    }
+
+    /// 网盘页还没打开（未 resolve）或文件夹页还没缓存 = 未下载
+    private static func isUndownloaded940(_ item: PageItem) -> Bool {
+        guard case .image(let rel) = item.ref, rel.hasPrefix(MYZDrive.prefix),
+              let t = MYZDrive.parse(rel) else { return false }
+        guard let resolved = MYZDrive.resolved(t.h) else { return true }
+        if case .folder(let sid, let files) = resolved {
+            return !(files.indices.contains(t.i) && ReadingFiles.isCached(sid, files[t.i]))
+        }
+        return false
+    }
+
+    private static func load940(_ item: PageItem, detailLazy: Bool) async -> UIImage? {
+        // 940 详情目录：未下载的网盘话直接占位，绝不触发整话下载
+        if detailLazy, isUndownloaded940(item) { return nil }
+        if case .image(let rel) = item.ref, rel.hasPrefix(MYZDrive.prefix) {
+            return await MYZDrive.thumb(item)   // 已打开的话后台解码缩到 300px
+        }
+        // 940 本地页降采样解码（ImageIO 缩略图），不全量解码首页原图
+        return await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            switch item.ref {
+            case .image(let rel):
+                let url = Store.dir(item.book).appendingPathComponent(rel)
+                guard let src = CGImageSourceCreateWithURL(url as CFURL,
+                        [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+                let opts: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 300,
+                ]
+                guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+                else { return nil }
+                return UIImage(cgImage: cg)
+            case .pdf(let i):
+                guard let f = item.pdf,
+                      let doc = PDFDocument(url: Store.dir(item.book).appendingPathComponent(f)),
+                      let pg = doc.page(at: i) else { return nil }
+                return PageLoader.render(pg, longSide: 300)
+            }
+        }.value
     }
 }
 

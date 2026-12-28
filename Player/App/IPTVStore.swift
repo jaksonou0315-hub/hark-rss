@@ -56,7 +56,8 @@ final class IPTVStore: ObservableObject {
     }
 
     // MARK: 写（全部转发现有实现：去重/后台刷新/EPG/落盘口径不变）
-    func addSubscription(name: String, url: String, epgURL: String = "") async {
+    @discardableResult
+    func addSubscription(name: String, url: String, epgURL: String = "") async -> String? {
         await live.addSubscription(name: name, url: url, epgURL: epgURL)
     }
     func updateSubscription(_ s: IPTVSubscription) async { await live.updateSubscription(s) }
@@ -64,7 +65,8 @@ final class IPTVStore: ObservableObject {
     func setEnabled(_ on: Bool, for id: UUID) { live.setEnabled830(on, for: id) }
     func refresh(_ id: UUID) async { await live.refresh(id) }
     func refreshAll() async { await live.refreshAll() }
-    func refreshEPG() async { await live.refreshEPG() }
+    @discardableResult
+    func refreshEPG() async -> String { await live.refreshEPG() }
     func toggleFavorite(_ c: IPTVChannel) { live.toggleFavorite(c) }
     func markRecent(_ c: IPTVChannel) { live.markRecent(c) }
 }

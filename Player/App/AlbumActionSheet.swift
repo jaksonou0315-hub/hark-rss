@@ -6,6 +6,40 @@ import SwiftUI
 // 全缓存删缓存、刮削中停止刮削、收藏页取消收藏专辑）条件保留，不丢。
 // 专辑页 ⋯ 是独立的 MusicAlbumMoreSheet（549 一屏版，无播放/随机），不共用此 sheet，未动。
 
+/// 935 专辑弹窗呈现仲裁：关弹窗后延迟执行的呈现类动作（编辑/刮削/
+/// 换封面/前往歌手/删除确认/多选）统一 0.45 秒口径（原编辑类关后
+/// 立刻执行抢呈现、删除/多选各延迟 0.45，口径不一致且会被系统吞）；
+/// 带代次，期间用户长按打开另一张专辑弹窗则旧动作作废。弹窗刚关
+/// 0.45 秒内长按另一张也延迟呈现，不与收起动画抢。
+@MainActor
+enum AlbumSheetGate935 {
+    private static var gen935 = 0
+    private static var pending935: Task<Void, Never>?
+    private static var lastClose935 = Date.distantPast
+
+    static func sheetOpened935() { cancelPending935() }
+    static func sheetClosed935() { lastClose935 = Date() }
+    static func cancelPending935() {
+        gen935 += 1
+        pending935?.cancel(); pending935 = nil
+    }
+    static func afterDismiss935(_ action: @escaping () -> Void) {
+        gen935 += 1
+        let gen = gen935
+        pending935?.cancel()
+        pending935 = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled, gen == gen935 else { return }
+            pending935 = nil
+            action()
+        }
+    }
+    /// 距上次专辑弹窗关闭不足 0.45 秒时还要等多久才能开新的
+    static func reopenWait935() -> Double {
+        max(0, 0.45 - Date().timeIntervalSince(lastClose935))
+    }
+}
+
 struct AlbumActionSheet: View {
     var album: MusicAlbum
     var onSelect: (() -> Void)? = nil
@@ -24,6 +58,7 @@ struct AlbumActionSheet: View {
     @ObservedObject private var fav = FavoriteManager.shared
     @ObservedObject private var prefs = BookPrefs.shared
     @State private var radioCacheNote818 = false   // 818 电台直播流不能缓存，点缓存给提示不静默失败
+    @State private var gateToken941: UUID?   // 935 MenuGate 配对（原专辑弹窗不锁）；941 持有者 token
 
     private var tracks: [MusicTrack] { album.tracks }
     private var isRadio: Bool { tracks.contains(where: RadioStore.isRadio) }
@@ -43,7 +78,7 @@ struct AlbumActionSheet: View {
                     if !isRadio {
                         sectionTitle("标签与封面")
                         VStack(spacing: 0) {
-                            row("pencil", "编辑专辑标签") {
+                            row("pencil", "编辑专辑标签", presenting935: true) {
                                 MusicEditCenter.shared.show(.album(album), white785: white785)
                             }
                             if let f = tracks.first, MusicStore.shared.kind(of: f) == .music {
@@ -53,16 +88,20 @@ struct AlbumActionSheet: View {
                             SheetDivider()
                             if job.albumId == album.id {
                                 row("stop.circle", "停止刮削", destructive: true) { job.cancel() }
-                            } else {
+                            } else if job.albumId != nil {
+                                // 933 别专刮削中：不灰钮无解释，点按明说谁在刮
                                 row("wand.and.stars", "刮削元数据（整张专辑）") {
+                                    MusicToast851.shared.show("「\(job.albumTitle933)」正在刮削，完成后才能刮另一张", seconds: 3.5)
+                                }
+                                .opacity(0.55)
+                            } else {
+                                row("wand.and.stars", "刮削元数据（整张专辑）", presenting935: true) {
                                     MusicEditCenter.shared.show(.scrapeAlbum(album), white785: white785)
                                 }
-                                .disabled(job.albumId != nil)
-                                .opacity(job.albumId != nil ? 0.4 : 1)
                             }
                             if let t = single {
                                 SheetDivider()
-                                row("magnifyingglass", "刮削单曲元数据（手动选）") {
+                                row("magnifyingglass", "刮削单曲元数据（手动选）", presenting935: true) {
                                     MusicEditCenter.shared.show(.scrape(t), white785: white785)
                                 }
                             } else if !tracks.isEmpty {
@@ -70,9 +109,9 @@ struct AlbumActionSheet: View {
                                 navRow("magnifyingglass", "刮削单曲元数据（手动选）") { trackScrapePicker807 }
                             }
                             SheetDivider()
-                            row("photo", "更换封面（相册）") { MusicEditCenter.shared.pickCover(album.id) }
+                            row("photo", "更换封面（相册）", presenting935: true) { MusicEditCenter.shared.pickCover(album.id) }
                             SheetDivider()
-                            row("globe", "在线找封面") {
+                            row("globe", "在线找封面", presenting935: true) {
                                 MusicEditCenter.shared.show(.onlineCover(album), white785: white785)
                             }
                             if !tracks.isEmpty {
@@ -80,7 +119,7 @@ struct AlbumActionSheet: View {
                                 row("tag", "重新读取标签") {
                                     let list = tracks
                                     let title = "「\(album.title)」"
-                                    Task { await MusicStore.shared.readTags(tracks: list, title: title) }
+                                    readTagsToast933(list, title: title)
                                 }
                             }
                         }
@@ -114,6 +153,14 @@ struct AlbumActionSheet: View {
         .alert("电台不能缓存", isPresented: $radioCacheNote818) {
             Button("好", role: .cancel) {}
         } message: { Text("电台是直播流，没有可下载的源文件，无法缓存到本机。") }
+        .onAppear {
+            AlbumSheetGate935.sheetOpened935()
+            if gateToken941 == nil { gateToken941 = MenuGate.opened(tracked: true) }
+        }
+        .onDisappear {
+            AlbumSheetGate935.sheetClosed935()
+            if let t = gateToken941 { gateToken941 = nil; MenuGate.closed(t) }
+        }
     }
 
     // MARK: 管理组（多选/移到/删除为用户原样；其余为原菜单条件功能件）
@@ -133,7 +180,7 @@ struct AlbumActionSheet: View {
                 if !isRadio, let stack807, !t.albumArtistName.isEmpty,
                    MusicStore.shared.kind(of: t) == .music {
                     SheetDivider()
-                    row("person", "前往歌手") {
+                    row("person", "前往歌手", presenting935: true) {
                         NotificationCenter.default.post(name: .musicOpenRoute, object: nil,
                                                         userInfo: ["stack": stack807,
                                                                    "route": MusicRoute.artist(MusicEntity.artistID(t.albumArtistName))])
@@ -142,9 +189,9 @@ struct AlbumActionSheet: View {
             }
             if let onSelect, tracks.count > 1 {
                 if unfavorite807 || single != nil { SheetDivider() }
-                row("checkmark.circle", "多选删除源文件…") {
-                    // 等 sheet 收完再进选择模式（选择条在页面底部）
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { onSelect() }
+                row("checkmark.circle", "多选删除源文件…", presenting935: true) {
+                    // 935 统一延迟口径：等 sheet 收完再进选择模式（选择条在页面底部）
+                    onSelect()
                 }
             }
             if let t = tracks.first, !isRadio, Set(tracks.map(\.albumKey)).count == 1 {
@@ -153,12 +200,10 @@ struct AlbumActionSheet: View {
             }
             if !tracks.isEmpty, !isRadio {
                 SheetDivider()
-                row("trash", "删除这 \(tracks.count) 首歌曲（源文件）…", destructive: true) {
+                row("trash", "删除这 \(tracks.count) 首歌曲（源文件）…", destructive: true, presenting935: true) {
                     let list = tracks
-                    // 删除确认宿主在根部，等 sheet 收完再弹确认（带确认，不直接删）
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        MusicDeleteCenter.shared.request(list)
-                    }
+                    // 935 统一延迟口径：删除确认宿主在根部，等 sheet 收完再弹确认（带确认，不直接删）
+                    MusicDeleteCenter.shared.request(list)
                 }
             }
         }
@@ -273,7 +318,7 @@ struct AlbumActionSheet: View {
         pickerPage807("刮削单曲元数据") {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
                 if i > 0 { SheetDivider() }
-                row("music.note", t.title.isEmpty ? "未知歌曲" : t.title) {
+                row("music.note", t.title.isEmpty ? "未知歌曲" : t.title, presenting935: true) {
                     MusicEditCenter.shared.show(.scrape(t), white785: white785)
                 }
             }
@@ -320,8 +365,14 @@ struct AlbumActionSheet: View {
     }
 
     private func row(_ icon: String, _ text: String, destructive: Bool = false,
+                     presenting935: Bool = false,
                      _ action: @escaping () -> Void) -> some View {
-        Button { dismiss(); action() } label: { rowLabel(icon, text, destructive: destructive) }
+        Button {
+            dismiss()
+            // 935 呈现类等收起走完再执行（统一 0.45+代次）；非呈现类
+            // （收藏/队列/分类/移类等）立刻执行，功能不延迟不丢
+            if presenting935 { AlbumSheetGate935.afterDismiss935(action) } else { action() }
+        } label: { rowLabel(icon, text, destructive: destructive) }
             .buttonStyle(.plain)
     }
 
@@ -341,8 +392,28 @@ private struct AlbumLongPress807: ViewModifier {
     var onSelect: (() -> Void)? = nil
     var unfavorite807 = false
     @State private var actionAlbum: MusicAlbum?
+    @State private var openTask935: Task<Void, Never>?
     @Environment(\.isWhitePage758) private var white785
     @Environment(\.musicStackID) private var stack807
+
+    /// 935 打开仲裁：上一份专辑弹窗刚关不足 0.45 秒时延迟呈现，
+    /// 直接置 item 会被收起动画吞且 actionAlbum 卡非 nil 再也打不开；
+    /// 打开意图同时作废上一份弹窗待执行的呈现类延迟动作。
+    private func open935() {
+        AlbumSheetGate935.cancelPending935()
+        openTask935?.cancel()
+        let wait935 = AlbumSheetGate935.reopenWait935()
+        if wait935 <= 0 {
+            actionAlbum = album
+        } else {
+            let target = album
+            openTask935 = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(wait935 * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                actionAlbum = target
+            }
+        }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -353,10 +424,11 @@ private struct AlbumLongPress807: ViewModifier {
                 LongPressGesture(minimumDuration: 0.35, maximumDistance: 12)
                     .onEnded { _ in
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        actionAlbum = album
+                        open935()
                     }
             )
-            .accessibilityAction(named: "专辑操作") { actionAlbum = album }   // 818 VoiceOver 无长按等价动作补齐
+            .accessibilityAction(named: "专辑操作") { open935() }   // 818 VoiceOver 无长按等价动作补齐
+            .onDisappear { openTask935?.cancel(); openTask935 = nil }
             .sheet(item: $actionAlbum) { a in
                 AlbumActionSheet(album: a, onSelect: onSelect,
                                  unfavorite807: unfavorite807,

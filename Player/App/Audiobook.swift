@@ -19,6 +19,9 @@ final class BookPrefs: ObservableObject {
         var outro: Double = 0
         var pinned = false
         var archived = false
+        /// 933 始终保持离线（真开关，持久化）：开着的书缺集自动补缓存，
+        /// 新扫到的章节进有声书首页时补齐；关掉只停自动补，不删已缓存
+        var keepOffline933 = false
         var hidden = false
         var asMusic = false
         /// 音乐里单张专辑「标记为有声书」（1.23.24）
@@ -33,13 +36,67 @@ final class BookPrefs: ObservableObject {
     private(set) var hiddenKeys: Set<String> = []
 
     private nonisolated static var file: URL { AudiobookStore.dir.appendingPathComponent("books.json") }
+    /// 941 books.json 损坏且备份失败：暂停写入保住原文件，绝不拿空表覆盖
+    private var saveBlocked941 = false
+    private var writeToastAt941: Date?
+    private static let saveQueue941 = DispatchQueue(label: "bookprefs.save941", qos: .utility)
 
     private init() {
         ChannelDirs.adopt(ChannelDirs.music.appendingPathComponent("books.json"), Self.file)
-        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            books = s.books; marks = s.marks
+        var notice941: String?
+        let fm = FileManager.default
+        if fm.fileExists(atPath: Self.file.path) {
+            if let d = try? Data(contentsOf: Self.file),
+               let sv = try? JSONDecoder().decode(Saved.self, from: d) {
+                books = sv.books; marks = sv.marks
+            } else {
+                // 941 文件在但解不开（或读不出）：先备份带时间戳副本，再逐条抢救
+                // （坏的那本书/那组书签丢、其余全留），不清库；备份都失败就暂停写入
+                let backup = Self.file.deletingLastPathComponent()
+                    .appendingPathComponent("books-corrupt-\(Self.stamp941()).json")
+                do { try fm.copyItem(at: Self.file, to: backup) }
+                catch { saveBlocked941 = true }
+                if let d = try? Data(contentsOf: Self.file) { salvage941(d) }
+                notice941 = saveBlocked941
+                    ? "有声书设置文件损坏且备份失败，已暂停写入以免覆盖原文件；抢救回 \(books.count) 本书的设置"
+                    : "有声书设置文件损坏，已备份原文件并抢救回 \(books.count) 本书的设置"
+            }
         }
         rebuildSets()
+        if let notice941 {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                MusicToast851.shared.show(notice941, seconds: 6)
+            }
+        }
+    }
+
+    nonisolated static func stamp941() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f.string(from: Date())
+    }
+
+    /// 941 逐条抢救：顶层解不开时按字段拆，books/marks 各自逐条解
+    private func salvage941(_ d: Data) {
+        let dec = JSONDecoder()
+        guard let obj = try? JSONSerialization.jsonObject(with: d),
+              let dict = obj as? [String: Any] else { return }
+        if let raw = dict["books"] as? [String: Any] {
+            for (k, v) in raw {
+                guard let data = try? JSONSerialization.data(withJSONObject: v),
+                      let b = try? dec.decode(Book.self, from: data) else { continue }
+                books[k] = b
+            }
+        }
+        if let raw = dict["marks"] as? [String: Any] {
+            for (k, v) in raw {
+                guard let arr = v as? [Any] else { continue }
+                let secs = arr.compactMap { ($0 as? NSNumber)?.doubleValue }
+                if !secs.isEmpty { marks[k] = secs.sorted() }
+            }
+        }
     }
 
     private func rebuildSets() {
@@ -86,6 +143,18 @@ final class BookPrefs: ObservableObject {
         if wasGroup != (b.asMusic, b.asBook, b.hidden) { MusicStore.shared.regroup() }
     }
 
+    /// 933 保持离线的书补齐缺集（进有声书首页/开开关时调）：只排没缓存的，
+    /// 已在下载队列的不重复排；没有缺集静默，不打扰
+    func enforceKeepOffline933(books: [MusicAlbum]) {
+        let off = MusicOffline.shared
+        var missing: [MusicTrack] = []
+        for b in books where get(b.id).keepOffline933 {
+            missing += b.tracks.filter { !off.isCached($0) && !off.downloading.contains($0.id) }
+        }
+        guard !missing.isEmpty else { return }
+        off.download(missing)
+    }
+
     func move(_ old: String, to new: String) {
         guard let b = books.removeValue(forKey: old) else { return }
         books[new] = b
@@ -103,6 +172,7 @@ final class BookPrefs: ObservableObject {
             t.intro = max(t.intro, b.intro) > 0 ? max(t.intro, b.intro) : min(t.intro, b.intro)
             t.outro = max(t.outro, b.outro) > 0 ? max(t.outro, b.outro) : min(t.outro, b.outro)
             t.pinned = t.pinned || b.pinned; t.archived = t.archived || b.archived
+            t.keepOffline933 = t.keepOffline933 || b.keepOffline933
             t.hidden = t.hidden || b.hidden; t.asMusic = t.asMusic || b.asMusic; t.asBook = t.asBook || b.asBook
             bs[n] = t
             touched = true
@@ -136,12 +206,34 @@ final class BookPrefs: ObservableObject {
     }
 
     private func persist() {
+        // 941 损坏备份失败暂停写：改动只留内存并明说，原文件不被覆盖
+        if saveBlocked941 {
+            noteWriteToast941("有声书设置文件损坏且备份失败，已暂停写入，原文件未被覆盖")
+            return
+        }
         let s = Saved(books: books, marks: marks)
         let url = Self.file
-        Task.detached(priority: .utility) {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let d = try? JSONEncoder().encode(s) { try? d.write(to: url, options: .atomic) }
+        // 941 串行队列写（旧 detached 并发写可能旧盖新）；失败明说不静默
+        Self.saveQueue941.async {
+            var err941: String?
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let d = try JSONEncoder().encode(s)
+                try d.write(to: url, options: .atomic)
+            } catch { err941 = error.localizedDescription }
+            if let err941 {
+                Task { @MainActor in
+                    BookPrefs.shared.noteWriteToast941("有声书设置保存失败：\(err941)（改动还在，下次改动会重试）")
+                }
+            }
         }
+    }
+
+    private func noteWriteToast941(_ text: String) {
+        let now = Date()
+        if let at = writeToastAt941, now.timeIntervalSince(at) < 30 { return }
+        writeToastAt941 = now
+        MusicToast851.shared.show(text, seconds: 6)
     }
 }
 
@@ -265,9 +357,16 @@ struct BookCoverPhotoPicker: ViewModifier {
             .onChange(of: item) { _, it in
                 guard let it else { return }
                 Task {
+                    // 933 有声书相册换封面失败明说（原全静默）
                     if let d = try? await it.loadTransferable(type: Data.self) {
-                        _ = MusicStore.shared.setAlbumCover(bookId, data: d, manual: true)
-                        MusicPlayer.shared.refreshInfo(MusicStore.allTracks.filter { $0.albumKey == bookId })
+                        if MusicStore.shared.setAlbumCover(bookId, data: d, manual: true) {
+                            MusicPlayer.shared.refreshInfo(MusicStore.allTracks.filter { $0.albumKey == bookId })
+                            MusicToast851.shared.show("封面已更换")
+                        } else {
+                            MusicToast851.shared.show("这张图用不了，换一张试试", seconds: 3.5)
+                        }
+                    } else {
+                        MusicToast851.shared.show("没能读取这张照片，封面没换", seconds: 3.5)
                     }
                     item = nil
                 }
@@ -446,13 +545,21 @@ struct AudiobookHome: View {
                 }
             }
         }
-        .onAppear { Task { await AudiobookTint.shared.update(hero?.cover) } }
+        .onAppear {
+            Task { await AudiobookTint.shared.update(hero?.cover) }
+            prefs.enforceKeepOffline933(books: liveBooks)   // 933 新章节自动补离线缓存
+        }
         .onChange(of: hero?.cover) { _, c in Task { await AudiobookTint.shared.update(c) } }
+        // 933 首页开着时扫描完成扫到新章节：当场补离线缓存（原要等下次进页）
+        .onChange(of: bookStore.scanning) { _, now in
+            if now == nil { prefs.enforceKeepOffline933(books: liveBooks) }
+        }
         .sheet(item: $edit) { b in BookEditSheet(book: b) { _ in }.sheetSize623(.large, corner787: 38) }
         .modifier(BookCoverPhotoPicker(isPresented: $pickPhoto, bookId: coverFor ?? ""))
         .task { await AudiobookImport.autoCheck() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await AudiobookImport.autoCheck() }
+            prefs.enforceKeepOffline933(books: liveBooks)   // 933 回前台也补缺集
         }
     }
 
@@ -1624,7 +1731,7 @@ struct AudiobookNowPlayingView: View {
                             MusicSheetSubRow552(title: "重新读取标签", icon: "tag") {
                                 runMore555 {
                                     markNote = nil
-                                    Task { await store.readTags(book: book) }
+                                    readTagsToast933(book.tracks, title: "《\(book.title)》")
                                 }
                             }
                             MusicSheetSubRow552(title: "更换图片（相册）", icon: "photo") {
@@ -1725,19 +1832,32 @@ final class TranscriptJob: ObservableObject {
         try? ((head + body).joined(separator: "\n") + "\n").write(to: dir.appendingPathComponent(name + ".lrc"), atomically: true, encoding: .utf8)
     }
 
-    func cancel() { task?.cancel(); task = nil; running = false; status = "已停止" }
+    private var gen933 = 0
+    func cancel() { gen933 += 1; task?.cancel(); task = nil; running = false; status = "已停止" }
 
     func start(_ t: MusicTrack) {
-        guard task == nil else { return }
+        guard task == nil else {
+            // 933 忙时明说（原静默返回像假钮）
+            MusicToast851.shared.show("另一章文字稿正在生成，等它完成或先停止")
+            return
+        }
+        gen933 += 1
+        let gen = gen933
         trackId = t.id
         lines = []
         progress = 0
         status = "准备中"
         running = true
+        MusicToast851.shared.show("开始生成文字稿「\(t.title)」，可离开本页，进度在底部胶囊", seconds: 3.5)
         task = Task { [weak self] in
             await self?.run(t)
-            self?.task = nil
-            self?.running = false
+            guard let self, self.gen933 == gen else { return }   // 933 旧任务收尾不许清掉新任务状态
+            self.task = nil
+            self.running = false
+            // 933 离页也能收到结果（原只有弹窗里的 status，离开就无声无息）
+            if !Task.isCancelled {
+                MusicToast851.shared.show("文字稿「\(t.title)」：\(self.status)", seconds: 5)
+            }
         }
     }
 
@@ -2008,7 +2128,7 @@ struct TranscriptSheet: View {
 
 /// 旧的 books.json 没有 asBook 等字段：缺了就用默认值，不能整份读失败
 extension BookPrefs.Book {
-    private enum K: String, CodingKey { case intro, outro, pinned, archived, hidden, asMusic, asBook }
+    private enum K: String, CodingKey { case intro, outro, pinned, archived, hidden, asMusic, asBook, keepOffline933 }
     init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: K.self)
@@ -2019,6 +2139,7 @@ extension BookPrefs.Book {
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
         asMusic = try c.decodeIfPresent(Bool.self, forKey: .asMusic) ?? false
         asBook = try c.decodeIfPresent(Bool.self, forKey: .asBook) ?? false
+        keepOffline933 = try c.decodeIfPresent(Bool.self, forKey: .keepOffline933) ?? false
     }
 }
 

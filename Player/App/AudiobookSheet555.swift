@@ -74,21 +74,32 @@ final class BookSheet555Center: ObservableObject {
 
     @Published private(set) var item: Item?
 
+    private var gen935 = 0
+    private var gateToken941: UUID?   // 941 MenuGate 持有者 token 精确配对
     func show(_ newItem: Item) {
-        if item == nil { MenuGate.opened() }
+        gen935 += 1
+        if item == nil, gateToken941 == nil { gateToken941 = MenuGate.opened(tracked: true) }
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { item = newItem }
     }
 
     func close() {
         guard item != nil else { return }
-        MenuGate.closed()
+        if let t = gateToken941 { gateToken941 = nil; MenuGate.closed(t) }
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { item = nil }
     }
 
     /// 关弹窗后再执行（编辑/选图/删除确认不被弹窗动画盖住）
-    func run(_ action: @escaping () -> Void) {
+    /// 941 分型：呈现类带代次（延迟期间又开新菜单则旧动作作废，不打进
+    /// 新弹窗）；数据类（播放/收藏/进度/加歌单等）到时必执行，原一律
+    /// 带代次会因 0.45 秒内重开菜单被静默吞掉。
+    func run(_ kind941: MusicDelayedRun935.Kind941 = .data, _ action: @escaping () -> Void) {
         close()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等系统 sheet 收完再推页/弹呈现
+        guard kind941 == .present else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }
+            return
+        }
+        let g = gen935
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { if self.gen935 == g { action() } }
     }
 }
 
@@ -98,11 +109,11 @@ struct BookSheet555Host: View {
     var body: some View {
         ZStack {
             if let item = center.item {
-                MusicSheet552(tint: AudiobookSheet555.tint, glass787: true, onClose: { center.close() }) {
+                MusicSheet552(tint: AudiobookSheet555.tint, glass787: true, onClose: { if center.item?.id == item.id { center.close() } }) {
                     BookSheet555(book: item.book,
                                  onEdit: item.onEdit, onCover: item.onCover,
                                  onOnlineCover: item.onOnlineCover,
-                                 run: { center.run($0) })
+                                 run: { center.run($0, $1) })
                 }
                 .id(item.id)
             }
@@ -118,7 +129,7 @@ struct BookSheet555: View {
     var onCover: () -> Void
     var onOnlineCover: (() -> Void)? = nil
     /// 关弹窗后执行（本地弹窗传 close+延迟，宿主传 center.run）
-    var run: (@escaping () -> Void) -> Void
+    var run: (MusicDelayedRun935.Kind941, @escaping () -> Void) -> Void   // 941 分型：呈现带代次，数据必执行
 
     @ObservedObject private var prefs = BookPrefs.shared
     @ObservedObject private var user = MusicUserData.shared
@@ -150,11 +161,11 @@ struct BookSheet555: View {
         HStack(spacing: 8) {
             MusicSheetQuick552(title: "继续播放", icon: "play.fill",
                                disabled: book.tracks.isEmpty) {
-                run { MusicPlayer.shared.play(book.tracks, start: BookStats.resumeIndex(book)) }
+                run(.data) { MusicPlayer.shared.play(book.tracks, start: BookStats.resumeIndex(book)) }
             }
             MusicSheetQuick552(title: fav ? "已收藏" : "收藏",
                                icon: fav ? "heart.fill" : "heart") {
-                run { for t in book.tracks where user.isFavorite(t.id) == fav { user.toggleFavorite(t.id) } }
+                run(.data) { for t in book.tracks where user.isFavorite(t.id) == fav { user.toggleFavorite(t.id) } }
             }
             MusicSheetQuick552(title: "加入歌单", icon: "text.badge.plus",
                                open: expand555 == "playlist") {
@@ -180,11 +191,11 @@ struct BookSheet555: View {
         MusicSheetGroup552 {
             if allDone {
                 MusicSheetRow552(title: "标记为未听完", icon: "circle") {
-                    run { resume.reset(book.tracks.map(\.id)) }
+                    run(.data) { resume.reset(book.tracks.map(\.id)) }
                 }
             } else {
                 MusicSheetRow552(title: "标记为已听完", icon: "checkmark.circle") {
-                    run { resume.markDone(book.tracks) }
+                    run(.data) { resume.markDone(book.tracks) }
                 }
             }
             MusicSheetSep552()
@@ -197,29 +208,37 @@ struct BookSheet555: View {
             MusicSheetSep552()
             // 不删文件，白字（原红色去掉）
             MusicSheetRow552(title: "清除收听位置", icon: "arrow.counterclockwise") {
-                run { resume.reset(book.tracks.map(\.id)) }
+                run(.data) { resume.reset(book.tracks.map(\.id)) }
             }
         }
         // 离线组
         MusicSheetGroupTitle552(text: "离线")
         MusicSheetGroup552 {
+            // 933 真开关：状态存 BookPrefs（原 isOn=cached||downloading 假开关，
+            // 部分缓存显关、关掉删缓存、新章节不会自动补）
             AudiobookSwitchRow555(title: "始终保持离线", icon: "arrow.down.circle",
                                   subtitle: downloading
                                       ? "正在缓存 \(cachedCount)/\(book.tracks.count) 集"
-                                      : "自动缓存全部 \(book.tracks.count) 集",
-                                  isOn: cached || downloading) {
-                if cached || downloading {
-                    run { book.tracks.forEach { offline.remove($0) } }
+                                      : p.keepOffline933
+                                          ? (cached ? "已全部缓存，新章节自动补；关掉不删已缓存"
+                                                    : "已开启，缺 \(book.tracks.count - cachedCount) 集将自动缓存")
+                                          : "开启后自动缓存全部 \(book.tracks.count) 集，新章节自动补",
+                                  isOn: p.keepOffline933) {
+                if p.keepOffline933 {
+                    prefs.update(book.id) { $0.keepOffline933 = false }   // 只停自动补，不删缓存（移除缓存另行）
                 } else {
+                    prefs.update(book.id) { $0.keepOffline933 = true }
                     offline.download(book.tracks)   // 开关当场变，不关弹窗
                 }
             }
             MusicSheetSep552()
             // 不删文件，白字（原「删除所有缓存」红色去掉）
+            // 933 排队/下载中也能移除（取消队列）；原 cachedCount==0 就禁用，
+            // 队列里的集无从取消，移除后还会自己下回来
             MusicSheetRow552(title: "移除缓存", icon: "trash",
-                             value: cacheSizeText555,
-                             disabled: cachedCount == 0) {
-                run { book.tracks.forEach { offline.remove($0) } }
+                             value: downloading ? "含正在缓存的集" : cacheSizeText555,
+                             disabled: cachedCount == 0 && !downloading) {
+                run(.data) { book.tracks.forEach { offline.remove($0) } }
             }
         }
         // 整理组
@@ -231,7 +250,7 @@ struct BookSheet555: View {
             MusicSheetSep552()
             MusicSheetRow552(title: p.archived ? "取消归档" : "归档",
                              icon: p.archived ? "tray.and.arrow.up" : "archivebox") {
-                run { prefs.update(book.id) { $0.archived.toggle() } }
+                run(.data) { prefs.update(book.id) { $0.archived.toggle() } }
             }
             MusicSheetSep552()
             kindRow555
@@ -241,14 +260,14 @@ struct BookSheet555: View {
                 toggleExpand("meta")
             }
             if expand555 == "meta" {
-                MusicSheetSubRow552(title: "编辑标签", icon: "pencil") { run(onEdit) }
+                MusicSheetSubRow552(title: "编辑标签", icon: "pencil") { run(.present, onEdit) }
                 MusicSheetSubRow552(title: "重新读取标签", icon: "tag") {
-                    run { let b = book; Task { await MusicStore.shared.readTags(book: b) } }
+                    run(.data) { let b = book; readTagsToast933(b.tracks, title: "《\(b.title)》") }
                 }
-                MusicSheetSubRow552(title: "更换图片（相册）", icon: "photo") { run(onCover) }
+                MusicSheetSubRow552(title: "更换图片（相册）", icon: "photo") { run(.present, onCover) }
                 if let onOnlineCover {
                     MusicSheetSubRow552(title: "在线找封面", icon: "photo.on.rectangle") {
-                        run(onOnlineCover)
+                        run(.present, onOnlineCover)
                     }
                 }
             }
@@ -259,11 +278,16 @@ struct BookSheet555: View {
             }
             if expand555 == "delete" {
                 MusicSheetSubRow552(title: "只从 App 移除", icon: "minus.circle") {
-                    run { MusicStore.shared.removeBookFromApp(book.id) }
+                    // 933 有声书扫描中不拦删除会与扫描写回打架：明说拦下
+                    if MusicStore.books.scanning != nil || MusicStore.shared.scanning != nil {
+                        run(.data) { MusicToast851.shared.show("正在扫描或读取标签，完成后才能移除", seconds: 3.5) }
+                    } else {
+                        run(.data) { MusicStore.shared.removeBookFromApp(book.id) }
+                    }
                 }
                 // 真删源文件：唯一红字，垫底，MusicDeleteCenter 二次确认
                 Button {
-                    run { MusicDeleteCenter.shared.request(book.tracks) }
+                    run(.present) { MusicDeleteCenter.shared.request(book.tracks) }
                 } label: {
                     HStack(spacing: 0) {
                         Image(systemName: "trash")
@@ -340,7 +364,7 @@ struct BookSheet555: View {
     private var playlistGroup555: some View {
         MusicSheetGroup552 {
             MusicSheetSubRow552(title: "新建歌单并加入", icon: "plus") {
-                run { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: book.tracks.map(\.id)) }
+                run(.data) { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: book.tracks.map(\.id)) }
             }
             if user.playlists.count > 4 {
                 ScrollView(showsIndicators: false) {
@@ -356,7 +380,7 @@ struct BookSheet555: View {
     @ViewBuilder private var playlistRows555: some View {
         ForEach(user.playlists) { pl in
             MusicSheetSubRow552(title: pl.name, icon: "music.note.list") {
-                run { user.add(book.tracks.map(\.id), to: pl.id) }
+                run(.data) { user.add(book.tracks.map(\.id), to: pl.id) }
             }
         }
     }
@@ -368,11 +392,11 @@ struct BookSheet555: View {
             let folderMusic = store.folderKind(of: t) == .music
             if store.kind(of: t) == .music {
                 MusicSheetRow552(title: "移到有声书", icon: "book") {
-                    run { prefs.update(book.id) { $0.asMusic = false; $0.asBook = folderMusic } }
+                    run(.data) { prefs.update(book.id) { $0.asMusic = false; $0.asBook = folderMusic } }
                 }
             } else {
                 MusicSheetRow552(title: "移到音乐", icon: "music.note") {
-                    run { prefs.update(book.id) { $0.asBook = false; $0.asMusic = !folderMusic } }
+                    run(.data) { prefs.update(book.id) { $0.asBook = false; $0.asMusic = !folderMusic } }
                 }
             }
         }
@@ -385,7 +409,7 @@ struct EpisodeSheet555: View {
     var track: MusicTrack
     var bookTitle: String
     var onEdit: (() -> Void)? = nil
-    var run: (@escaping () -> Void) -> Void
+    var run: (MusicDelayedRun935.Kind941, @escaping () -> Void) -> Void   // 941 分型：呈现带代次，数据必执行
 
     @ObservedObject private var user = MusicUserData.shared
     @ObservedObject private var fav = FavoriteManager.shared
@@ -410,11 +434,11 @@ struct EpisodeSheet555: View {
         // 快捷排：下一首 / 收藏 / 加入歌单 / 缓存
         HStack(spacing: 8) {
             MusicSheetQuick552(title: "下一首", icon: "text.insert") {
-                run { MusicPlayer.shared.playNext(t) }
+                run(.data) { MusicPlayer.shared.playNext(t) }
             }
             MusicSheetQuick552(title: fav.isTrackFavorite(t.id) ? "已收藏" : "收藏",
                                icon: fav.isTrackFavorite(t.id) ? "heart.fill" : "heart") {
-                run { FavoriteManager.shared.toggleTrack(t.id) }
+                run(.data) { FavoriteManager.shared.toggleTrack(t.id) }
             }
             MusicSheetQuick552(title: "加入歌单", icon: "text.badge.plus",
                                open: expand555 == "playlist") {
@@ -422,11 +446,11 @@ struct EpisodeSheet555: View {
             }
             if offline.isCached(t) {
                 MusicSheetQuick552(title: "删缓存", icon: "arrow.down.circle.dotted") {
-                    run { offline.remove(t) }
+                    run(.data) { offline.remove(t) }
                 }
             } else {
                 MusicSheetQuick552(title: "缓存", icon: "arrow.down.circle") {
-                    run { offline.download([t]) }
+                    run(.data) { offline.download([t]) }
                 }
             }
         }
@@ -434,7 +458,7 @@ struct EpisodeSheet555: View {
         if expand555 == "playlist" {
             MusicSheetGroup552 {
                 MusicSheetSubRow552(title: "新建歌单并加入", icon: "plus") {
-                    run { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: [t.id]) }
+                    run(.data) { user.newPlaylist("新歌单 \(user.playlists.count + 1)", tracks: [t.id]) }
                 }
                 if user.playlists.count > 4 {
                     ScrollView(showsIndicators: false) {
@@ -449,17 +473,17 @@ struct EpisodeSheet555: View {
         MusicSheetGroup552 {
             if done {
                 MusicSheetRow552(title: "标记为未听", icon: "circle") {
-                    run { resume.reset([t.id]) }
+                    run(.data) { resume.reset([t.id]) }
                 }
             } else {
                 MusicSheetRow552(title: "标记为已听完", icon: "checkmark.circle") {
-                    run { resume.markDone([t]) }
+                    run(.data) { resume.markDone([t]) }
                 }
             }
             MusicSheetSep552()
             // 不删文件，白字
             MusicSheetRow552(title: "清除收听位置", icon: "arrow.counterclockwise") {
-                run { resume.reset([t.id]) }
+                run(.data) { resume.reset([t.id]) }
             }
             MusicSheetSep552()
             MusicSheetRow552(title: "标签与元数据", icon: "tag", chevron: true,
@@ -468,17 +492,17 @@ struct EpisodeSheet555: View {
             }
             if expand555 == "meta" {
                 if let onEdit {
-                    MusicSheetSubRow552(title: "编辑标签", icon: "pencil") { run(onEdit) }
+                    MusicSheetSubRow552(title: "编辑标签", icon: "pencil") { run(.present, onEdit) }
                 } else {
                     MusicSheetSubRow552(title: "编辑标签", icon: "pencil") {
-                        run { MusicEditCenter.shared.show(.track(t)) }
+                        run(.present) { MusicEditCenter.shared.show(.track(t)) }
                     }
                     MusicSheetSubRow552(title: "刮削元数据", icon: "wand.and.stars") {
-                        run { MusicEditCenter.shared.show(.scrape(t)) }
+                        run(.present) { MusicEditCenter.shared.show(.scrape(t)) }
                     }
                 }
                 MusicSheetSubRow552(title: "重新读取标签", icon: "tag") {
-                    run { Task { await MusicStore.shared.readTags(tracks: [t], title: "「\(t.title)」") } }
+                    run(.data) { readTagsToast933([t], title: "「\(t.title)」") }
                 }
             }
             MusicSheetSep552()
@@ -486,7 +510,7 @@ struct EpisodeSheet555: View {
         }
         MusicSheetGroup552(last: true) {
             MusicSheetRow552(title: "删除源文件…", icon: "trash", red: true) {
-                run { MusicDeleteCenter.shared.request([t]) }
+                run(.present) { MusicDeleteCenter.shared.request([t]) }
             }
         }
     }
@@ -494,7 +518,7 @@ struct EpisodeSheet555: View {
     @ViewBuilder private func playlistRows555(_ t: MusicTrack) -> some View {
         ForEach(user.playlists) { pl in
             MusicSheetSubRow552(title: pl.name, icon: "music.note.list") {
-                run { user.add([t.id], to: pl.id) }
+                run(.data) { user.add([t.id], to: pl.id) }
             }
         }
     }
@@ -504,11 +528,11 @@ struct EpisodeSheet555: View {
         let folderMusic = store.folderKind(of: t) == .music
         if store.kind(of: t) == .music {
             MusicSheetRow552(title: "移到有声书", icon: "book") {
-                run { BookPrefs.shared.update(t.albumKey) { $0.asMusic = false; $0.asBook = folderMusic } }
+                run(.data) { BookPrefs.shared.update(t.albumKey) { $0.asMusic = false; $0.asBook = folderMusic } }
             }
         } else {
             MusicSheetRow552(title: "移到音乐", icon: "music.note") {
-                run { BookPrefs.shared.update(t.albumKey) { $0.asBook = false; $0.asMusic = !folderMusic } }
+                run(.data) { BookPrefs.shared.update(t.albumKey) { $0.asBook = false; $0.asMusic = !folderMusic } }
             }
         }
     }

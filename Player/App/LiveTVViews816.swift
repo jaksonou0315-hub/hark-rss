@@ -32,6 +32,7 @@ struct LiveTVHome816: View {   // 837 IPTV 首页走 IPTVStore 门面（数据�
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     heroView(topInset844: outer844.safeAreaInsets.top, wide858: wide858)
+                    liveErrorBanner933
                     if store.visibleChannels830.isEmpty {
                         emptyView
                     } else {
@@ -140,6 +141,34 @@ struct LiveTVHome816: View {   // 837 IPTV 首页走 IPTVStore 门面（数据�
             .frame(width: w, height: h)
         }
         .frame(height: wide858 ? 400 : (Device.isPad ? 360 : 380))
+    }
+
+    /// 933 首页明说刷新/EPG 失败（原只在直播源管理页，首页下拉刷新失败无声）
+    @ViewBuilder private var liveErrorBanner933: some View {
+        let subErrors933 = store.subscriptions.filter { $0.isEnabled830 && $0.lastError != nil }
+        if !subErrors933.isEmpty || store.epgLastError818 != nil {
+            Button { path.append(.manage) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(subErrors933) { sub933 in
+                        Label("「\(sub933.name)」刷新失败：\(sub933.lastError ?? "")",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.system(size: 13)).lineLimit(2)
+                    }
+                    if let e933 = store.epgLastError818 {
+                        Label(e933, systemImage: "calendar.badge.exclamationmark")
+                            .font(.system(size: 13)).lineLimit(2)
+                    }
+                    Text("点按去直播源管理查看").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                }
+                .foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 24)
+        }
     }
 
     private func heroButtons818(_ hero: LiveChannel816) -> some View {
@@ -1891,12 +1920,14 @@ struct LiveSubEditor816: View {
     @State private var url = ""
     @State private var epg = ""
     @State private var busy = false
+    @State private var saveError933: String?
+    @State private var saveNotice933: String?
 
     var body: some View {
         // 831 SourceSheetKit 壳（直播深色保留，取消/保存胶囊、分组卡、字段高56）
         SourceSheet(title: sub == nil ? "添加直播源" : "编辑直播源",
                     cancelEnabled: !busy,
-                    saveTitle: busy ? "保存中…" : "保存",
+                    saveTitle: busy ? "正在验证直播源…" : "保存",
                     saveEnabled: !busy && !url.trimmingCharacters(in: .whitespaces).isEmpty,
                     onCancel: { dismiss() },
                     onSave: { save() }) {
@@ -1908,12 +1939,20 @@ struct LiveSubEditor816: View {
                 }
             }
             SheetSection(title: "节目单（可选）",
-                         note: "订阅自带 x-tvg-url 时会自动带上，不填也可以。") {
+                         note: "订阅自带 x-tvg-url 时会自动带上，不填也可以。编辑时清空地址后不会再自动加回。") {
                 SheetGroup {
                     SheetField(placeholder: "XMLTV 地址", text: $epg, keyboard: .URL)
                 }
             }
+            if let saveError933 {
+                Text(saveError933).font(.system(size: 13)).foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+        .alert("直播源", isPresented: Binding(get: { saveNotice933 != nil },
+                                              set: { if !$0 { saveNotice933 = nil } })) {
+            Button("好") { saveNotice933 = nil; dismiss() }
+        } message: { Text(saveNotice933 ?? "") }
         // 849 删 preferred dark：843 SourceSheet 已钉浅玻璃深字，外层再钉 dark 会让胶囊/指示条按深色解析（小面积深底黑字）
         .preferredColorScheme(.light)
         .onAppear {
@@ -1922,20 +1961,46 @@ struct LiveSubEditor816: View {
     }
 
     private func save() {
-        busy = true
         let n = name.trimmingCharacters(in: .whitespaces)
         let u = url.trimmingCharacters(in: .whitespaces)
         let e = epg.trimmingCharacters(in: .whitespaces)
+        // 933 地址格式先验，坏源不关页
+        if !e.isEmpty {
+            let epgURL933 = URL(string: e)
+            guard let epgURL933, ["http", "https"].contains((epgURL933.scheme ?? "").lowercased()),
+                  epgURL933.host != nil else {
+                saveError933 = "节目单地址无效，请填写 http/https 开头的 XMLTV 地址，或清空不填"
+                return
+            }
+        }
+        // 933 改成与已有源相同地址明说，不静默合并
+        if let dup933 = store.subscriptions.first(where: {
+            $0.url.trimmingCharacters(in: .whitespaces) == u && $0.id != sub?.id
+        }) {
+            saveError933 = "这个地址已添加过（「\(dup933.name)」），不会重复添加"
+            return
+        }
+        busy = true
+        saveError933 = nil
         Task {
-            // 818 保存即关页，订阅/节目单后台刷新（状态看直播源列表），不再等约 55 秒
+            // 933 保存前真拉取解析验证，坏源留在本页明说，不再保存关页后才失败
+            if let why933 = await store.probeSubscription933(url: u) {
+                busy = false
+                saveError933 = why933
+                return
+            }
             if var s = sub {
                 s.name = n.isEmpty ? "直播源" : n; s.url = u; s.epgURL = e
                 await store.updateSubscription(s)
+                busy = false
+                dismiss()
+            } else if let notice933 = await store.addSubscription(name: n, url: u, epgURL: e) {
+                busy = false
+                saveNotice933 = notice933   // 重复合并明说，点好再关页
             } else {
-                await store.addSubscription(name: n, url: u, epgURL: e)
+                busy = false
+                dismiss()
             }
-            busy = false
-            dismiss()
         }
     }
 }

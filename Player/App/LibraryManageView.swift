@@ -6,6 +6,9 @@ struct LibraryManageView: View {
     @ObservedObject private var sourceStore = SourceStore.shared
     @State private var mediaCache: Int64 = 0
     @State private var subCache: Int64 = 0
+    @State private var measuring933 = true    // 933 测量中不显 0 KB
+    @State private var clearing933 = false
+    @State private var cacheNote933: String?
     @State private var askClear: String?
     @State private var removeFolder: LibraryFolder?
 
@@ -34,11 +37,15 @@ struct LibraryManageView: View {
                 .padding(.bottom, 16)
 
             SettingsSection(dividerInset: 16) {
-                ActionRow695(title: library.scanning ? "正在扫描…" : "重新扫描文件", busy: library.scanning) {
+                ActionRow695(title: library.scanning ? "正在扫描…" : "重新扫描文件", busy: library.scanning,
+                             subtitle: library.refreshingOnline ? "正在刷新在线数据，刷完才能扫描" : library.lastResult,
+                             disabled: library.refreshingOnline) {
                     Task { await library.scan(force: true, manual: true) }
                 }
                 ActionRow695(title: library.refreshingOnline ? "正在刷新…" : "刷新在线影视数据",
-                             busy: library.refreshingOnline, disabled: library.scanning) {
+                             busy: library.refreshingOnline,
+                             subtitle: library.scanning ? "正在扫描文件，扫完才能刷新" : nil,
+                             disabled: library.scanning) {
                     Task { await library.refreshOnlineData() }
                 }
                 NavigationLink { ScanLogView() } label: {
@@ -49,8 +56,13 @@ struct LibraryManageView: View {
             }
 
             SettingsSection(title: "缓存", dividerInset: 16) {
-                CacheRow695(title: "图片和视频数据", bytes: mediaCache) { askClear = "media" }
-                CacheRow695(title: "字幕文件", bytes: subCache) { askClear = "subs" }
+                CacheRow695(title: "图片和视频数据", bytes: mediaCache, measuring: measuring933, clearing: clearing933) { askClear = "media" }
+                CacheRow695(title: "字幕文件", bytes: subCache, measuring: measuring933, clearing: clearing933) { askClear = "subs" }
+                if let cacheNote933 {
+                    Text(cacheNote933).font(.system(size: 13)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                }
             }
 
             ForEach(Array(sourceGroups.enumerated()), id: \.element.0.id) { gi, group in
@@ -139,6 +151,8 @@ struct LibraryManageView: View {
     }
 
     private func measure() async {
+        measuring933 = true
+        defer { measuring933 = false }
         let r = await Task.detached(priority: .utility) { () -> (Int64, Int64) in
             let fm = FileManager.default
             let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -149,22 +163,40 @@ struct LibraryManageView: View {
         mediaCache = r.0; subCache = r.1
     }
 
+    /// 933 清理放后台（原主线程同步删大缓存会冻结），失败计数明说
     private func clear(_ what: String) {
-        let fm = FileManager.default
-        func empty(_ d: URL, except: String? = nil) {
-            for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] where u.lastPathComponent != except { try? fm.removeItem(at: u) }
-        }
+        guard !clearing933 else { return }
+        clearing933 = true
+        cacheNote933 = "正在清理…"
         if what == "media" {
             URLCache.shared.removeAllCachedResponses()
-            PosterCache.clearDisk(); PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset()
-            // 711 只清影视图片/视频子项，保护阅读/音乐/漫画 AI 模型等目录
-            for u in (try? fm.contentsOfDirectory(at: fm.urls(for: .cachesDirectory, in: .userDomainMask)[0], includingPropertiesForKeys: nil)) ?? []
-            where !Self.protected711.contains(u.lastPathComponent) { try? fm.removeItem(at: u) }
-            empty(fm.temporaryDirectory, except: "subs")
-        } else if what == "subs" {
-            empty(fm.temporaryDirectory.appendingPathComponent("subs"))
+            PosterCache.shared.clearMemory(); ScrapeFailures.shared.reset()
         }
-        Task { await measure() }
+        let protected = Self.protected711
+        Task {
+            let failed = await Task.detached(priority: .utility) { () -> Int in
+                let fm = FileManager.default
+                var failed = 0
+                func remove(_ u: URL) { do { try fm.removeItem(at: u) } catch { failed += 1 } }
+                func empty(_ d: URL, except: String? = nil) {
+                    for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? []
+                    where u.lastPathComponent != except { remove(u) }
+                }
+                if what == "media" {
+                    PosterCache.clearDisk()
+                    // 711 只清影视图片/视频子项，保护阅读/音乐/漫画 AI 模型等目录
+                    for u in (try? fm.contentsOfDirectory(at: fm.urls(for: .cachesDirectory, in: .userDomainMask)[0], includingPropertiesForKeys: nil)) ?? []
+                    where !protected.contains(u.lastPathComponent) { remove(u) }
+                    empty(fm.temporaryDirectory, except: "subs")
+                } else if what == "subs" {
+                    empty(fm.temporaryDirectory.appendingPathComponent("subs"))
+                }
+                return failed
+            }.value
+            clearing933 = false
+            cacheNote933 = failed == 0 ? "清理完成" : "清理完成，\(failed) 项没删掉（可能正在使用），稍后再试"
+            await measure()
+        }
     }
 }
 
@@ -193,12 +225,19 @@ struct StatTile695: View {
 struct ActionRow695: View {
     let title: String
     var busy = false
+    var subtitle: String? = nil   // 933 禁用/忙写明原因
     var disabled = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack {
-                Text(title).font(.system(size: 17, weight: .medium)).foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(disabled && !busy ? Color.secondary : Color.green)
+                    if let subtitle {
+                        Text(subtitle).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
                 Spacer()
                 if busy { ProgressView().tint(.green) }
             }
@@ -215,18 +254,20 @@ struct ActionRow695: View {
 struct CacheRow695: View {
     let title: String
     let bytes: Int64
+    var measuring = false   // 933 测量中显「测量中…」不显 0 KB，清除灰也写明
+    var clearing = false
     let onClear: () -> Void
     var body: some View {
         HStack(spacing: 6) {
             Text(title).font(.system(size: 17)).foregroundStyle(.primary)
-            Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            Text(measuring ? "测量中…" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
                 .font(.system(size: 17).monospacedDigit())
                 .foregroundStyle(.primary.opacity(0.45))
             Spacer()
-            Button("清除", action: onClear)
+            Button(clearing ? "清理中…" : "清除", action: onClear)
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(bytes > 0 ? Color.green : Color.primary.opacity(0.25))
-                .disabled(bytes == 0)
+                .foregroundStyle(!measuring && !clearing && bytes > 0 ? Color.green : Color.primary.opacity(0.25))
+                .disabled(measuring || clearing || bytes == 0)
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 56)

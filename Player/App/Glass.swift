@@ -729,12 +729,19 @@ struct GlassPane<S: Shape>: View {
 /// 深色页保持玻璃底。行自己写了 listRowBackground 的以行为准。
 struct GlassRowsMod: ViewModifier {
     @Environment(\.isWhitePage758) private var whitePage
+    @Environment(\.isSheetGlass787) private var glass787   // 934 音乐弹窗统一分组卡
     func body(content: Content) -> some View {
         if whitePage {
             // 白底页：浅灰卡底 + 细分隔线
             content
                 .listRowBackground(SourceInk759.card)
                 .listRowSeparatorTint(SourceInk759.divider)
+        } else if glass787 {
+            // 934 同播放菜单 sheetGroupGlass：白 7.5% 无描边、分隔白 10%、边距 16
+            content
+                .listRowBackground(Color.white.opacity(0.075))
+                .listRowSeparatorTint(Color.white.opacity(0.10))
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         } else {
             // 深色页（音乐、有声书等）：原来的玻璃底
             content.listRowBackground(GlassPane(shape: Rectangle(), stroke: false))

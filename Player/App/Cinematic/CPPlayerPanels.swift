@@ -267,18 +267,25 @@ struct CPSheetContent: View {
                 switch kind {
                 case .subtitleStyle:
                     // 851 字幕位置只 MPV 有效：非 MPV 时编辑器内禁用并标注
-                    List { Group { SubtitleStyleEditor(positionEnabled851: vm.controller?.engine is MPVEngine) }.glassRows() }.glassPage()
+                    // 942 复用设置页白底口径（758），不再海军蓝 Form
+                    List { Group { SubtitleStyleEditor(positionEnabled851: vm.controller?.engine is MPVEngine) }.glassRows() }.whitePage758()
                         .navigationTitle("字幕样式")
                 case .aiTranslateSettings:
-                    Form { Group { AITranslateSettings() }.glassRows() }.glassPage()
-                        .navigationTitle("AI 翻译设置")
+                    // 942 复用设置页卡片版（694）白底，不再海军蓝 Form Section 版
+                    ScrollView {
+                        VStack(spacing: 24) { AITranslateSettings(card694: true) }
+                            .padding(.top, 8).padding(.bottom, 32)
+                    }
+                    .whitePage758()
+                    .scrollDismissesKeyboard(.interactively)
+                    .navigationTitle("AI 翻译设置")
                 }
             }
             .scrollContentBackground(.hidden)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)   // 942 两页都白底（758），钉浅色防深字压深底
+        .dynamicTypeSize(.large)   // 942 字号锁定
     }
 }
-

@@ -144,6 +144,8 @@ final class LibraryStore: ObservableObject {
         set { if live.progress != newValue { live.progress = newValue } }
     }
     @Published var lastResult: String?
+    /// 933 扫描中再点扫描已排队（首页顶部胶囊明说，不再 guard 静默）
+    @Published var scanQueued933 = false
     @Published var dirScan: String?          // 单个文件夹重新扫描时顶部胶囊显示
     @Published var lastScan: Date? = UserDefaults.standard.object(forKey: "lib.lastScan") as? Date
     private var rescanPending = false
@@ -417,16 +419,19 @@ final class LibraryStore: ObservableObject {
     var movies: [LibraryItem] { items.filter { !$0.isTV }.sorted { $0.added > $1.added } }
     var shows: [LibraryItem] { items.filter { $0.isTV }.sorted { $0.added > $1.added } }
 
-    func addFolder(source: MediaSource, dir: RemoteFile) {
+    /// 933 返回给调用方明说结果：重复添加不再假报「已添加，正在扫描」
+    @discardableResult
+    func addFolder(source: MediaSource, dir: RemoteFile) -> String {
         FolderFavorites.setManualVideo926(source.id, dir.id, true)   // 926 显式加媒体库写标记，不被 migrate 迁回
         ReadChannel.leaveReading(source, dir)     // 1.23.190 加进影视媒体库 = 移出阅读库
         guard !folders.contains(where: { f in
             f.sourceId == source.id && (f.dir.id == dir.id || f.dir.meta["root"] == "1"
                 || (!f.dir.path.isEmpty && dir.path.hasPrefix(f.dir.path.hasSuffix("/") ? f.dir.path : f.dir.path + "/")))
-        }) else { return }      // already in the library, or inside a library folder
+        }) else { return "「\(dir.name)」已在媒体库中（或已被上级文件夹包含），没有重复添加" }
         folders.append(LibraryFolder(sourceId: source.id, dir: dir, title: "\(source.name) · \(dir.name)"))
         save()
         Task { await scan(force: false) }   // 880 旧快照 covers 已删，直接增量扫描
+        return scanning ? "已添加到媒体库，扫描已排队" : "已添加到媒体库，正在扫描"
     }
 
     /// Whole drive as one library folder (used by 自动扫描).
@@ -708,7 +713,8 @@ final class LibraryStore: ObservableObject {
         MenuGate.post(.categoryChanged)
     }
 
-    private var doubanRunning = false
+    @Published private(set) var doubanRunning = false   // 933 设置主页豆瓣补全忙提示
+    @Published private(set) var doubanLeft933 = 0
     /// 豆瓣 source: look up each matched film's Douban score and synopsis, one at a time with a pause
     /// (Douban throttles bursts). A network failure leaves the film for the next pass.
     func enrichDouban() async {
@@ -717,8 +723,9 @@ final class LibraryStore: ObservableObject {
         guard !doubanRunning else { return }
         guard MetaPrefs.layerDouban || MetaSource.douban else { return }   // V14 豆瓣关着就不去请求豆瓣
         doubanRunning = true
-        defer { doubanRunning = false }
+        defer { doubanRunning = false; doubanLeft933 = 0 }
         let todo = items.filter { $0.dbGenres == nil && $0.tmdbId != nil }
+        doubanLeft933 = todo.count
         var pending: [String: DoubanInfo] = [:]
         var lastFlush = Date()
         func flush() {
@@ -735,7 +742,8 @@ final class LibraryStore: ObservableObject {
             MenuGate.post(.categoryChanged)
         }
         var fails = 0
-        for it in todo {
+        for (idx933, it) in todo.enumerated() {
+            doubanLeft933 = todo.count - idx933
             await AppActivity.shared.waitUntilActive()
             switch await Douban.lookup(title: it.title, alt: it.originalTitle, year: it.year, tv: it.isTV) {
             case .found(let d): pending[it.id] = d; fails = 0
@@ -822,13 +830,12 @@ final class LibraryStore: ObservableObject {
     /// include115 = false：自动扫描用，115 只用上次的列表，不发请求
     func scanNewOnly(include115: Bool = true) async {
         await waitLoaded()
-        guard !scanning else { return }
+        // 933 扫描中点再扫走 scan() 排队合并，不再 guard 静默丢弃
         await scan(force: false, newOnly: true, skip115: !include115)
     }
     /// 1.23.65 全盘重新扫描：不碰 115（115 只在增量扫描或文件源里手动扫），115 的片用上次的列表保留
     func scanFullExcept115() async {
         await waitLoaded()
-        guard !scanning else { return }
         await scan(force: true, manual: true, skip115: true)
     }
     /// V8：排队中的下一轮要不要「只扫新增」「跳过 115」——只有排队的每一次都要求时才成立
@@ -843,13 +850,14 @@ final class LibraryStore: ObservableObject {
         if manual { ScrapeFailures.shared.reset() }
         if scanning {
             if !rescanPending { pendingNewOnly = true; pendingSkip115 = true }
-            rescanPending = true; pendingForce = pendingForce || force
+            rescanPending = true; scanQueued933 = true; pendingForce = pendingForce || force
             pendingNewOnly = pendingNewOnly && newOnly; pendingSkip115 = pendingSkip115 && skip115
             return
         }
         var f = force, n = newOnly, k = skip115
         repeat {
             rescanPending = false
+            scanQueued933 = false
             await scanOnce(force: f, newOnly: n, skip115: k)
             f = pendingForce; pendingForce = false
             n = pendingNewOnly && !f; k = pendingSkip115
@@ -973,7 +981,7 @@ final class LibraryStore: ObservableObject {
             lastResult = errors.first.map { "扫描失败：\($0)" } ?? (folders.isEmpty ? nil : "没在这些文件夹里找到视频文件")
         } else {
             lastResult = (newOnlyRun ? "只扫新增完成" : "扫描完成") + "：新增 \(addedN) 部、移除 \(removedN) 部（共 \(newItems.count) 部）"
-                + (errors.isEmpty ? "" : "（\(errors.count) 个文件夹读取失败）")
+                + (errors.isEmpty ? "" : "，但 \(errors.count) 个文件夹读取失败：\(errors[0])")
         }
         for e in errors { ScanLog.fail(.scan, "文件夹读取失败：\(e)") }
         ScanLog.log(.scan, "读取完成 \(Int(Date().timeIntervalSince(scanT0)))s：\(newItems.count) 部，新增 \(newFileCount) 个文件，失败 \(errors.count) 个文件夹")
@@ -1417,22 +1425,36 @@ final class LibraryStore: ObservableObject {
     }
 
     /// 长按「重新扫描」 on a drive folder: relist it and everything under it now, rebuild, match what's new.
-    func rescanDir(source: MediaSource, dir: RemoteFile?, newOnly: Bool = false, music: Bool = false) async {
+    /// 933 返回真实结果（完成/部分失败/失败原因），调用方 toast 用它，不再无条件报「已重新扫描」
+    @discardableResult
+    func rescanDir(source: MediaSource, dir: RemoteFile?, newOnly: Bool = false, music: Bool = false) async -> String {
         await waitLoaded()
-        ReadingStore.shared.rescanUnder(source: source, dir: dir)   // 1.23.189 阅读文件夹走阅读自己的队列重扫
+        let readingHit933 = ReadingStore.shared.rescanUnder(source: source, dir: dir)   // 1.23.189 阅读文件夹走阅读自己的队列重扫
         // 1.23.190 阅读文件夹（或在它下面）只交给阅读扫描，影视不读
-        if let dir, ReadDirs.covers(source.id, dir) { return }
+        if let dir, ReadDirs.covers(source.id, dir) {
+            return readingHit933 > 0 ? "已加入阅读扫描队列，结果看文件源 › 阅读的提示" : "这个文件夹还没登记进阅读库，没有可重扫的阅读文件夹"
+        }
         // 1.23.50：音乐 / 有声书 / 播客 / 环境音文件夹（含子文件夹）只交给音乐库扫，提示只在对应页面出现，不碰影视片库和首页
         let ms = MusicStore.shared
-        if let mf = ms.owner(source, dir, inherited: music) { await ms.scan(mf); return }
-        if music { ms.activeKind = nil; ms.lastResult = "没找到「\(dir?.name ?? source.name)」所属的音乐库文件夹，请在音乐页「文件夹」里重扫"; return }
+        if let mf = ms.owner(source, dir, inherited: music) {
+            await ms.scan(mf)
+            return MusicStore.store(for: mf).lastResult ?? "音乐扫描已结束"
+        }
+        if music {
+            ms.activeKind = nil
+            ms.lastResult = "没找到「\(dir?.name ?? source.name)」所属的音乐库文件夹，请在音乐页「文件夹」里重扫"
+            return ms.lastResult!
+        }
         // 924 名字判为音乐/阅读、还没登记的文件夹长按重扫：交给各自的库扫，进度只在各自页面显示，影视不读
         if let dir, ScanScope924.isNonVideo(source.id, dir) {
-            if let mk = FolderFavorites.musicKind(dir.name) { _ = ms.addFolder(source: source, dir: dir, kind: mk) }
-            else if let rk = FolderFavorites.readKind923(dir.name) { _ = ReadingStore.shared.add(source: source, dir: dir, kind: rk) }
-            return
+            if let mk = FolderFavorites.musicKind(dir.name) { return ms.addFolder(source: source, dir: dir, kind: mk) }
+            if let rk = FolderFavorites.readKind923(dir.name) { return ReadingStore.shared.add(source: source, dir: dir, kind: rk) }
+            return "这个文件夹不属于影视库，没有重新扫描"
         }
-        guard !source.kind.isMediaServer else { await scan(force: true); return }
+        guard !source.kind.isMediaServer else {
+            await scan(force: true)
+            return lastResult ?? "服务器媒体库扫描已结束"
+        }
         let name = dir?.name ?? source.name
         progress = "正在重新扫描 \(name)…"
         dirScan = "重新扫描「\(name)」"
@@ -1450,7 +1472,7 @@ final class LibraryStore: ObservableObject {
                 await self.liveMergeDir(source: source, dir: dir, name: name)
             }
         }
-        await run(dir)
+        let crawlErrors933 = await run(dir)
         livePub.cancel()
         center.db(source.id).flush()
         let before = Set(items.map(\.id))
@@ -1491,6 +1513,8 @@ final class LibraryStore: ObservableObject {
         }
         var next = items.compactMap { it -> LibraryItem? in
             if !touched.contains(it.id) && !removedUnder.contains(it.id) { return it }
+            // 933 有文件夹读取失败时只增改不删：没读到的子文件夹里的片不能当成已删除
+            if !crawlErrors933.isEmpty, !touched.contains(it.id) { return it }
             guard !touched.contains(it.id), let keep = outside[it.id] else { return nil }
             var x = it; x.files = keep; return x
         }
@@ -1502,7 +1526,9 @@ final class LibraryStore: ObservableObject {
         let nFiles = nb.reduce(0) { $0 + $1.files.count }
         let nNew = nb.filter { !before.contains($0.id) }.count
         live.line = nil
-        lastResult = "「\(name)」重新扫描完成：\(nFiles) 个视频文件，\(nb.count) 部影片，新增 \(nNew) 部（媒体库共 \(items.count) 部）"
+        lastResult = crawlErrors933.isEmpty
+            ? "「\(name)」重新扫描完成：\(nFiles) 个视频文件，\(nb.count) 部影片，新增 \(nNew) 部（媒体库共 \(items.count) 部）"
+            : "「\(name)」部分读取失败（\(crawlErrors933.count) 处：\(crawlErrors933[0])），已保留原有影片，请稍后重试"
         for it in built where touched.contains(it.id) {
             if !before.contains(it.id) && it.tmdbId == nil, overrides[it.id] == nil {
                 progress = "正在匹配海报：\(it.title)"
@@ -1523,6 +1549,7 @@ final class LibraryStore: ObservableObject {
         save()
         TMDBCache.shared.flush()
         Task { await enrich() }
+        return lastResult ?? "「\(name)」重新扫描已结束"
     }
 
     /// 单片「重新扫描文件」: relist the folders this item's files live in, rebuild, rematch it.

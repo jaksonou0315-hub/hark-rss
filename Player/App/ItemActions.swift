@@ -19,8 +19,20 @@ final class DownloadStore: ObservableObject {
     @Published private(set) var records: [String: DownloadRecord] = [:]
     @Published private(set) var progress: [String: Double] = [:]     // active downloads
     @Published var lastError: String?
+    /// 933 设置页下载管理行：排队/正在下分开报
+    var queuedCount933: Int { queue.count }
+    var activeCount933: Int { tasks.count }
+    /// 933 失败/完成只挂对应文件，详情页按文件 id 过滤，不再任意详情都挂红字
+    @Published var lastErrorFileId933: String?
+    @Published var lastNotice933: String?
+    @Published var lastNoticeFileId933: String?
+    /// 933 排队中的下载（并发上限 2，排队不再显 0% 假装在下）
+    @Published private(set) var queuedIds933: Set<String> = []
     private var tasks: [String: Task<Void, Never>] = [:]
     private var queue: [(MediaSource, LibraryFile, String)] = []
+    /// 941 下载代次：取消后立刻重下同文件，旧任务收尾不许清新任务的
+    /// progress/tasks 引用、不许写 records/错误/完成提示盖新任务
+    private var gen941: [String: Int] = [:]
 
     static let folder: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -49,14 +61,17 @@ final class DownloadStore: ObservableObject {
     /// Used by both players: a downloaded file plays from disk, keeping the same resume key.
     func playable(_ provider: SourceProvider, _ file: RemoteFile) async throws -> PlayableMedia {
         let key = provider.resumeKey(file)
-        if let u = localURL(key) {
+        // 933 旧版假下载留下的本地 .strm 文本不直接播，落到下面解析真地址
+        if let u = localURL(key), u.pathExtension.lowercased() != "strm" {
             let p = PlayableMedia(url: u, title: file.name, resumeKey: key)
             return file.ext == "iso" ? try await IsoServer.shared.open(p) : p
         }
         if file.ext == "strm" {
             // .strm (OpenList Strm driver etc.): a tiny text file holding the real stream URL.
             // The drive is only asked for the link at play time, so scans never hit its API.
-            let d = try await provider.fetchData(file)
+            let d: Data
+            if let u = localURL(key), let local = try? Data(contentsOf: u) { d = local }
+            else { d = try await provider.fetchData(file) }
             let text = String(data: d, encoding: .utf8) ?? String(decoding: d, as: UTF8.self)
             guard let line = text.split(whereSeparator: \.isNewline).map({ $0.trimmingCharacters(in: .whitespaces) })
                     .first(where: { !$0.isEmpty && !$0.hasPrefix("#") }),
@@ -75,28 +90,50 @@ final class DownloadStore: ObservableObject {
     }
 
     func enqueue(_ files: [LibraryFile], title: String) {
+        var added933 = 0
         for f in files where records[f.id] == nil && progress[f.id] == nil {
-            guard let src = SourceStore.shared.source(f.sourceId) else { continue }
+            guard let src = SourceStore.shared.source(f.sourceId) else {
+                // 933 来源已删不再静默跳过
+                lastError = "\(f.file.name) 下载不了：文件源已删除"
+                lastErrorFileId933 = f.id
+                continue
+            }
             progress[f.id] = 0
+            gen941[f.id, default: 0] += 1
             queue.append((src, f, title))
+            added933 += 1
         }
+        if added933 == 0, !files.isEmpty, lastErrorFileId933 == nil || !files.contains(where: { $0.id == lastErrorFileId933 }) {
+            lastNotice933 = files.allSatisfy { records[$0.id] != nil } ? "已经下载过了" : "已经在下载队列里了"
+            lastNoticeFileId933 = files.first?.id
+        }
+        queuedIds933 = Set(queue.map { $0.1.id })
         pump()
     }
 
     private func pump() {
         while tasks.count < 2, !queue.isEmpty {
             let (src, f, title) = queue.removeFirst()
+            queuedIds933 = Set(queue.map { $0.1.id })
+            let gen = gen941[f.id] ?? 0
             tasks[f.id] = Task { [weak self] in
-                await self?.run(src, f, title)
-                self?.tasks[f.id] = nil
-                self?.pump()
+                await self?.run(src, f, title, gen: gen)
+                // 941 旧代收尾不清新代任务引用（新任务仍可取消、并发计数不乱）
+                if self?.gen941[f.id] == gen {
+                    self?.tasks[f.id] = nil
+                    self?.pump()
+                }
             }
         }
     }
 
+    private func isCurrent941(_ id: String, _ gen: Int) -> Bool { gen941[id] == gen }
+
     func cancel(_ id: String) {
+        gen941[id, default: 0] += 1   // 941 旧任务一切收尾写入失效
         tasks[id]?.cancel(); tasks[id] = nil
         queue.removeAll { $0.1.id == id }
+        queuedIds933 = Set(queue.map { $0.1.id })
         progress[id] = nil
         pump()
     }
@@ -104,43 +141,124 @@ final class DownloadStore: ObservableObject {
     func delete(_ id: String) {
         if let u = localURL(id) { try? FileManager.default.removeItem(at: u) }
         records[id] = nil
+        if lastErrorFileId933 == id { lastError = nil; lastErrorFileId933 = nil }
+        if lastNoticeFileId933 == id { lastNotice933 = nil; lastNoticeFileId933 = nil }
         persist()
     }
 
-    private func run(_ src: MediaSource, _ f: LibraryFile, _ title: String) async {
-        let safe = f.file.name.replacingOccurrences(of: "/", with: "_")
+    private func run(_ src: MediaSource, _ f: LibraryFile, _ title: String, gen: Int) async {
+        var safe = f.file.name.replacingOccurrences(of: "/", with: "_")
+        // 933 .strm 只是存真实地址的文本：先解析出真地址再下，落盘名换成真扩展名，
+        // 不再把几百字节的文本当成已下载的影片（原 provider.playable 直下 .strm 本体）
+        var strmURL933: PlayableMedia?
+        if f.file.ext == "strm" {
+            do {
+                let p = try await playable(SourceStore.shared.provider(for: src), f.file)
+                // 933 .strm 指向 HLS/DASH 流时下到的只是播放列表文本，不能假装离线下载
+                if ["m3u8", "mpd"].contains(p.url.pathExtension.lowercased()) {
+                    throw AppError.message("该 .strm 是流媒体地址，不能离线下载，只能在线播放")
+                }
+                strmURL933 = p
+                let ext = p.url.pathExtension.lowercased()
+                if !ext.isEmpty, ext != "strm" {
+                    safe = (safe as NSString).deletingPathExtension + "." + ext
+                }
+            } catch {
+                guard isCurrent941(f.id, gen) else { return }
+                if !(error is CancellationError) && !Task.isCancelled {
+                    lastError = "\(f.file.name) 下载失败：\(error.localizedDescription)"
+                    lastErrorFileId933 = f.id
+                }
+                progress[f.id] = nil
+                return
+            }
+        }
+        var strmContentType941: String?
         let rel = UUID().uuidString.prefix(8) + "-" + safe
         let dest = Self.folder.appendingPathComponent(String(rel))
         do {
             let provider = SourceStore.shared.provider(for: src)
-            if let smb = provider as? SMBProvider {
+            // 941 .strm 已解析真地址走 HTTP，不走 SMB 把 .strm 文本本体下回来
+            if let smb = provider as? SMBProvider, strmURL933 == nil {
                 try await smb.download(f.file, to: dest) { [weak self] p in
-                    Task { @MainActor in if self?.progress[f.id] != nil { self?.progress[f.id] = p } }
+                    Task { @MainActor in
+                        if let self, self.isCurrent941(f.id, gen), self.progress[f.id] != nil { self.progress[f.id] = p }
+                    }
                 }
             } else {
-                let p = try await provider.playable(f.file)
+                let p: PlayableMedia
+                if let strmURL933 { p = strmURL933 } else { p = try await provider.playable(f.file) }
                 if p.url.isFileURL {
                     try FileManager.default.copyItem(at: p.url, to: dest)
                 } else {
                     var req = URLRequest(url: p.url)
                     for (k, v) in p.headers { req.setValue(v, forHTTPHeaderField: k) }
-                    let tmp = try await HTTPDownloader.download(req) { [weak self] frac in
-                        Task { @MainActor in if self?.progress[f.id] != nil { self?.progress[f.id] = frac } }
+                    let (tmp, ct941) = try await HTTPDownloader.download(req) { [weak self] frac in
+                        Task { @MainActor in
+                            if let self, self.isCurrent941(f.id, gen), self.progress[f.id] != nil { self.progress[f.id] = frac }
+                        }
                     }
+                    strmContentType941 = ct941
                     try? FileManager.default.removeItem(at: dest)
                     try FileManager.default.moveItem(at: tmp, to: dest)
                 }
             }
+            // 941 .strm 真地址无扩展名也可能是 HLS/DASH/登录页（HTTP/本机文件都验）：
+            // 按 Content-Type + 文件头验，流媒体/网页拒绝不假装离线下载
+            if strmURL933 != nil, let why941 = Self.strmStreamReject941(contentType: strmContentType941, file: dest) {
+                throw AppError.message(why941)
+            }
             try Task.checkCancellation()
             let attrs = try? FileManager.default.attributesOfItem(atPath: dest.path)
-            let size = (attrs?[.size] as? NSNumber)?.int64Value ?? f.file.size
+            let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+            // 933 空文件不记成已下载（假成功）
+            guard size > 0 else { throw AppError.message("下载到的文件是空的") }
+            // 941 取消后重下：旧任务即使下完也不写记录/提示（文件清掉），新代说了算
+            guard isCurrent941(f.id, gen) else {
+                try? FileManager.default.removeItem(at: dest)
+                return
+            }
             records[f.id] = DownloadRecord(id: f.id, name: f.file.name, title: title, relPath: String(rel), size: size)
             persist()
+            if lastErrorFileId933 == f.id { lastError = nil; lastErrorFileId933 = nil }
+            lastNotice933 = "下载完成：\(title)"
+            lastNoticeFileId933 = f.id
         } catch {
             try? FileManager.default.removeItem(at: dest)
-            if !(error is CancellationError) && !Task.isCancelled { lastError = "\(f.file.name) 下载失败：\(error.localizedDescription)" }
+            if isCurrent941(f.id, gen), !(error is CancellationError) && !Task.isCancelled {
+                lastError = "\(f.file.name) 下载失败：\(error.localizedDescription)"
+                lastErrorFileId933 = f.id
+            }
         }
-        progress[f.id] = nil
+        if isCurrent941(f.id, gen) { progress[f.id] = nil }
+    }
+}
+
+extension DownloadStore {
+    /// 941 .strm 下载内容校验：Content-Type 或文件头是 HLS/DASH 播放列表、
+    /// 网页（登录页/错误页）就拒绝，返回原因；真媒体文件返回 nil。
+    /// 只验头部 1KB，媒体容器头（ftyp/EBML/RIFF 等）不会误判。
+    nonisolated static func strmStreamReject941(contentType: String?, file: URL) -> String? {
+        let ct = (contentType ?? "").lowercased()
+        if ct.contains("mpegurl") || ct.contains("dash+xml") {
+            return "该 .strm 是流媒体地址，不能离线下载，只能在线播放"
+        }
+        if ct.contains("text/html") {
+            return "该 .strm 指向的是网页（可能是登录页），不能离线下载"
+        }
+        guard let fh = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? fh.close() }
+        let head = (try? fh.read(upToCount: 1024)) ?? Data()
+        let text = String(decoding: head, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = text.lowercased()
+        if text.hasPrefix("#EXTM3U") || lower.contains("<mpd") {
+            return "该 .strm 是流媒体地址，不能离线下载，只能在线播放"
+        }
+        if lower.hasPrefix("<!doctype html") || lower.hasPrefix("<html") {
+            return "该 .strm 指向的是网页（可能是登录页），不能离线下载"
+        }
+        return nil
     }
 }
 
@@ -148,7 +266,7 @@ final class DownloadStore: ObservableObject {
 enum HTTPDownloader {
     final class Delegate: NSObject, URLSessionDownloadDelegate {
         let onProgress: (Double) -> Void
-        var cont: CheckedContinuation<URL, Error>?
+        var cont: CheckedContinuation<(URL, String?), Error>?
         init(_ p: @escaping (Double) -> Void) { onProgress = p }
         func urlSession(_ s: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten w: Int64, totalBytesExpectedToWrite t: Int64) {
             if t > 0 { onProgress(Double(w) / Double(t)) }
@@ -158,7 +276,9 @@ enum HTTPDownloader {
                 cont?.resume(throwing: AppError.message("HTTP \(code)")); cont = nil; return
             }
             let keep = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            do { try FileManager.default.moveItem(at: location, to: keep); cont?.resume(returning: keep) }
+            let ct941 = (downloadTask.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")
+                ?? downloadTask.response?.mimeType
+            do { try FileManager.default.moveItem(at: location, to: keep); cont?.resume(returning: (keep, ct941)) }
             catch { cont?.resume(throwing: error) }
             cont = nil
         }
@@ -167,7 +287,7 @@ enum HTTPDownloader {
         }
     }
 
-    static func download(_ req: URLRequest, progress: @escaping (Double) -> Void) async throws -> URL {
+    static func download(_ req: URLRequest, progress: @escaping (Double) -> Void) async throws -> (URL, String?) {
         let d = Delegate(progress)
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 60
@@ -253,6 +373,14 @@ struct DownloadsView: View {
                     Section {
                         Text(err).font(.system(size: 13)).foregroundStyle(.red)
                             .listRowBackground(cardFill702)
+                            .onTapGesture { dl.lastError = nil; dl.lastErrorFileId933 = nil }
+                    }
+                }
+                if let note933 = dl.lastNotice933 {
+                    Section {
+                        Text(note933).font(.system(size: 13)).foregroundStyle(.green)
+                            .listRowBackground(cardFill702)
+                            .onTapGesture { dl.lastNotice933 = nil; dl.lastNoticeFileId933 = nil }
                     }
                 }
 
@@ -266,10 +394,16 @@ struct DownloadsView: View {
                                     Text(meta702[k]?.label ?? "正在下载")
                                         .font(.system(size: 16, weight: .medium))
                                         .foregroundStyle(.primary).lineLimit(1)
-                                    ProgressView(value: dl.progress[k] ?? 0).tint(.green)
+                                    // 933 排队中明说，不显 0% 假装在下
+                                    if dl.queuedIds933.contains(k) {
+                                        Text("排队中，前面还有下载在进行")
+                                            .font(.system(size: 12)).foregroundStyle(.primary.opacity(0.5))
+                                    } else {
+                                        ProgressView(value: dl.progress[k] ?? 0).tint(.green)
+                                    }
                                 }
                                 Spacer(minLength: 8)
-                                Text("\(Int((dl.progress[k] ?? 0) * 100))%")
+                                Text(dl.queuedIds933.contains(k) ? "排队中" : "\(Int((dl.progress[k] ?? 0) * 100))%")
                                     .font(.system(size: 14).monospacedDigit())
                                     .foregroundStyle(.primary.opacity(0.5))
                                 Button(role: .destructive) { dl.cancel(k) } label: {

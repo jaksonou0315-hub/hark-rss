@@ -536,6 +536,13 @@ private func collectFavorites890A(_ bridge: FSyncBridge890) -> [String: String]?
             carry.insert(k)   // 从未在本机落地（未初始化），不墓碑
         }
     }
+    // 941 音乐收藏/歌单存档曾损坏：本地缺席可能是抢救不全而非真删除，
+    // 缺席条目一律 carry 不打墓碑，防删除传播到别台；本地有的照常发布
+    if MusicUserData.shared.damaged941 || FavoriteManager.shared.damaged941 {
+        for (k, item) in known where item.payload != nil && snap.local[k] == nil {
+            carry.insert(k)
+        }
+    }
     return resolveCollect890A(.favorites, local: snap.local, known: known,
                               carry: carry, failed: snap.failed,
                               excludeDirty: snap.injected)

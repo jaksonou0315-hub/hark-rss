@@ -69,7 +69,9 @@ enum MYZDrive {
     private static func decode(_ r: Resolved, _ i: Int, maxPixel: Int = MYZDrive.maxPixel) -> UIImage? {
         switch r {
         case .zip(let z, let e):
-            guard e.indices.contains(i), let d = try? z.data(e[i]) else { return nil }
+            // 940 stored 条目不绕过单条上限（ReadZip.inflate 对 stored 不查 usize）
+            guard e.indices.contains(i), e[i].usize <= UInt64(Importer.maxEntryBytes940),
+                  e[i].csize <= UInt64(Importer.maxEntryBytes940), let d = try? z.data(e[i]) else { return nil }
             return ReadImage.downsample(data: d, maxPixel: maxPixel)
         case .rar(let a, let e):
             guard e.indices.contains(i), let d = try? a.data(e[i]) else { return nil }
@@ -127,15 +129,32 @@ enum MYZDrive {
         let z = try ReadZip(url: url)
         let entries = z.entries.filter { !$0.isDir }
         guard !entries.isEmpty else { throw ImportError.noImages }
+        // 940 条目数/单条/总量上限，stored 条目按 max(usize,csize) 计不绕过；失败由调用方清半成品目录
+        try Importer.checkCaps940(count: entries.count,
+                                  sizes: entries.map { Int64(clamping: max($0.usize, $0.csize)) }, what: "压缩包")
+        var seen940 = Set<String>()
+        var unsafe940 = 0
         for (i, e) in entries.enumerated() {
-            guard let safe = safeRelative(e.name), !safe.hasPrefix("__MACOSX") else { continue }
+            guard let safe = safeRelative(e.name), !safe.hasPrefix("__MACOSX") else {
+                if imageExtensions.contains((e.name as NSString).pathExtension.lowercased()),
+                   !e.name.contains("__MACOSX") { unsafe940 += 1 }
+                continue
+            }
             if imagesOnly, !imageExtensions.contains((safe as NSString).pathExtension.lowercased()),
                (safe as NSString).lastPathComponent.lowercased() != "comicinfo.xml" { continue }
+            guard seen940.insert(safe.lowercased()).inserted else {
+                throw ImportError.failed("压缩包里有重名条目（\(safe)），会缺页，未导入")
+            }
             let to = dest.appendingPathComponent(safe)
             try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try z.data(e).write(to: to)
+            let data940 = try z.data(e)
+            guard Int64(data940.count) <= Importer.maxEntryBytes940 else {
+                throw ImportError.failed("压缩包里有单个文件过大（\(safe)），未导入")
+            }
+            try data940.write(to: to)
             if i % 8 == 0 { report("解压 \(i + 1)/\(entries.count)", Double(i + 1) / Double(entries.count) * 0.9) }
         }
+        if unsafe940 > 0 { throw ImportError.failed("压缩包有 \(unsafe940) 张图片路径不安全被拦下，未导入（避免缺页）") }
     }
 
     static func unrar(_ url: URL, to dest: URL, report: (String, Double) -> Void) throws {
@@ -144,8 +163,15 @@ enum MYZDrive {
         var entries = a.imageEntries
         if let info = a.all.first(where: { ($0.name as NSString).lastPathComponent.lowercased() == "comicinfo.xml" }) { entries.append(info) }
         guard !entries.isEmpty else { throw ImportError.noImages }
+        try Importer.checkCaps940(count: entries.count, sizes: entries.map(\.size), what: "RAR")
+        var seen940 = Set<String>()
         for (i, e) in entries.enumerated() {
-            guard let safe = safeRelative(e.name) else { continue }
+            guard let safe = safeRelative(e.name) else {
+                throw ImportError.failed("RAR 里有图片路径不安全（\(e.name)），未导入（避免缺页）")
+            }
+            guard seen940.insert(safe.lowercased()).inserted else {
+                throw ImportError.failed("RAR 里有重名条目（\(safe)），会缺页，未导入")
+            }
             let to = dest.appendingPathComponent(safe)
             try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
             try a.data(e).write(to: to)
@@ -157,7 +183,21 @@ enum MYZDrive {
 /// 漫画收藏（只存 ReadBook id），沿用 1.23.248 的 comic.favorites，原来收藏的漫画照旧在「收藏」里
 enum MYZFav {
     private static let key = "comic.favorites"
-    static var ids: Set<String> { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
+    static var ids: Set<String> {
+        // 940 存的值类型坏了：逐条抢救字符串，原件备份到带时间戳的键，不静默清零覆盖
+        if let arr = UserDefaults.standard.stringArray(forKey: key) { return Set(arr) }
+        guard let raw = UserDefaults.standard.object(forKey: key) else { return [] }
+        let salvaged = (raw as? [Any] ?? []).compactMap { $0 as? String }
+        let stamp = Int(Date().timeIntervalSince1970)
+        if UserDefaults.standard.object(forKey: key + ".corrupt940") == nil {
+            UserDefaults.standard.set(raw, forKey: key + ".corrupt940")
+            UserDefaults.standard.set(Array(salvaged), forKey: key)
+            Task { @MainActor in
+                MYZBridge.library.notice940("漫画收藏", "收藏表损坏，已备份原件（corrupt940-\(stamp)），抢救回 \(salvaged.count) 条。")
+            }
+        }
+        return Set(salvaged)
+    }
     static func has(_ id: String) -> Bool { ids.contains(id) }
     static func toggle(_ id: String) {
         var s = ids
@@ -196,16 +236,17 @@ enum MYZBridge {
 
     private static var ids: Set<UUID> = []
     /// 1.23.439 只在漫画页面移除的网盘漫画（ReadBook id）：同步时不再加回漫画页面，源文件保留
-    private static var hidden: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "myz.hidden") ?? [])
+    private static var hidden: Set<String> = loadStringSet940("myz.hidden", "移除记录")
+    /// 940 墓碑（墨与纸 UUID）：桥接映射缺失时移除/删源也记这里，resync 不再把书加回来
+    private static var hiddenUUID940: Set<String> = loadStringSet940("myz.hiddenUUID940", "移除记录")
     private static var rid: [UUID: String] = [:]               // 墨与纸 id → ReadBook id
     private static var chapterKeys: [UUID: [String]] = [:]
     private static var keyCache: [String: String] = [:]
-    private static var counts: [String: Int] = UserDefaults.standard.dictionary(forKey: "myz.pageCounts") as? [String: Int] ?? [:]
-    private static var overlays: [String: MYZOverlay] = {
-        guard let d = UserDefaults.standard.data(forKey: "myz.overlays"),
-              let m = try? JSONDecoder().decode([String: MYZOverlay].self, from: d) else { return [:] }
-        return m
-    }()
+    private static var counts: [String: Int] = loadCounts940()
+    private static var overlays: [String: MYZOverlay] = loadOverlays940()
+    /// 940 覆盖表损坏且备份失败：暂停写回 UserDefaults，不清零覆盖原件
+    private static var overlaysBlocked940 = false
+    private static var pendingNotices940: [String] = []
     private static var coverTick: [String: Int] = [:]
     private static var inflight: [String: Task<MYZDrive.Resolved?, Never>] = [:]
     private static var touched: [UUID: Date] = [:]
@@ -217,11 +258,111 @@ enum MYZBridge {
     /// 1.23.265 每本网盘漫画的刮削请求（base() 里算好，resync 里排队）
     private static var scrapeQs: [String: MYZScrapeQuery] = [:]
 
+    // 940 覆盖类表损坏处理：时间戳备份原件+逐条抢救+明说（提示在 start 时挂到书库）；备份失败暂停写
+    private static func backupData940(_ data: Data, _ name: String) throws -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd-HHmmss"
+        var dest = Store.root.appendingPathComponent("\(name).corrupt-\(f.string(from: Date()))")
+        var n = 1
+        while FileManager.default.fileExists(atPath: dest.path) {
+            n += 1
+            dest = Store.root.appendingPathComponent("\(name).corrupt-\(f.string(from: Date()))-\(n)")
+        }
+        try data.write(to: dest, options: .atomic)
+        return dest.lastPathComponent
+    }
+
+    private static func loadStringSet940(_ key: String, _ what: String) -> Set<String> {
+        if let arr = UserDefaults.standard.stringArray(forKey: key) { return Set(arr) }
+        guard let raw = UserDefaults.standard.object(forKey: key) else { return [] }
+        let salvaged = (raw as? [Any] ?? []).compactMap { $0 as? String }
+        do {
+            let bak = try backupData940(JSONSerialization.data(withJSONObject: raw), key)
+            pendingNotices940.append("\(what)表损坏，已备份原件（\(bak)），抢救回 \(salvaged.count) 条。备份不会自动删除。")
+            UserDefaults.standard.set(salvaged, forKey: key)
+        } catch {
+            pendingNotices940.append("\(what)表损坏且备份失败，已暂停覆盖原件，抢救回 \(salvaged.count) 条。")
+        }
+        return Set(salvaged)
+    }
+
+    private static func loadCounts940() -> [String: Int] {
+        guard let raw = UserDefaults.standard.dictionary(forKey: "myz.pageCounts") else { return [:] }
+        var out: [String: Int] = [:]
+        var bad = 0
+        for (k, v) in raw {
+            if let n = v as? Int { out[k] = n }
+            else if let n = v as? NSNumber { out[k] = n.intValue }
+            else { bad += 1 }
+        }
+        if bad > 0 {
+            if let bak = try? backupData940(JSONSerialization.data(withJSONObject: raw), "myz.pageCounts") {
+                pendingNotices940.append("页数缓存表损坏，已备份原件（\(bak)），抢救回 \(out.count) 条。")
+                UserDefaults.standard.set(out, forKey: "myz.pageCounts")
+            } else {
+                pendingNotices940.append("页数缓存表损坏且备份失败，抢救回 \(out.count) 条，原件未覆盖。")
+            }
+        }
+        return out
+    }
+
+    private static func loadOverlays940() -> [String: MYZOverlay] {
+        guard let d = UserDefaults.standard.data(forKey: "myz.overlays") else {
+            if UserDefaults.standard.object(forKey: "myz.overlays") != nil {
+                overlaysBlocked940 = true
+                pendingNotices940.append("改名/简介/标签/换封面覆盖表读不出来，已暂停写入以免覆盖原件。")
+            }
+            return [:]
+        }
+        if let m = try? JSONDecoder().decode([String: MYZOverlay].self, from: d) { return m }
+        // 逐条抢救：坏的丢、好的留
+        let dec = JSONDecoder()
+        let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:]
+        var out: [String: MYZOverlay] = [:]
+        for (k, v) in obj {
+            if let data = try? JSONSerialization.data(withJSONObject: v),
+               let o = try? dec.decode(MYZOverlay.self, from: data) { out[k] = o }
+        }
+        do {
+            let bak = try backupData940(d, "myz.overlays")
+            pendingNotices940.append("改名/简介/标签/换封面覆盖表损坏，已备份原件（\(bak)），抢救回 \(out.count) 条。备份不会自动删除。")
+        } catch {
+            overlaysBlocked940 = true
+            pendingNotices940.append("改名/简介/标签/换封面覆盖表损坏且备份失败（\(error.localizedDescription)），已暂停写入以免覆盖原件，抢救回 \(out.count) 条。")
+        }
+        return out
+    }
+
+    /// 940 覆盖表有序写（主线程串行）：编码/备份拦截失败明说，不静默清零
+    private static func persistOverlays940() {
+        if overlaysBlocked940 {
+            // 每次写先重试备份原件，成功才恢复
+            if let d = UserDefaults.standard.data(forKey: "myz.overlays"),
+               (try? backupData940(d, "myz.overlays")) != nil {
+                overlaysBlocked940 = false
+            } else {
+                library.notice940("覆盖表", "改名/简介等改动暂未落盘：覆盖表原件备份还没成功，已暂停写入以免覆盖。")
+                return
+            }
+        }
+        do {
+            UserDefaults.standard.set(try JSONEncoder().encode(overlays), forKey: "myz.overlays")
+        } catch {
+            library.notice940("覆盖表", "改名/简介等改动保存失败（\(error.localizedDescription)），还没落盘。")
+        }
+    }
+
+    private static func persistHidden940() {
+        UserDefaults.standard.set(Array(hidden), forKey: "myz.hidden")
+        UserDefaults.standard.set(Array(hiddenUUID940), forKey: "myz.hiddenUUID940")
+    }
+
     static func isBridged(_ id: UUID) -> Bool { ids.contains(id) }
 
     static func start() {
         guard !started else { return }
         started = true
+        for n in pendingNotices940 { library.notice940("漫画数据", n) }
+        pendingNotices940 = []
         resync()
         let store = ReadingStore.shared
         store.$books.dropFirst().debounce(for: .seconds(0.4), scheduler: RunLoop.main)
@@ -379,7 +520,9 @@ enum MYZBridge {
 
     /// 从 ReadingStore 重建网盘漫画（只在书单 / 在线资料变化时跑；翻页不跑）
     static func resync() {
-        let comics = ReadingStore.shared.list(.comic).filter { !hidden.contains($0.id) }   // 1.23.439 只移除的不再加回
+        let comics = ReadingStore.shared.list(.comic).filter {
+            !hidden.contains($0.id) && !hiddenUUID940.contains(uuid($0.id).uuidString)
+        }   // 1.23.439 只移除的不再加回；940 墓碑同理
         var fresh: [Book] = []
         var newIds = Set<UUID>()
         var map: [UUID: String] = [:]
@@ -536,7 +679,12 @@ enum MYZBridge {
     // MARK: Library 写回
 
     static func didSetProgress(_ id: UUID, chapter: Int, page: Int) {
-        guard let r = rid[id], let rb = ReadingStore.shared.book(r) else { return }
+        guard let r = rid[id], let rb = ReadingStore.shared.book(r) else {
+            if ids.contains(id) {
+                library.notice940("阅读进度", "这本网盘漫画的桥接映射不见了，进度没能写回阅读库；点「刷新书库」重扫后再读。")
+            }
+            return
+        }
         let keys = chapterKeys[id] ?? []
         let h = keys.indices.contains(chapter) ? keys[chapter] : nil
         let n = h.flatMap(pageCount)
@@ -555,7 +703,12 @@ enum MYZBridge {
     }
 
     static func didUpdate(_ b: Book) {
-        guard let r = rid[b.id], let rb = ReadingStore.shared.book(r) else { return }
+        guard let r = rid[b.id], let rb = ReadingStore.shared.book(r) else {
+            if ids.contains(b.id) {
+                library.notice940(b.title, "这本网盘漫画的桥接映射不见了，改名/简介/标签/收藏没能保存；点「刷新书库」重扫后再改。")
+            }
+            return
+        }
         if b.favorite != MYZFav.has(r) { MYZFav.toggle(r) }
         let o0 = base(rb)
         var o = MYZOverlay()
@@ -573,22 +726,27 @@ enum MYZBridge {
         if b.coverVersion != o0.coverVersion || overlays[r]?.coverVersion != nil { o.coverVersion = b.coverVersion ?? overlays[r]?.coverVersion }
         let old = overlays[r]
         overlays[r] = o.isEmpty ? nil : o
-        if overlays[r] != old, let d = try? JSONEncoder().encode(overlays) { UserDefaults.standard.set(d, forKey: "myz.overlays") }
+        if overlays[r] != old { persistOverlays940() }
     }
 
     /// 1.23.439 只在漫画页面移除：记进隐藏表，阅读库 / 网盘源文件 / 本机封面都不动
     static func hide(_ b: Book) {
-        guard let r = rid[b.id] else { return }
-        hidden.insert(r)
-        UserDefaults.standard.set(Array(hidden), forKey: "myz.hidden")
+        // 940 映射缺失也记墓碑+明说，resync 不再加回（原来静默返回，书会自己回来）
+        hiddenUUID940.insert(b.id.uuidString)
+        if let r = rid[b.id] { hidden.insert(r) }
+        else {
+            library.notice940(b.title, "桥接映射不见了，已按墓碑移除，刷新不会再加回；网盘源文件未动。")
+        }
+        persistHidden940()
         ids.remove(b.id)
+        rid[b.id] = nil
     }
 
     /// 875 reading 域：隐藏表合并结果全量应用（本机无身份源条目调用方已保留）
     static func applyHidden875(_ newHidden: Set<String>) {
         guard newHidden != hidden else { return }
         hidden = newHidden
-        UserDefaults.standard.set(Array(hidden), forKey: "myz.hidden")
+        persistHidden940()
         resync()
     }
 
@@ -597,27 +755,45 @@ enum MYZBridge {
         let cleaned = newOverlays.filter { !$0.value.isEmpty }
         guard cleaned != overlays else { return }
         overlays = cleaned
-        if let d = try? JSONEncoder().encode(overlays) {
-            UserDefaults.standard.set(d, forKey: "myz.overlays")
-        }
+        persistOverlays940()
         resync()
     }
 
     /// 1.23.439 从源文件删除网盘漫画：走 ReadDeleteCenter，网盘上的文件一起删，
     /// 删完 removeBook 后 ReadingStore 变化触发 resync，漫画页面自动去掉这本
     static func deleteSource(_ b: Book) {
-        guard let r = rid[b.id], let rb = ReadingStore.shared.book(r) else { return }
+        guard let r = rid[b.id], let rb = ReadingStore.shared.book(r) else {
+            // 940 映射缺失：明说源文件没删，记墓碑移出漫画页，resync 不回来
+            hiddenUUID940.insert(b.id.uuidString)
+            persistHidden940()
+            ids.remove(b.id)
+            library.books.removeAll { $0.id == b.id }
+            library.notice940(b.title, "桥接映射不见了，网盘源文件没能删除；已从漫画页面移除且刷新不会加回，如需删源请到文件源里删。")
+            return
+        }
         ReadDeleteCenter.shared.request(rb)
     }
 
     /// 书架「删除」网盘漫画：移出阅读库（本机导入的副本一起删），网盘上的文件不动
     static func delete(_ b: Book) {
-        guard let r = rid[b.id] else { return }
+        guard let r = rid[b.id] else {
+            // 940 映射缺失：明说+墓碑，resync 不回来，不静默假装删了
+            hiddenUUID940.insert(b.id.uuidString)
+            persistHidden940()
+            ids.remove(b.id)
+            library.notice940(b.title, "桥接映射不见了，已从漫画页面移除且刷新不会加回；阅读库和网盘源文件未动。")
+            return
+        }
         ids.remove(b.id)
+        rid[b.id] = nil
         if let rb = ReadingStore.shared.book(r) { ReadingStore.shared.removeBook(rb) }
         overlays[r] = nil
-        if let d = try? JSONEncoder().encode(overlays) { UserDefaults.standard.set(d, forKey: "myz.overlays") }
-        try? FileManager.default.removeItem(at: Store.dir(b.id))
+        persistOverlays940()
+        let dir940 = Store.dir(b.id)
+        if FileManager.default.fileExists(atPath: dir940.path) {
+            do { try FileManager.default.removeItem(at: dir940) }
+            catch { library.notice940(b.title, "本机封面文件夹没删掉（\(error.localizedDescription)），还占着空间。") }
+        }
         scrapeQs[r] = nil
         MYZScraper.shared.forget(r)
     }
@@ -663,8 +839,8 @@ struct MYZComicChannel: View {
         MYZRootView()
             .environment(MYZBridge.library)
             .preferredColorScheme(.light)
-            .task { MYZBridge.start(); MYZBridge.library.scanDocuments() }
-            .onChange(of: phase) { _, p in if p == .active { MYZBridge.library.scanDocuments() } }
+            .task { MYZBridge.start(); MYZBridge.library.scanDocuments(auto940: true) }
+            .onChange(of: phase) { _, p in if p == .active { MYZBridge.library.scanDocuments(auto940: true) } }
             .searchSwipeBackCover813(enabled: { ReadingRoot790.shared.comicAtRoot || MYZBridge.visibleAtRoot795() }) { dismiss() }   // 813 整页跟手滑出，根标记口径 795 不变
     }
 }

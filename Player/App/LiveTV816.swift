@@ -14,6 +14,8 @@ struct LiveSubscription816: Codable, Identifiable, Hashable {
     var lastError: String? = nil
     /// 830 启用开关：可选字段兼容旧存档（缺键=nil=启用），关掉频道不显示不刷新
     var enabled830: Bool? = nil
+    /// 933 用户手动清空节目单地址：刷新时不再从订阅 x-tvg-url 自动加回
+    var epgCleared933: Bool? = nil
     var isEnabled830: Bool { enabled830 ?? true }
 }
 
@@ -260,25 +262,53 @@ final class LiveTVStore816: ObservableObject {
     }
 
     // MARK: 订阅增删改
-    func addSubscription(name: String, url: String, epgURL: String) async {
+    /// 933 返回非 nil = 重复添加已合并的说明，调用方明说，不再静默合并
+    @discardableResult
+    func addSubscription(name: String, url: String, epgURL: String) async -> String? {
         let u = url.trimmingCharacters(in: .whitespaces)
         // 818 重复订阅去重：同地址已有就刷新已有那份，不再叠一份频道/节目
         if let i = subscriptions.firstIndex(where: { $0.url.trimmingCharacters(in: .whitespaces) == u }) {
-            if !epgURL.isEmpty { subscriptions[i].epgURL = epgURL }
+            if !epgURL.isEmpty { subscriptions[i].epgURL = epgURL; subscriptions[i].epgCleared933 = false }
             if !name.isEmpty { subscriptions[i].name = name }
             subscriptions[i].enabled830 = true   // 830 重新添加同地址=重新启用
+            let existing933 = subscriptions[i].name
             saveSubs()
             refreshInBackground818(subscriptions[i].id)
-            return
+            return "这个地址已添加过（「\(existing933)」），没有重复添加，已刷新已有直播源"
         }
         let s = LiveSubscription816(name: name.isEmpty ? "直播源" : name, url: u, epgURL: epgURL)
         subscriptions.append(s); saveSubs()
         refreshInBackground818(s.id)   // 818 保存即返回，刷新后台跑，编辑页不再等约 55 秒
+        return nil
     }
     func updateSubscription(_ s: LiveSubscription816) async {
         guard let i = subscriptions.firstIndex(where: { $0.id == s.id }) else { return }
+        var s = s
+        // 933 编辑时清空节目单 = 明确不要，标记后刷新不再自动加回；填了地址则解除
+        s.epgCleared933 = s.epgURL.trimmingCharacters(in: .whitespaces).isEmpty
         subscriptions[i] = s; saveSubs()
         refreshInBackground818(s.id)
+    }
+    /// 933 保存前验证直播源：拉取并解析，坏源返回原因，编辑页不关页
+    func probeSubscription933(url: String) async -> String? {
+        let u = url.trimmingCharacters(in: .whitespaces)
+        guard let parsedURL = URL(string: u), ["http", "https"].contains((parsedURL.scheme ?? "").lowercased()),
+              parsedURL.host != nil else { return "直播源地址无效，请填写 http/https 开头的 M3U / TXT 地址" }
+        do {
+            var req = URLRequest(url: parsedURL, timeoutInterval: 25)
+            req.setValue("HarkPlayer/1.23", forHTTPHeaderField: "User-Agent")
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                return "直播源服务器返回 \(http.statusCode)，没有保存"
+            }
+            let parsed = await Task.detached(priority: .userInitiated) {
+                LiveParse816.parse(LiveParse816.decode(data), subID: UUID())
+            }.value
+            if parsed.channels.isEmpty { return "没有解析到频道，确认是 M3U / TXT 直播源，没有保存" }
+            return nil
+        } catch {
+            return "直播源拉取失败：\(error.localizedDescription)，没有保存"
+        }
     }
     /// 818 后台刷新订阅 + 随后的 EPG（自带 x-tvg-url 在 refresh 里补上后再拉节目单）
     private func refreshInBackground818(_ id: UUID) {
@@ -380,6 +410,11 @@ final class LiveTVStore816: ObservableObject {
     }
 
     func refreshAll() async {
+        // 933 没有启用的源时刷新明说，不再静默无事发生
+        guard subscriptions.contains(where: { $0.isEnabled830 }) else {
+            epgLastError818 = subscriptions.isEmpty ? "还没有直播源，先添加 M3U / TXT 直播源" : "直播源都已停用，打开开关后再刷新"
+            return
+        }
         for s in subscriptions where s.isEnabled830 { await refresh(s.id) }   // 830 关掉的源不刷新
         if subscriptions.contains(where: { $0.isEnabled830 && !$0.epgURL.isEmpty }) { await refreshEPG() }
     }
@@ -416,7 +451,9 @@ final class LiveTVStore816: ObservableObject {
             if let i = subscriptions.firstIndex(where: { $0.id == id }) {
                 subscriptions[i].updatedAt = Date()
                 subscriptions[i].lastError = nil
-                if subscriptions[i].epgURL.isEmpty, let epg = parsed.epgURL { subscriptions[i].epgURL = epg }
+                // 933 用户手动清空过节目单的不自动加回
+                if subscriptions[i].epgURL.isEmpty, subscriptions[i].epgCleared933 != true,
+                   let epg = parsed.epgURL { subscriptions[i].epgURL = epg }
                 saveSubs()
             }
         } catch {
@@ -430,13 +467,19 @@ final class LiveTVStore816: ObservableObject {
     }
 
     // MARK: EPG（XMLTV）
-    func refreshEPG() async {
+    /// 933 返回本次刷新结果说明，节目单页据此弹提示，不再静默
+    @discardableResult
+    func refreshEPG() async -> String {
         // 818 同一节目单地址只拉一次（多订阅共用/重复订阅）
         var seen = Set<String>()
         let urls = subscriptions.filter(\.isEnabled830).map(\.epgURL)   // 830 关掉的源节目单不拉
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
-        guard !urls.isEmpty, !refreshingEPG else { return }
+        guard !urls.isEmpty else {
+            epgLastError818 = "没有可刷新的节目单地址，在直播源里填写 XMLTV 地址"
+            return epgLastError818!
+        }
+        guard !refreshingEPG else { return "节目单正在刷新…" }
         refreshingEPG = true
         defer { refreshingEPG = false }
         var allPrograms: [LiveProgram816] = []
@@ -461,7 +504,7 @@ final class LiveTVStore816: ObservableObject {
         // 818 全部失败：保留旧节目单不清空、不落盘覆盖，明说失败
         guard okCount > 0 else {
             epgLastError818 = programs.isEmpty ? "节目单刷新失败" : "节目单刷新失败，已保留上次节目单"
-            return
+            return epgLastError818!
         }
         epgLastError818 = okCount < urls.count ? "部分节目单刷新失败，已合并可用数据" : nil
         // 820 合并/去重/排序/建索引移后台（大节目单原在主线程全量跑，刷新时卡界面）；
@@ -488,6 +531,7 @@ final class LiveTVStore816: ObservableObject {
         programsByKey818 = built.2.byKey
         epgKeyByName818 = built.2.byName
         saveEPG()
+        return epgLastError818 ?? "节目单已刷新（\(programs.count) 个节目）"
     }
 
     /// 频道匹配 EPG：tvg-id 精确 → display-name 同名 → 无（不猜、不造节目）

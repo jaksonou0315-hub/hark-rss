@@ -26,7 +26,7 @@ struct HarkPlayerApp: App {
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 800 << 20)
         _ = AppActivity.shared
         MPVGuard.checkLastRun()
-        Task { @MainActor in KeyboardIdle.shared.start(); AutoScan.shared.start(); AudiobookListenLog.shared.start(); FSyncBridge890.shared.start890() }     // 1.23.272 有声书今日收听统计（只观察播放器）；874 iCloud 文件夹同步恢复授权+启动拉取
+        Task { @MainActor in KeyboardIdle.shared.start(); AutoScan.shared.start(); AudiobookListenLog.shared.start(); FSyncBridge890.shared.start890(); RadioSupervisor938.shared.start938() }   // 1.23.272 有声书收听统计；874 iCloud 同步；941 电台断流监督 App 启动即守
     }
 
     var body: some Scene {
@@ -66,6 +66,15 @@ struct HarkPlayerApp: App {
             .task { await loadSplashImages786() }
             .preferredColorScheme(.dark)
             .sheet(item: $catPick.pick) { CategorySheet(pick: $0) }
+            // 935 根部呈现仲裁：分类面板要呈现时，电台/播客全屏与音乐
+            // 菜单先让位，不然 sheet 被吞、pick 卡非 nil 再也打不开
+            .onChange(of: catPick.pick?.id) { _, v in
+                if v != nil {
+                    MusicExpand.shared.closeFullscreen935()
+                    TrackMenu550Center.shared.close()
+                    BookSheet555Center.shared.close()
+                }
+            }
             .tint(.white) // 1.23.447 粉只留随机/收藏/正在播放等重点，全局控件中性
             // 1.23.254 原 YueApp 的 onOpenURL：「用 Hark 影音打开」/ 共享来的 txt、epub、pdf 导入「阅」书库
             // 881 文档类型补齐音频/视频/漫画/字幕歌词后，非电子书走添加本地文件同一入口
@@ -180,13 +189,25 @@ struct RootView: View {
             .onChange(of: tab) { _, t in
                 if t == 4 { visitedSearch593.insert(searchMode593) }
                 music.setCurrentOwner795(currentOwner795)   // 795 迷你条深详情让位按归属判定
+                syncMusicStack935()
             }
             .onChange(of: searchMode593) { _, m in
                 if tab == 4 { visitedSearch593.insert(m) }
                 music.setCurrentOwner795(currentOwner795)
+                syncMusicStack935()
             }
+            .task { syncMusicStack935() }   // 935 启动先报归属，MusicNav 不任取登记栈
             .modifier(RootOverlays569(engine: artworkEngine, request: $router.request,
                                       miniLight785: miniLight785))
+    }
+
+    /// 935 当前正显示的音乐导航栈报给 MusicNav：媒体库 tab = home，
+    /// 搜索 tab 且音乐搜索归属 = search，其余 tab 无音乐栈（播放页
+    /// 「前往」退回 sheet，不推到保活隐藏的搜索栈里点不开）
+    private func syncMusicStack935() {
+        if tab == 0 { MusicNav.setActiveStack935("home") }
+        else if tab == 4, searchMode593 == "music" { MusicNav.setActiveStack935("search") }
+        else { MusicNav.setActiveStack935(nil) }
     }
 
     /// 795 当前根层归属，与标记栈记录的详情归属比对（MusicPresence.topDetailOwner795）
@@ -390,6 +411,12 @@ private struct RootOverlays569: ViewModifier {
     var miniLight785 = false   // 785 迷你条浅底深字信号（RootView 算）
     @ObservedObject private var music = MusicPresence.shared
     @ObservedObject private var swipeStore818 = SwipeBack813Store.shared
+    /// 935 根部多呈现仲裁观察：单曲菜单/有声书菜单/编辑弹窗/删除确认
+    /// 同在根层，两个同时置呈现必有一个被系统吞且状态卡住
+    @ObservedObject private var trackMenu935 = TrackMenu550Center.shared
+    @ObservedObject private var bookSheet935 = BookSheet555Center.shared
+    @ObservedObject private var editCenter935 = MusicEditCenter.shared
+    @ObservedObject private var deleteCenter935 = MusicDeleteCenter.shared
     @Environment(\.horizontalSizeClass) private var hSize929
 
     func body(content: Content) -> some View {
@@ -415,6 +442,33 @@ private struct RootOverlays569: ViewModifier {
                 PlayerEntry(request: r)
                     .onAppear { TimeMeshPause.shared.videoFullscreen = true }
                     .onDisappear { TimeMeshPause.shared.videoFullscreen = false }
+            }
+            // 935 菜单互斥：后开的菜单关先开的（同为根层 SystemSheet623，
+            // 同时呈现后者被吞、状态卡非 nil 再也打不开）
+            .onChange(of: trackMenu935.item?.id) { _, v in
+                if v != nil { bookSheet935.close() }
+            }
+            .onChange(of: bookSheet935.item?.id) { _, v in
+                if v != nil { trackMenu935.close() }
+            }
+            // 935 编辑弹窗/删除确认是菜单动作的落点：它们要呈现时菜单
+            // 先让位（编辑中心自带 0.35 延迟期间用户又开了菜单的情形），
+            // 不然弹窗被菜单 sheet 吞、状态卡住
+            .onChange(of: editCenter935.sheet?.id) { _, v in
+                if v != nil { trackMenu935.close(); bookSheet935.close() }
+            }
+            .onChange(of: deleteCenter935.ask) { _, v in
+                if v { trackMenu935.close(); bookSheet935.close() }
+            }
+            // 935 根部呈现仲裁：影视全屏要呈现时，电台/播客全屏意图与
+            // 音乐菜单先让位，不然 cover 被吞、request 卡非 nil 点不开；
+            // 反过来电台/播客 presenter 也等 request 为空才呈现
+            .onChange(of: request?.id) { _, v in
+                if v != nil {
+                    MusicExpand.shared.closeFullscreen935()
+                    TrackMenu550Center.shared.close()
+                    BookSheet555Center.shared.close()
+                }
             }
     }
 }
@@ -453,14 +507,24 @@ enum OrientationLock {
     }
     /// Snap back to portrait without the rotation animation, then close the player without its slide,
     /// so the library reappears already upright (like Infuse/VidHub).
+    /// 935 代次：连关两次播放器时旧的延迟关闭作废，不重复执行 then、
+    /// 不提前把动画开关打开（旧版无代次，两个延迟都跑）
+    @MainActor private static var leaveGen935 = 0
     @MainActor static func leavePlayer(_ then: @escaping () -> Void) {
+        leaveGen935 += 1
+        let gen = leaveGen935
         let wasLand = isLandscape
         if wasLand { UIView.setAnimationsEnabled(false) }
         set(.portrait, force: .portrait)
         DispatchQueue.main.asyncAfter(deadline: .now() + (wasLand ? 0.12 : 0)) {
+            guard gen == leaveGen935 else { return }
             var t = Transaction(); t.disablesAnimations = true
             withTransaction(t) { then() }
-            if wasLand { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { UIView.setAnimationsEnabled(true) } }
+            if wasLand {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    if gen == leaveGen935 { UIView.setAnimationsEnabled(true) }
+                }
+            }
         }
     }
 }

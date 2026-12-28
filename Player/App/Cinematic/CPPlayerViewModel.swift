@@ -405,6 +405,7 @@ final class CPPlayerViewModel: ObservableObject {
 
     /// 840 截图真接（VLC/MPV/AV 原生都走内核取帧存相册）
     func saveScreenshot840() {
+        statusMessage = "正在截图…"   // 933 后台保存有忙碌提示，结果回来再报成败
         backend.saveSnapshot840 { [weak self] ok in
             self?.statusMessage = ok ? "截图已保存到相册" : "截图失败"
         }
@@ -568,6 +569,11 @@ final class CPPlayerViewModel: ObservableObject {
 
     func setAIMode917(_ mode: String) {
         guard let c = controller else { return }
+        // 933 开启中再点模式原会走 toggle 把开启取消：开启完成前只明说，点「关闭」才取消
+        if c.captioner.starting888, mode != "关闭" {
+            statusMessage = "AI 字幕正在开启…"
+            return
+        }
         let settings = AppSettings.shared
         switch mode {
         case "关闭":

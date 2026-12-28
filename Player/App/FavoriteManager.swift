@@ -39,10 +39,37 @@ final class FavoriteManager: ObservableObject {
     private static var file: URL { MusicStore.dir.appendingPathComponent("favorites.json") }
     private struct Saved: Codable { var albumIDs: [String]; var artistIDs: [String] }
 
+    /// 941 favorites.json 损坏且备份失败：暂停写盘，绝不空表覆盖原件
+    private var writeBlocked941 = false
+    /// 941 存档曾损坏（持久标记，同步 collect 缺席 carry 不墓碑，见 MusicUserData.damaged941）
+    private(set) var damaged941 = UserDefaults.standard.bool(forKey: "music.favorites.damaged941")
+
     private init() {
-        if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
-            favoriteAlbumOrder = Self.dedup(s.albumIDs)
-            favoriteArtistOrder = Self.dedup(s.artistIDs)
+        if FileManager.default.fileExists(atPath: Self.file.path) {
+            if let d = try? Data(contentsOf: Self.file), let s = try? JSONDecoder().decode(Saved.self, from: d) {
+                favoriteAlbumOrder = Self.dedup(s.albumIDs)
+                favoriteArtistOrder = Self.dedup(s.artistIDs)
+            } else {
+                // 941 损坏：备份原件 + 逐字段抢救 + 明说（原静默清零、
+                // 下一次 toggle 把空表写回，专辑歌手收藏全丢）
+                damaged941 = true
+                UserDefaults.standard.set(true, forKey: "music.favorites.damaged941")
+                let backup = MusicStore.dir.appendingPathComponent("favorites-corrupt-\(PodcastStore.stamp939()).json")
+                do { try FileManager.default.copyItem(at: Self.file, to: backup) }
+                catch { writeBlocked941 = true }
+                if let d = try? Data(contentsOf: Self.file),
+                   let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+                    favoriteAlbumOrder = Self.dedup((obj["albumIDs"] as? [Any])?.compactMap { $0 as? String } ?? [])
+                    favoriteArtistOrder = Self.dedup((obj["artistIDs"] as? [Any])?.compactMap { $0 as? String } ?? [])
+                }
+                let notice941 = writeBlocked941
+                    ? "专辑歌手收藏存档损坏且备份失败，已暂停写入；抢救回专辑 \(favoriteAlbumOrder.count) 张、歌手 \(favoriteArtistOrder.count) 位"
+                    : "专辑歌手收藏存档损坏，已备份原文件；抢救回专辑 \(favoriteAlbumOrder.count) 张、歌手 \(favoriteArtistOrder.count) 位"
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    MusicToast851.shared.show(notice941, seconds: 6)
+                }
+            }
             favoriteAlbumIDs = Set(favoriteAlbumOrder)
             favoriteArtistIDs = Set(favoriteArtistOrder)
         }
@@ -168,7 +195,15 @@ final class FavoriteManager: ObservableObject {
     }
 
     /// 合并写盘：150ms 内的多次 toggle 只写一次（批量 toggle 也只写一次）
+    private var blockedToastAt941 = Date.distantPast
     private func save() {
+        if writeBlocked941 {
+            if Date().timeIntervalSince(blockedToastAt941) > 60 {
+                blockedToastAt941 = Date()
+                MusicToast851.shared.show("专辑歌手收藏存档损坏未备份，改动暂未保存", seconds: 4)
+            }
+            return
+        }
         saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 150_000_000)

@@ -67,9 +67,13 @@ struct MYZPersonView: View {
     /// 1.23.573 作者页自有引擎（模糊半径同歌手页默认 22；不抢音乐共享引擎，
     /// 进出作者页不改音乐主页/歌手/专辑/播放背景）
     @StateObject private var bgEngine573 = CinematicArtworkBackgroundEngine()
+    @State private var memo940 = MangaMemo940()   // 940 滚动每帧不重汇集作品
 
     var body: some View {
-        let w = ReadingPeople.collect(library.books, people: { MYZPeople.names($0.author) }, for: [name])
+        let w: (items: [Book], names: [String]) = memo940.get(
+            "person", key: mangaFingerprint940(library.books) + "|" + name) {
+            ReadingPeople.collect(library.books, people: { MYZPeople.names($0.author) }, for: [name])
+        }
         let title = w.names.first ?? name
         let hero = w.items.first
         let heroH = min(Device.windowSize.width * 0.92, 520)   // 1.23.460 收一档
@@ -168,6 +172,7 @@ struct MYZPersonView: View {
             }
             .padding(.horizontal, 16).padding(.top, 6)   // 626 安全区顶+6、左右16
         }
+        .mangaDeleteDialogs940()   // 940 删源确认在当前页弹（作者页也登记栈顶）
         .onAppear { if !shown { shown = true }; MangaPopup579.shared.darkBar659 = true }   // 659 作者引擎深底，底栏白字
         .onDisappear { MangaPopup579.shared.darkBar659 = false }   // 推详情/返回切回纸面深字
     }

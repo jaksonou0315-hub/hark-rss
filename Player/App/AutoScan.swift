@@ -31,21 +31,62 @@ final class AutoScan {
         }
     }
 
+    /// 941 上次自动扫描没完整跑完（切后台中断/影视没真开始/有文件夹失败）：
+    /// 不记时，下次到点补扫；失败类隔 15 分钟再补，免得坏源每分钟全量重扫
+    private var incomplete941: Bool {
+        get { UserDefaults.standard.bool(forKey: "autoscan.incomplete941") }
+        set { UserDefaults.standard.set(newValue, forKey: "autoscan.incomplete941") }
+    }
+    private var retryAfter941: Date {
+        get { (UserDefaults.standard.object(forKey: "autoscan.retryAfter941") as? Date) ?? .distantPast }
+        set { UserDefaults.standard.set(newValue, forKey: "autoscan.retryAfter941") }
+    }
+
     private func check() async {
         let m = minutes
         guard m > 0, !running, AppActivity.shared.active else { return }
         guard Date().timeIntervalSince(launchedAt) >= 600 else { return }
-        guard Date().timeIntervalSince(last) >= Double(m) * 60 else { return }
+        // 941 完整跑完才记时：未完成的不等满间隔，retryAfter 到点就补扫
+        guard Date() >= retryAfter941 else { return }
+        guard incomplete941 || Date().timeIntervalSince(last) >= Double(m) * 60 else { return }
         let lib = LibraryStore.shared, music = MusicStore.shared
         guard !lib.scanning, MusicStore.stores.allSatisfy({ $0.scanning == nil }) else { return }
         running = true
         defer { running = false }
-        last = Date()
+        var complete941 = true
+        // 影视：scan 忙时只排队、源未恢复超时都直接 return，以 lastScan 更新为准真跑完
+        let before941 = lib.lastScan
         await lib.scanNewOnly(include115: false)
-        for f in MusicStore.allFolders {       // 1.23.188 音乐库 + 有声书库，scan 交给各自的库
-            if Task.isCancelled || !AppActivity.shared.active { break }
-            guard let s = SourceStore.shared.source(f.sourceId), s.kind != .pan115 else { continue }
-            await music.scan(f)
+        while lib.scanning || lib.scanQueued933 {
+            if !AppActivity.shared.active { complete941 = false; break }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        if lib.lastScan == before941 { complete941 = false }
+        var failed933: [ObjectIdentifier: Int] = [:]
+        if complete941 || AppActivity.shared.active {
+            for f in MusicStore.allFolders {       // 1.23.188 音乐库 + 有声书库，scan 交给各自的库
+                if Task.isCancelled || !AppActivity.shared.active { complete941 = false; break }
+                guard let s = SourceStore.shared.source(f.sourceId), s.kind != .pan115 else { continue }
+                if await music.scan(f) == nil {
+                    failed933[ObjectIdentifier(MusicStore.store(for: f)), default: 0] += 1
+                }
+            }
+        }
+        // 933 自动扫描单夹失败不被后面文件夹的成功盖掉
+        for st in MusicStore.stores {
+            if let n = failed933[ObjectIdentifier(st)], n > 0 {
+                st.lastResult = "自动扫描结束：\(n) 个文件夹扫描失败，已保留原有歌曲"
+            }
+        }
+        if complete941, failed933.isEmpty {
+            last = Date()          // 941 完整跑完才记时
+            incomplete941 = false
+            retryAfter941 = .distantPast
+        } else {
+            incomplete941 = true   // 941 未完成下次补扫，不记时
+            // 失败/没真开始隔 15 分钟补；纯切后台中断回前台后 1 分钟轮询即补
+            retryAfter941 = (!failed933.isEmpty || lib.lastScan == before941)
+                ? Date().addingTimeInterval(900) : .distantPast
         }
     }
 }

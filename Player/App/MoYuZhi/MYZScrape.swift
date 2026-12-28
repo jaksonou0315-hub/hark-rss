@@ -518,7 +518,7 @@ enum MYZSources {
 
 // MARK: - 刮削器（串行队列 + 缓存）
 
-@MainActor
+@MainActor @Observable
 final class MYZScraper {
     static let shared = MYZScraper()
     static let updated = Notification.Name("MYZScraper.updated")
@@ -535,12 +535,48 @@ final class MYZScraper {
     private var queue: [MYZScrapeQuery] = []
     private var running = false
     private var inflight: Set<String> = []
+    // 933 自动刮削进度/结果：离页也能在阅读频道看到
+    var busyCount933: Int { queue.count + inflight.count }
+    private(set) var result933: String? = nil
+    private(set) var resultSeq933 = 0
+    private var batchDone933 = 0
+    private var batchMiss933 = 0
     private var cooldown: [String: Date] = [:]       // 这本书这次有源连不上：10 分钟内不再排队（只在内存）
     private var down: [MYZSource: Date] = [:]        // 这个源刚连不上：2 分钟内其它书也跳过（只在内存）
     private let missTTL: TimeInterval = 3 * 86400
 
+    /// 940 records.json 损坏提示；备份失败时暂停写，绝不覆盖原件
+    private(set) var corruptNotice940: String?
+    private var saveBlocked940 = false
+
     private init() {
-        if let d = try? Data(contentsOf: Self.file), let m = try? JSONDecoder().decode([String: MYZScrapeRecord].self, from: d) { records = m }
+        // 940 文件在但解不出 = 损坏：时间戳备份原件+逐条抢救+明说。
+        // 原来静默当空缓存，下一次 save 直接覆盖，全部刮削匹配（含封面缓存记录）清零
+        if let d = try? Data(contentsOf: Self.file) {
+            if let m = try? JSONDecoder().decode([String: MYZScrapeRecord].self, from: d) {
+                records = m
+            } else {
+                let dec = JSONDecoder()
+                let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:]
+                for (k, v) in obj {
+                    if let data = try? JSONSerialization.data(withJSONObject: v),
+                       let r = try? dec.decode(MYZScrapeRecord.self, from: data) { records[k] = r }
+                }
+                do {
+                    let bak = try YUECorruptBackup937.backup(Self.file)
+                    corruptNotice940 = "漫画刮削缓存损坏，已备份原件（\(bak?.lastPathComponent ?? "备份")），抢救回 \(records.count) 条匹配记录。备份不会自动删除。"
+                } catch {
+                    saveBlocked940 = true
+                    corruptNotice940 = "漫画刮削缓存损坏且备份失败（\(error.localizedDescription)），已暂停写入以免覆盖原件，抢救回 \(records.count) 条匹配记录。"
+                }
+            }
+        } else if FileManager.default.fileExists(atPath: Self.file.path) {
+            saveBlocked940 = true
+            corruptNotice940 = "漫画刮削缓存读不出来，已暂停写入以免覆盖原件，请重启 App 再试。"
+        }
+        if let n = corruptNotice940 {
+            Task { @MainActor in MYZBridge.library.notice940("刮削缓存", n) }
+        }
     }
 
     // MARK: 读
@@ -571,6 +607,7 @@ final class MYZScraper {
             out.author = r.1; out.from["author"] = r.0
         }
         if let l = layers.first(where: { !$0.p.tags.isEmpty }) { out.tags = Array(l.p.tags.prefix(8)); out.from["tags"] = l.src }
+        // 940 评分取第一层有值的（known 在最前）：已有评分不被后面源覆盖
         if let l = layers.first(where: { ($0.p.score ?? 0) > 0 }) { out.score = l.p.score; out.from["score"] = l.src }
         if let l = layers.first(where: { $0.p.status != nil }) { out.status = l.p.status; out.from["status"] = l.src }
         if let l = layers.first(where: { ($0.p.cover ?? "").isEmpty == false }) { out.cover = l.p.cover; out.from["cover"] = l.src }
@@ -610,6 +647,7 @@ final class MYZScraper {
 
     func enqueue(_ q: MYZScrapeQuery) {
         guard needs(q), !queue.contains(where: { $0.key == q.key }) else { return }
+        if busyCount933 == 0 { batchDone933 = 0; batchMiss933 = 0 }
         queue.append(q)
         guard !running else { return }
         running = true
@@ -619,21 +657,33 @@ final class MYZScraper {
                 await self.run(next)
             }
             self.running = false
+            self.publishResult933()
         }
+    }
+
+    private func publishResult933() {
+        guard busyCount933 == 0, batchDone933 > 0 else { return }
+        result933 = batchMiss933 > 0
+            ? "自动刮削完成 \(batchDone933) 本，\(batchMiss933) 本没找到/连不上，可在详情里联网匹配"
+            : "自动刮削完成 \(batchDone933) 本"
+        resultSeq933 += 1
+        batchDone933 = 0; batchMiss933 = 0
     }
 
     /// 本机导入用：直接查完再返回（同一本在查时等它）
     func scrape(_ q: MYZScrapeQuery) async {
         while inflight.contains(q.key) { try? await Task.sleep(nanoseconds: 300_000_000) }
         guard needs(q) else { return }
+        if busyCount933 == 0 { batchDone933 = 0; batchMiss933 = 0 }
         queue.removeAll { $0.key == q.key }
         await run(q)
+        publishResult933()
     }
 
     private func run(_ q: MYZScrapeQuery) async {
         guard needs(q) else { return }
         inflight.insert(q.key)
-        defer { inflight.remove(q.key) }
+        defer { inflight.remove(q.key); batchDone933 += 1 }
         var rec = records[q.key] ?? MYZScrapeRecord()
         var unreachable = false
         var changed = false
@@ -664,6 +714,10 @@ final class MYZScraper {
                     rec.coverURL = u; rec.coverFile = name; changed = true
                 }
             }
+        }
+        // 933 没查到/连不上也计入结果，不装全成功
+        if unreachable || (m.author == nil && m.summary == nil && m.tags == nil && m.score == nil) {
+            batchMiss933 += 1
         }
         guard changed else { return }
         rec.updated = Date()
@@ -698,13 +752,16 @@ final class MYZScraper {
         guard let u = m.cover, let img = await MYZNet.image(u) else { return nil }
         let name = ReadExt.hash(key + "|" + u) + ".jpg"
         let path = Self.coverPath(name)
-        _ = await Task.detached(priority: .utility) { () -> Bool in
+        let written940 = await Task.detached(priority: .utility) { () -> Bool in
             (try? img.jpegData(compressionQuality: 0.85)?.write(to: path, options: .atomic)) != nil
         }.value
-        var rec = records[key] ?? MYZScrapeRecord()
-        rec.coverURL = u; rec.coverFile = name
-        records[key] = rec
-        save()
+        // 940 缓存没写上就不记 coverFile，不留指向不存在文件的假缓存记录
+        if written940 {
+            var rec = records[key] ?? MYZScrapeRecord()
+            rec.coverURL = u; rec.coverFile = name
+            records[key] = rec
+            save()
+        }
         return img
     }
 
@@ -712,6 +769,11 @@ final class MYZScraper {
 
     private var saveTask: Task<Void, Never>?
     private func save() {
+        if saveBlocked940 {
+            // 940 备份此前失败：先重试备份，成功才恢复写入
+            do { _ = try YUECorruptBackup937.backup(Self.file); saveBlocked940 = false }
+            catch { return }
+        }
         saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 800_000_000)
@@ -734,6 +796,7 @@ final class MYZScraper {
     /// 设置 › 存储与缓存 › 漫画元数据缓存
     func clearAll() {
         saveTask?.cancel()
+        saveBlocked940 = false; corruptNotice940 = nil   // 940 用户主动清缓存，损坏暂停一并解除
         records = [:]
         cooldown = [:]
         down = [:]

@@ -60,7 +60,43 @@ struct MVFullscreen914: View {
             Color.black.ignoresSafeArea()
             MVSurface914(token: 1)
                 .ignoresSafeArea()
+            // 930 透明点按层盖视频表面（UIKit 表面吞 SwiftUI onTapGesture 同 930 槽修复），
+            // 点画面显隐控制；控制层在其上，按钮点按不被这层抢。
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
                 .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { showControls.toggle() }; scheduleHide() }
+                .accessibilityHidden(true)
+            // 933 全屏黑屏有状态：缓冲转圈写明，失败明说可重试/退出，不再纯黑无提示
+            if player.loading {
+                VStack(spacing: 10) {
+                    ProgressView().tint(.white).scaleEffect(1.3)
+                    Text("正在缓冲…").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 24).padding(.vertical, 18)
+                .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.55)))
+                .allowsHitTesting(false)
+            } else if let err933 = player.error, !player.playing {
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 32)).foregroundStyle(.orange)
+                    Text(err933).font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.white).multilineTextAlignment(.center)
+                    HStack(spacing: 12) {
+                        Button("重试播放") { player.toggle() }
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                            .padding(.horizontal, 22).frame(height: 42)
+                            .background(Color.white, in: Capsule())
+                        Button("退出全屏") { onClose() }
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 22).frame(height: 42)
+                            .background(Color.white.opacity(0.18), in: Capsule())
+                    }
+                }
+                .padding(24)
+                .background(RoundedRectangle(cornerRadius: 18).fill(.black.opacity(0.6)))
+                .padding(.horizontal, 32)
+            }
             if showControls {
                 VStack(spacing: 0) {
                     HStack {

@@ -845,6 +845,7 @@ struct HomeView: View {
     @State private var path = NavigationPath()
     @State private var shelves = HomeShelves()
     @State private var barVisible = true
+    @State private var playNote933: String?   // 933 继续观看来源已删等点播失败提示
 
     @State private var lastBuild = Date.distantPast
     @State private var lastContinueCheck850 = Date.distantPast   // C路850 继续观看空时防全库重扫
@@ -1022,6 +1023,7 @@ struct HomeView: View {
         }
         .environment(\.detailZoomNS, detailNS)
         .modifier(MusicStackRoot(id: "home", path: $path))      // 1.23.252 补 音乐播放页「前往专辑 / 艺术家」推到这个栈（只在有音乐页显示时）
+        .dynamicTypeSize(.large)   // 942 影视主页/继续观看/分类品牌详情推入页字号锁定，不跟系统文字大小变
     }
 
 
@@ -1032,7 +1034,7 @@ struct HomeView: View {
             if library.scanning || library.dirScan != nil || library.enrichLeft > 0 {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill").foregroundStyle(.green)
-                    Text(library.scanning ? "影视同步中" : library.dirScan ?? "补全分类 剩余 \(library.enrichLeft)").font(.subheadline.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)   // 924 只报影视自己的同步；925 长文案截断不挤圆钮
+                    Text(library.scanning ? (library.scanQueued933 ? "影视同步中 · 已排队再扫" : "影视同步中") : library.dirScan ?? "补全分类 剩余 \(library.enrichLeft)").font(.subheadline.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)   // 924 只报影视自己的同步；925 长文案截断不挤圆钮
                     ProgressView().controlSize(.small).tint(.green)
                 }
                 .padding(.horizontal, 16).frame(height: 44)
@@ -1055,8 +1057,8 @@ struct HomeView: View {
             LockedMenu {
                 // 1.23.50 整理：扫描 → 整理
                 Section {
-                    Button { Task { await library.scanNewOnly() } } label: { Label("只扫新增文件", systemImage: "plus.magnifyingglass") }
-                    Button { Task { await library.scanFullExcept115() } } label: { Label("全盘重新扫描（不含 115）", systemImage: "arrow.clockwise") }
+                    Button { Task { await library.scanNewOnly() } } label: { Label(library.scanning ? "只扫新增文件（扫完排队执行）" : "只扫新增文件", systemImage: "plus.magnifyingglass") }
+                    Button { Task { await library.scanFullExcept115() } } label: { Label(library.scanning ? "全盘重新扫描（扫完排队执行）" : "全盘重新扫描（不含 115）", systemImage: "arrow.clockwise") }
                 }
                 Section {
                     if library.pendingCount > 0 {
@@ -1095,7 +1097,15 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var banners: some View {
-        if let r = library.lastResult, !library.scanning, library.dirScan == nil, r.hasPrefix("扫描失败") || r.contains("没在") || r.hasPrefix("「") {
+        if let playNote933 {
+            Label(playNote933, systemImage: "exclamationmark.triangle").font(.footnote).padding(12)
+                .background(HomeStyle.card, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 16)
+                .onTapGesture { self.playNote933 = nil }
+        }
+        // 933 部分失败（扫描完成但有文件夹读失败）也显横幅，原只认失败/没找到前缀被吞
+        if let r = library.lastResult, !library.scanning, library.dirScan == nil,
+           r.hasPrefix("扫描失败") || r.contains("读取失败") || r.contains("没在") || r.hasPrefix("「") {
             Label(r, systemImage: r.hasPrefix("「") ? "checkmark.circle" : "exclamationmark.triangle").font(.footnote).padding(12)
                 .background(HomeStyle.card, in: RoundedRectangle(cornerRadius: 14))
                 .padding(.horizontal, 16)
@@ -1289,7 +1299,11 @@ struct HomeView: View {
     }
 
     private func play(_ f: LibraryFile, _ item: LibraryItem) {
-        guard let src = sources.source(f.sourceId) else { return }
+        // 933 继续观看来源已删不再静默无反应
+        guard let src = sources.source(f.sourceId) else {
+            playNote933 = "「\(item.title)」的文件源已删除，放不了；长按可从继续观看中移除"
+            return
+        }
         let t = item.isTV ? "\(item.title) 第\(f.episode ?? 0)集" : item.title
         router.play(PlayRequest(source: src, file: f.file, siblings: [], title: t, extraSubtitles: f.subtitles, itemId: item.id, fileId: f.id))
     }
@@ -1994,6 +2008,7 @@ struct ItemGridView: View {
         }
         .navigationBarBackButtonHidden(selecting || subTabName != nil)
         .foregroundStyle(.white)
+        .dynamicTypeSize(.large)   // 942 分类网格页字号锁定
         .onReceive(NotificationCenter.default.publisher(for: .categoryChanged)) { _ in tick += 1 }
         .onAppear {
             if pool.isEmpty { pool = library.items; recompute() }
@@ -2194,6 +2209,7 @@ struct BucketListView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
+        .dynamicTypeSize(.large)   // 942 类型桶页字号锁定
     }
 }
 
@@ -2235,6 +2251,8 @@ struct LibrarySearchView: View {
         searchTask?.cancel()
         let t = q.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { results = []; readResults = []; searching926 = false; return }
+        // 933 新关键词先清旧结果，搜索中旧结果不可误点
+        results = []; readResults = []
         searching926 = true
         let pool = library.items
         let books = ReadingStore.shared.books

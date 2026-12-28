@@ -44,12 +44,13 @@ struct CategorySheet: View {
     private func tile(_ name: String, _ icon: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
-                Image(systemName: on ? "checkmark.circle.fill" : icon).font(.title3)
-                Text(name).font(.footnote).lineLimit(1).minimumScaleFactor(0.8)
+                Image(systemName: on ? "checkmark.circle.fill" : icon).font(.system(size: 17))
+                Text(name).font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity).frame(height: 64)
-            .foregroundStyle(on ? Color.accentColor : .white)
-            .background(Color.white.opacity(on ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(.white)
+            .background(Color.white.opacity(on ? 0.22 : 0.08), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(on ? 0.5 : 0.10), lineWidth: 0.7))   // 942 选中白描边不用系统蓝
         }.buttonStyle(.plain)
     }
 
@@ -59,7 +60,7 @@ struct CategorySheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(Array(pick.extras.enumerated()), id: \.offset) { _, g in
-                        Text(g.0).font(.headline).foregroundStyle(.secondary)
+                        Text(g.0).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
                         LazyVGrid(columns: cols, spacing: 10) {
                             ForEach(Array(g.1.enumerated()), id: \.offset) { _, e in
                                 tile(e.name, e.icon, on: false) { e.run(); dismiss() }
@@ -67,7 +68,7 @@ struct CategorySheet: View {
                         }
                     }
                     ForEach(Array(CategoryMenuItems.groups.enumerated()), id: \.offset) { _, g in
-                        Text(g.0).font(.headline).foregroundStyle(.secondary)
+                        Text(g.0).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
                         LazyVGrid(columns: cols, spacing: 10) {
                             ForEach(g.1, id: \.self) { c in
                                 tile(c.name, c.icon, on: c == cur) { choose(c) }
@@ -77,6 +78,7 @@ struct CategorySheet: View {
                     if pick.showRestore {
                         Button { choose(nil) } label: {
                             Label("恢复自动分类" + (pick.autoName.map { "（\($0)）" } ?? ""), systemImage: "arrow.uturn.backward")
+                                .font(.system(size: 15))
                                 .frame(maxWidth: .infinity).frame(height: 46)
                                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                         }.buttonStyle(.plain)
@@ -88,11 +90,8 @@ struct CategorySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
             .onAppear { MenuGate.reset() }   // 1.23.179
+            .videoSheet942(poster: pick.ids.first.flatMap { LibraryStore.shared.item($0)?.poster })   // 942 该片海报底取代海军蓝呈现底
         }
         .sheetSize623(.fixed)   // 623 固定62%可上拉large
-        // 849 白字格钉深底：原无呈现底/不钉深色，从白页呈现时白字压浅玻璃
-        .environment(\.colorScheme, .dark)
-        .preferredColorScheme(.dark)
-        .presentationBackground { NeutralNavyBackdrop() }
     }
 }

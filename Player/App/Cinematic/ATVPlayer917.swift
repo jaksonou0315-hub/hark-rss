@@ -229,8 +229,8 @@ struct ATVControls917: View {
                         vm.showEpisodes917 = true
                         vm.controlsVisible = true
                     }
-                    // 909 下一集常显：无下一集变暗禁用，不消失（布局不跳）
-                    GlassPill917(title: "下一集") {
+                    // 909 下一集常显：无下一集变暗禁用，不消失（布局不跳）；933 灰时写明原因
+                    GlassPill917(title: vm.backend.hasNext ? "下一集" : "无下一集") {
                         vm.backend.playNext()
                         vm.scheduleAutoHide()
                     }
@@ -849,7 +849,9 @@ struct ATVAISubtitleMenu917: View {
                         vm.setAIMode917(mode)
                     }
                 }
-                if let c = vm.controller, let st = c.captioner.status, !c.captioner.running {
+                if let c = vm.controller, c.captioner.starting888 {
+                    ATVNoteRow917(text: "AI 字幕正在开启…开启完成前点其他模式不会取消它，点「关闭」才是取消。")
+                } else if let c = vm.controller, let st = c.captioner.status, !c.captioner.running {
                     ATVNoteRow917(text: st)
                 }
                 ATVMenuDivider917()
@@ -887,6 +889,8 @@ struct ATVAISubtitleMenu917: View {
                             }
                         }
                         ATVMenuDivider917()
+                        // 933 引擎只管外挂字幕的 AI 翻译，实时识别走系统语音，切换不改变正在识别的引擎
+                        ATVNoteRow917(text: "AI 引擎只用于下方「AI 翻译」外挂字幕；实时 AI 字幕用系统语音识别，切换引擎不会改变它。正在翻译时切换，下一次翻译才生效。")
                         ATVActionRow917(title: "AI 翻译设置…") { vm.sheet = .aiTranslateSettings }
                     })
                 }
@@ -949,7 +953,8 @@ struct ATVEpisodesTab917: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                ForEach(Array(["简介", "选集", "章节"].enumerated()), id: \.0) { i, t in
+                // 933 引擎不提供章节数据，原「章节」恒显暂无是假入口，撤掉只留真有的两页
+                ForEach(Array(["简介", "选集"].enumerated()), id: \.0) { i, t in
                     Button { tab = i } label: {
                         Text(t).font(.system(size: m.row))
                             .foregroundStyle(tab == i ? .white : .white.opacity(0.55))
@@ -992,9 +997,6 @@ struct ATVEpisodesTab917: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(4)
                     .frame(maxWidth: 720, alignment: .leading)
-            } else if tab == 2 {
-                Text("暂无章节").font(.system(size: m.row))
-                    .foregroundStyle(.white.opacity(0.55))
             } else if vm.seasons917.indices.contains(seasonIndex) {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {

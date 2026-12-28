@@ -17,12 +17,16 @@ struct LockedMenu<Content: View, L: View>: View {
 
     // 1.23.100：菜单里点选项时还处于冻结中，改动（第几季 / 电影·电视剧）被跳过；关掉后再刷新一次标签
     @State private var gen = 0
+    @State private var gateToken941: UUID?   // 941 持有者 token 精确配对，过期迟到关闭不误减别人
 
     var body: some View {
         MenuFreeze(content: Menu {
             MenuFreeze(content: Group { content }
-                .onAppear { MenuGate.opened() }
-                .onDisappear { MenuGate.closed() })
+                .onAppear { if gateToken941 == nil { gateToken941 = MenuGate.opened() } }
+                .onDisappear {
+                    if let t = gateToken941 { MenuGate.closed(t); gateToken941 = nil }
+                    else { MenuGate.closed() }
+                })
                 .equatable()
         } label: { label })
         .equatable()

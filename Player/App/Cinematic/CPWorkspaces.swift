@@ -33,6 +33,8 @@ struct CPSubtitleSearchCenter: View {
     @State private var results: [OnlineSubtitle] = []
     @State private var loading = false
     @State private var searched = false
+    @State private var searchError933: String?
+    @State private var searchGen933 = 0
 
     private var languages: [String] {
         var seen = Set<String>()
@@ -73,8 +75,8 @@ struct CPSubtitleSearchCenter: View {
                     .background(.white, in: Capsule())
             }
             .buttonStyle(.plain)
-            .disabled(selected == nil)
-            .opacity(selected == nil ? 0.4 : 1)
+            .disabled(selected == nil || loading)
+            .opacity(selected == nil || loading ? 0.4 : 1)
         }, content: {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.45))
@@ -171,7 +173,8 @@ struct CPSubtitleSearchCenter: View {
     private var emptyNote: String? {
         if vm.controller == nil { return "当前播放内核未接入在线字幕。" }
         if !SubtitleService.hasOnlineProvider { return "请先在「设置 › 字幕」里填写射手网(assrt) Token 或 OpenSubtitles API Key。" }
-        if loading && results.isEmpty { return "正在搜索字幕…" }
+        if loading { return "正在搜索字幕…" }
+        if let searchError933 { return searchError933 }
         if searched && results.isEmpty { return "没有找到字幕，换个关键词试试。" }
         if !results.isEmpty && filtered.isEmpty { return "没有符合筛选条件的字幕。" }
         return nil
@@ -179,12 +182,20 @@ struct CPSubtitleSearchCenter: View {
 
     private func run() {
         let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty, vm.controller != nil, !loading else { return }
+        guard !q.isEmpty, vm.controller != nil else { return }
+        // 933 新搜索先清旧结果，搜索中旧结果不可误点添加；旧请求回来不覆盖新搜索
+        searchGen933 += 1
+        let gen933 = searchGen933
         loading = true
+        searched = false
+        searchError933 = nil
         selectedResult = nil
+        results = []
         Task {
-            let r = await SubtitleService.search(q)
-            results = r
+            let r = await SubtitleService.search933(q)
+            guard gen933 == searchGen933 else { return }
+            results = r.results
+            searchError933 = r.failure
             language = "全部语言"
             loading = false
             searched = true

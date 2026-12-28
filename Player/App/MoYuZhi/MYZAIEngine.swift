@@ -95,6 +95,8 @@ final class MYZModels {
 
     private(set) var states: [MYZModel: MYZModelState] = [:]
     @ObservationIgnored private var tasks: [MYZModel: Task<URL, Error>] = [:]
+    @ObservationIgnored private var verified940: Set<MYZModel> = []   // 940 本次启动已校验 SHA 通过的模型
+    @ObservationIgnored private var verifying940: Set<MYZModel> = []
 
     private init() { refresh() }
 
@@ -102,10 +104,46 @@ final class MYZModels {
 
     func refresh() {
         for m in MYZModel.allCases where tasks[m] == nil {
-            if Self.isInstalled(m) { states[m] = .ready; continue }
+            if Self.isInstalled(m) {
+                states[m] = .ready
+                // 940 isInstalled 只看大小：同大小损坏文件会被当就绪、每次推理都失败且无自愈。
+                // 本次启动对每个已装模型后台验一次 SHA，不对就删掉并明说，重新打开开关自动重下。
+                if !verified940.contains(m), !verifying940.contains(m) { Task { await self.repairIfCorrupt940(m) } }
+                continue
+            }
             if case .failed? = states[m] { continue }      // 留着上次的错误文字
             states[m] = .missing
         }
+    }
+
+    /// 940 校验已装模型 SHA；损坏（同大小也算）就删文件+释放会话+状态明说，返回是否已删。
+    /// 推理建会话失败时管线也会调这里（只在确证 SHA 不对时才删，SHA 对说明不是文件问题）。
+    @discardableResult
+    func repairIfCorrupt940(_ m: MYZModel) async -> Bool {
+        // 已验过 SHA 没问题就不再反复哈希（推理失败是别的原因）；正在验的也不重复验
+        guard Self.isInstalled(m), tasks[m] == nil, !verified940.contains(m), !verifying940.contains(m) else { return false }
+        verifying940.insert(m)
+        defer { verifying940.remove(m) }
+        let url = Self.fileURL(m)
+        let ok = await Task.detached(priority: .utility) { () -> Bool in
+            guard let h = FileHandle(forReadingAtPath: url.path) else { return false }
+            defer { try? h.close() }
+            var sha = SHA256()
+            while true {
+                let chunk = autoreleasepool { h.readData(ofLength: 4 << 20) }
+                if chunk.isEmpty { break }
+                sha.update(data: chunk)
+            }
+            return sha.finalize().map { String(format: "%02x", $0) }.joined() == m.sha256
+        }.value
+        guard Self.isInstalled(m) else { return false }   // 校验期间被删/重下，别把旧结论写回去
+        if ok { verified940.insert(m); return false }
+        guard tasks[m] == nil else { return false }
+        try? FileManager.default.removeItem(at: url)
+        MYZAI.shared.releaseSessions()
+        verified940.remove(m)
+        states[m] = .failed("模型文件损坏，已删除；重新打开开关会自动重新下载")
+        return true
     }
 
     /// 已下载直接返回；没有就下载（同一模型同时只下一次），失败抛错
@@ -135,6 +173,7 @@ final class MYZModels {
         try? FileManager.default.removeItem(at: Self.fileURL(m))
         try? FileManager.default.removeItem(at: Self.fileURL(m).appendingPathExtension("part"))
         MYZAI.shared.releaseSessions()
+        verified940.remove(m)
         states[m] = .missing
     }
 
@@ -638,14 +677,54 @@ enum MYZAICache {
     static var legacyDir: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("colorized", isDirectory: true)
     }
-    nonisolated(unsafe) private static let memory: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 8; return c }()
+    nonisolated(unsafe) private static let memory: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 8; c.totalCostLimit = 128 << 20; return c
+    }()
+    /// 940 磁盘缓存上限（原无上限，只涨不缩）；超了按修改时间删最旧的
+    static let diskCap940: Int64 = 512 << 20
+    static let diskCountCap940 = 400
+
+    /// 940 内容版本：本机页/PDF 用文件大小+修改时间，文件被换掉（同路径同页码）旧上色结果自动作废；
+    /// 网盘页 ref 里带章节键，内容换了键也换，不再 stat。
+    private static func contentVersion940(_ page: PageItem) -> String {
+        let url: URL?
+        switch page.ref {
+        case .image(let rel) where !rel.hasPrefix(MYZDrive.prefix):
+            url = Store.dir(page.book).appendingPathComponent(rel)
+        case .pdf:
+            url = page.pdf.map { Store.dir(page.book).appendingPathComponent($0) }
+        case .image:
+            url = nil
+        }
+        guard let url, let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return "nov" }
+        return "\(v.fileSize ?? 0)@\(Int(v.contentModificationDate?.timeIntervalSince1970 ?? 0))"
+    }
 
     static func key(_ page: PageItem, _ o: PageOptions) -> String {
         // 1.23.262 v2：两个开关各自带上所用模型（sha 前 8 位），没开的写 off；管线版本变了旧结果自动作废
+        // 940 v3：键含内容版本（见 contentVersion940）
         let col = o.colorize ? String(MYZModel.colorize.sha256.prefix(8)) : "off"
         let enh = o.enhance ? String(MYZModel.enhance.sha256.prefix(8)) : "off"
-        let raw = "\(page.key)|crop=\(o.autoCrop)|col=\(col)|enh=\(enh)|pipe=col>enh|v2"
+        let raw = "\(page.key)|cv=\(contentVersion940(page))|crop=\(o.autoCrop)|col=\(col)|enh=\(enh)|pipe=col>enh|v3"
         return SHA256.hash(data: Data(raw.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // 940 失败负缓存：上色/增强失败后一段时间内不再自动重跑（原每次翻回来都重跑一遍失败的推理/下载），
+    // 用户点角标重试时 clearFailure940 清掉再跑；预上色也跳过负缓存页。
+    nonisolated(unsafe) private static var failures940: [String: (at: Date, msg: String)] = [:]
+    private static let failureLock940 = NSLock()
+    static let failureTTL940: TimeInterval = 600
+    static func noteFailure940(_ key: String, _ msg: String) {
+        failureLock940.lock(); failures940[key] = (Date(), msg); failureLock940.unlock()
+    }
+    static func recentFailure940(_ key: String) -> String? {
+        failureLock940.lock(); defer { failureLock940.unlock() }
+        guard let f = failures940[key] else { return nil }
+        if Date().timeIntervalSince(f.at) > failureTTL940 { failures940[key] = nil; return nil }
+        return f.msg
+    }
+    static func clearFailure940(_ key: String) {
+        failureLock940.lock(); failures940[key] = nil; failureLock940.unlock()
     }
     static func file(_ key: String) -> URL { dir.appendingPathComponent(key + ".jpg") }
 
@@ -669,27 +748,57 @@ enum MYZAICache {
         memory.object(forKey: key as NSString) != nil || FileManager.default.fileExists(atPath: file(key).path)
     }
 
+    private static func cost940(_ img: UIImage) -> Int {
+        guard let cg = img.cgImage else { return 1 << 20 }
+        return cg.width * cg.height * 4
+    }
+
     static func read(_ key: String) async -> UIImage? {
         if let m = memory.object(forKey: key as NSString) { return m }
         let img = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            guard let d = try? Data(contentsOf: file(key)), let i = UIImage(data: d) else { return nil }
+            let f = file(key)
+            guard let d = try? Data(contentsOf: f) else { return nil }
+            guard let i = UIImage(data: d) else {
+                try? FileManager.default.removeItem(at: f)   // 940 缓存文件损坏：删掉，别让 has588 一直以为有结果
+                return nil
+            }
             return i.preparingForDisplay() ?? i
         }.value
-        if let img { memory.setObject(img, forKey: key as NSString) }
+        if let img { memory.setObject(img, forKey: key as NSString, cost: cost940(img)) }
         return img
     }
 
     static func write(_ img: UIImage, key: String) {
-        memory.setObject(img, forKey: key as NSString)
+        clearFailure940(key)
+        memory.setObject(img, forKey: key as NSString, cost: cost940(img))
         Task.detached(priority: .utility) {
             guard let d = img.jpegData(compressionQuality: 0.9) else { return }
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try? d.write(to: file(key), options: .atomic)
+            prune940()
+        }
+    }
+
+    /// 940 磁盘 LRU 上限：超容量/超个数按修改时间删最旧（只删本目录的 jpg）
+    private static func prune940() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]) else { return }
+        var rows: [(URL, Int64, Date)] = files.compactMap { u in
+            guard u.pathExtension == "jpg", let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
+            return (u, Int64(v.fileSize ?? 0), v.contentModificationDate ?? .distantPast)
+        }
+        var total = rows.reduce(Int64(0)) { $0 + $1.1 }
+        rows.sort { $0.2 < $1.2 }
+        while total > diskCap940 || rows.count > diskCountCap940, let first = rows.first {
+            try? fm.removeItem(at: first.0)
+            total -= first.1
+            rows.removeFirst()
         }
     }
 
     static func clear() {
         memory.removeAllObjects()
+        failureLock940.lock(); failures940.removeAll(); failureLock940.unlock()
         try? FileManager.default.removeItem(at: dir)
         try? FileManager.default.removeItem(at: legacyDir)
     }

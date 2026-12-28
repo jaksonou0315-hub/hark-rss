@@ -98,6 +98,31 @@ extension View {
     /// 系统字色/玻璃/Form 自动深字；影视主页海报底不动（HeroBlurBackdrop 仍走引擎）。
     /// 685 旧名保留兼容全部调用点，语义已改为白底。
     func videoHomeBackdrop685() -> some View { whitePage758() }
+    /// 942 影视弹窗统一（选集预览口径）：海报模糊底（566 引擎，poster 为 nil 用主页共用引擎
+    /// 当前海报色）+ 暗罩渐变，分组卡白 7.5%（glassRows 走 isSheetGlass787 分支）圆角随
+    /// 系统分组、分隔白 10%、边距 16；主字 15（ATV 菜单 917 条目字）、行高至少 48、字号锁定。
+    /// 取代旧 glassPage 海军蓝 #171937 底 + 逐行大玻璃行。
+    func videoSheet942(poster: URL? = nil) -> some View {
+        scrollContentBackground(.hidden)
+            .background {
+                ZStack {
+                    if let poster { VideoPosterBackdrop566(url: poster) } else { VideoSharedBackdrop565() }
+                    LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.55)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                .ignoresSafeArea()
+            }
+            .environment(\.colorScheme, .dark)
+            .environment(\.isWhitePage758, false)
+            .environment(\.isSheetGlass787, true)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .preferredColorScheme(.dark)
+            .tint(.white)
+            .font(.system(size: 15))
+            .environment(\.defaultMinListRowHeight, 48)
+            .listSectionSpacing(18)
+            .dynamicTypeSize(.large)   // 942 字号锁定不跟系统文字大小变
+    }
     func whitePage758() -> some View {
         scrollContentBackground(.hidden)
             .background { Color.white.ignoresSafeArea() }

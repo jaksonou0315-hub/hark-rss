@@ -139,6 +139,13 @@ struct LiveGuide816: View {
         }
     }
 
+    /// 933 刷新节目单有结果提示（成功/失败/无地址/正在刷新），不再静默
+    private func refreshEPG933() {
+        if store.refreshingEPG { showToast867("节目单正在刷新…"); return }
+        showToast867("正在刷新节目单…")
+        Task { showToast867(await store.refreshEPG()) }
+    }
+
     private func resetPosition867() {
         selected867 = nil; pendingPosition875 = true; recompute867()
     }
@@ -177,7 +184,7 @@ struct LiveGuide816: View {
             .buttonStyle(.plain).accessibilityLabel("返回")
             Text("节目单").font(.system(size: 28, weight: .bold))
             Spacer()
-            Button { Task { await store.refreshEPG() } } label: {
+            Button { refreshEPG933() } label: {
                 Group {
                     if store.refreshingEPG { ProgressView().tint(.white) }
                     else { Image(systemName: "arrow.clockwise").font(.system(size: 14, weight: .semibold)) }
@@ -277,7 +284,7 @@ struct LiveGuide816: View {
                      title: dayOffset == 0 ? "今天没有节目单数据" : dayOffset == 1 ? "明天没有节目单数据" : "后天没有节目单数据",
                      sub: dayOffset == 0 ? "节目单可能还没刷新到今天，点右上角刷新试试"
                           : "节目单可能只覆盖到今天，点右上角刷新试试",
-                     button: "刷新节目单") { Task { await store.refreshEPG() } }
+                     button: "刷新节目单") { refreshEPG933() }
         } else {
             VStack(spacing: 0) {
                 ruler867
