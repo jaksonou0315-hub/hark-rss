@@ -1,3 +1,6 @@
+## 1.23.956 (1141)
+- 956 只修编译：日志修复后 CI 首报 YUEBookDetailView:29 cannot find YUEBook，核远端该文件为1行空桩、YUEModels.swift与本地一致且YUEBook定义在:54、project sources整目录包含无排除；深查Yue发现确定错误 YUELiquidGlass booksOnShelf switch漏937新增.favorites不穷尽，补case同YUELibraryView口径。改动 YUELiquidGlass/project.yml/VERSIONS.md。未真机验。
+
 ## 1.23.932 (1117)
 - 932 各频道主页扫描提示补齐（本地攒批不出包，叠931，用户「音乐主页没有提示在扫描 这是bug吗」）。根因：音乐主页扫描提示只有内容区顶部一行12pt小字（musicScanNote），压在频道胶囊下/滚出屏就看不见，且依赖 activeKind 对上才显；有声书同小字，播客刷新订阅主页无提示。修：频道分页层加底部浮动扫描胶囊 scanCapsule932（同阅读924口径：高36、字13、ultraThinMaterial胶囊、底距96在迷你条底栏上方、不吃点按、多选删除态隐藏），按当前频道只报自己的——音乐/有声书报正在扫描文件夹+已看数（scanning 串自带计数），播客报正在刷新播客订阅，电台无文件夹扫描不显；不依赖 activeKind，所在频道库在扫就显，扫完自动消失。顶部小字扫描分支删防重复，结果提示保留。逐频道查：影视已有影视同步中胶囊+空库面板，阅读924底部胶囊，直播主页有刷新指示，Jing无扫描。改动 MusicView/project.yml/VERSIONS.md。静态查括号平衡/新符号唯一；未编译未真机验。验收：音乐扫描时主页底部显胶囊走字扫完消失、有声书/播客同理、电台不显、胶囊不挡底栏迷你条点按、多选删除时不叠。
 

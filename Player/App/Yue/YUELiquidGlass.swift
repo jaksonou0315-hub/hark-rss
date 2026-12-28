@@ -407,6 +407,7 @@ extension YUELibrary {
         case .reading: return books.filter { let p = percent(of: $0); return p > 0 && p < 0.99 }
         case .unread: return books.filter { percent(of: $0) == 0 }
         case .done: return books.filter { percent(of: $0) >= 0.99 }
+        case .favorites: return favoriteBooks   // 956 937 新增收藏书架漏补 switch 穷尽
         }
     }
 
