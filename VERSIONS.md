@@ -1913,3 +1913,5 @@
 - 1.23.953 (1138): 952编译修复（run 52280273623 Build 7m25s失败无error行；三路深查949-952新符号/actor/标签/switch/Codable/注释全阴性，无真阳性。最可疑单文件前端峰值：FSyncDomains890C 3773行185KB全项目最大，952又加约350行。修：952 folders域extension原样拆到新文件FSyncFolders952.swift、enum去private跨文件、MusicView 951菜单行嵌套map三元拆命名计算属性显式String。只修编译不改功能设计。残留：静态查不出类型推断，若仍无error失败需日志尾确认失败命令。未真机验。）
 
 - 1.23.954 (1139): 点歌手后不能滑动+顶栏错位修复（本地攒批不出包，叠953，用户截图）。根因：歌手路径缓存键每次body全量哈希10987首（artistBase/regions/tabCount/artistBg四处），读标签扫描频繁发布时反复堵主线程冻帧；切分类withAnimation大视图树动画中间帧顶栏返回+通道胶囊双显、播放钮压胶囊；同一ScrollView保留主页偏移新页开在半截；收缩进度/gate残留。修：MusicStore tracksRevision954版本号作键（tracks didSet递增）；切页/返回去动画；切分类scrollTo顶锚点回顶；离主页reset收缩+释放PagerGate。不改设计。未编译未真机验。
+
+- 1.23.955 (1140): 954编译修复（954 BUILD FAILED无error行；三路深查953拆分private/actor/Codable/重复符号、954 tracksRevision/reset954/scrollTo/mix类型、编译负载全阴性无真阳性。降负载：FSyncDomains890C 3510行按域拆FSyncManual955/FSyncSources955/FSyncLibrary955三文件原样搬移逻辑不变，C留772行；project.yml Release加SWIFT_OPTIMIZATION_LEVEL -Osize、DEBUG_INFORMATION_FORMAT dwarf关dSYM、COMPILER_INDEX_STORE_ENABLE NO，incremental不变。只修编译不改功能设计。残留：静态查不出类型推断，若仍无error失败需日志尾failed command定性前端/后端/链接，下一步workflow限-jobs或-Onone诊断。未真机验。）

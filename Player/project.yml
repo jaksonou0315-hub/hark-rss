@@ -27,12 +27,19 @@ settings:
     # Release whole-module frontend peak memory/timeout is prime suspect.
     # Per-file compilation keeps -O, drops WMO peak, parallelizes across files.
     SWIFT_COMPILATION_MODE: incremental
-    MARKETING_VERSION: "1.23.954"
-    CURRENT_PROJECT_VERSION: "1139"
+    MARKETING_VERSION: "1.23.955"
+    CURRENT_PROJECT_VERSION: "1140"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
+  configs:
+    Release:
+      # 955: 953/954 BUILD FAILED no error lines; cut optimizer/backend + dsymutil peak.
+      # -Osize keeps optimized build, dwarf drops dSYM step, no index store in CI.
+      SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+      DEBUG_INFORMATION_FORMAT: dwarf
+      COMPILER_INDEX_STORE_ENABLE: NO
 targets:
   HarkPlayer:
     type: application
