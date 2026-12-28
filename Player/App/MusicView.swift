@@ -33,7 +33,7 @@ enum MusicDelayedRun935 {
 extension View {
     /// 935 多选态不挂空 contextMenu：空菜单长按会吞触摸/弹空菜单，
     /// 多选时整行只走勾选，退出多选才恢复长按菜单。
-    @ViewBuilder func lockedMenu935<M: View>(enabled: Bool, @ViewBuilder menu: () -> M) -> some View {
+    @ViewBuilder func lockedMenu935<M: View>(enabled: Bool, @ViewBuilder menu: @escaping () -> M) -> some View {
         if enabled {
             lockedContextMenu { menu() }
         } else {
