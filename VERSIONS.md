@@ -1896,3 +1896,5 @@
 - 1.23.943 (1128): 942编译修复（MusicKinds.swift:227注释吞右括号，941延迟动作注释把BookSheet555构造的)吞进注释，移出；只修编译不改设计布局颜色，用户喊出包）。
 
 - 1.23.944 (1129): 943编译25条error只修编译（MenuGate escaping、MYZ isBridged MainActor+mode nonmutating set、importKey881 nonisolated、Music派生类型去private、MusicHomeV2 photo作用域、MusicPages album935补属性/run参数/歌手页残留album修饰删/hero名字层拆防type-check超时、播客enqueue MainActor、ReadingStore waiters键String；不改设计）。
+
+- 1.23.945 (1130): 944编译修复（Show errors无error主行只有Providers285/295片段；两行本身无actor/类型/作用域问题，最可能为287/297恒成功cast新工具链诊断。deleteRemote/putFile改走HTTP.request、resp.statusCode直读；同类隐患：MYZ shelfLongMenu/detailMenu加@MainActor消isBridged非隔离调用、播客enqueue939去显式@MainActor嵌套标注、ReadingStore continuation闭包MainActor.assumeIsolated、MusicView artistBgCover加@MainActor。只修编译不改设计）。

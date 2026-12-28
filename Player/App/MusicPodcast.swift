@@ -588,7 +588,7 @@ final class PodcastStore: ObservableObject {
         let ids939 = targets.map(\.id)
         await withTaskGroup(of: PodRefreshOutcome941.self) { group in
             var next939 = 0
-            @MainActor func enqueue939() {
+            func enqueue939() {   // 945 嵌套函数继承 refreshAll 的 MainActor 隔离，显式标注捕获 inout group 反成新诊断
                 guard next939 < ids939.count, !Task.isCancelled, !refreshCancel939 else { return }
                 let rid = ids939[next939]
                 next939 += 1

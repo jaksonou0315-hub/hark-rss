@@ -735,11 +735,14 @@ final class ReadingStore: ObservableObject {
     /// 933 入队并等这个文件夹扫完，返回真实结果（完成/部分/失败），调用方不再入队就报完成
     func enqueueAndWait933(_ f: ReadFolder) async -> String {
         await withCheckedContinuation { cont in
-            waiters933[f.id, default: []].append(cont)
-            enqueue(f)
-            // 已不在队列也不在扫（刚被移除等）：立刻回，不悬空
-            if !scanning, !queue.contains(where: { $0.id == f.id }) {
-                resolveWaiters933(f.id, "「\(f.name)」没有进入扫描队列")
+            // 945 continuation 闭包不继承 MainActor 隔离，本方法在主线程同步执行，assumeIsolated 安全
+            MainActor.assumeIsolated {
+                waiters933[f.id, default: []].append(cont)
+                enqueue(f)
+                // 已不在队列也不在扫（刚被移除等）：立刻回，不悬空
+                if !scanning, !queue.contains(where: { $0.id == f.id }) {
+                    resolveWaiters933(f.id, "「\(f.name)」没有进入扫描队列")
+                }
             }
         }
     }

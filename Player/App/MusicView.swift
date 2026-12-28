@@ -1694,7 +1694,7 @@ struct MusicHomeView: View {
     // 缓存歌手照 → 专辑封面 → 曲目封面 → 联网核对歌手照 → 渐变首字母，不登记 zoom、普通推入
     /// 1.23.390 歌手页背景图：曲目最多歌手的候选图首张（缓存人物照优先，其次专辑/曲目封面），
     /// 背景走播放页标准（放大轻中度模糊 + 晕开）；按曲库指纹缓存，不逐帧算
-    private var artistBgCover: String? {
+    @MainActor private var artistBgCover: String? {
         let key = MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks), alias818.map.hashValue])   // 818
         return artistBgCache.get(key) {
             let top = store.artists.max { a, b in

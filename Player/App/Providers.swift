@@ -281,20 +281,19 @@ final class WebDAVProvider: SourceProvider {
     }
     func deleteRemote(_ file: RemoteFile) async throws {
         guard let url = URL(string: origin + file.path.urlPathEncoded) else { throw AppError.message("路径无效") }
-        var r = URLRequest(url: url); r.httpMethod = "DELETE"
-        for (k, v) in authHeader { r.setValue(v, forHTTPHeaderField: k) }
+        let r = HTTP.request(url, method: "DELETE", headers: authHeader)
         let (_, resp) = try await davData832(r)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let code = resp.statusCode
         guard (200..<300).contains(code) || code == 404 else { throw AppError.message("删除失败（HTTP \(code)）") }
     }
     /// 1.23.230 字幕 / 歌词存回网盘
     func putFile(_ path: String, _ data: Data) async throws {
         guard let url = URL(string: origin + path.urlPathEncoded) else { throw AppError.message("路径无效") }
-        var r = URLRequest(url: url, timeoutInterval: 60); r.httpMethod = "PUT"; r.httpBody = data
-        for (k, v) in authHeader { r.setValue(v, forHTTPHeaderField: k) }
-        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        var h = authHeader; h["Content-Type"] = "application/octet-stream"
+        var r = HTTP.request(url, method: "PUT", headers: h, body: data)
+        r.timeoutInterval = 60
         let (_, resp) = try await davData832(r)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        let code = resp.statusCode
         guard (200..<300).contains(code) else { throw AppError.message("WebDAV 写入失败（HTTP \(code)）") }
     }
 }

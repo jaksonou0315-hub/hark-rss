@@ -2047,7 +2047,7 @@ struct ShelfView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { action() }   // 623 等 sheet 收完
     }
 
-    private func shelfLongMenu(_ b: Book) -> some View {
+    @MainActor private func shelfLongMenu(_ b: Book) -> some View {
         VStack(spacing: 0) {
             if !b.favorite {
                 shelfLongRow("bookmark", "收藏", "加入我的收藏") {
@@ -2997,7 +2997,7 @@ struct BookDetailView: View {
 
     // 1.23.430 右上菜单面板（定版图）：玻璃圆角面板，图标玻璃小方块 + 标题/小字 + 箭头，
     // 删除红字；更换封面在面板里展开「从书里选一页 / 从相册选」；1.23.433 去重命名，书名在编辑信息里改
-    private func detailMenu(_ book: Book) -> some View {
+    @MainActor private func detailMenu(_ book: Book) -> some View {
         VStack(spacing: 0) {
             detailMenuRow("sparkle.magnifyingglass", book.bangumiID == nil ? "联网匹配" : "重新匹配",
                           "智能识别作品信息") { closeThen { withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { showMatch = true } } }
