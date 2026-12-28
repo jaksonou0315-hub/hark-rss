@@ -931,6 +931,20 @@ struct MusicHomeView: View {
     // 播放组随机播放全部/音量均衡（右值真实模式，展开选）/淡入淡出
     // （右值真实秒数，展开选）；歌词与封面来源；选择歌曲…（原多选删除，
     // 底栏删除+二次确认）。功能与原系统菜单一致，一项不丢。
+    // 953 编译修复：951 读取标签行标题/副题拆命名计算属性+显式类型，降类型推断负载
+    private var tagRowTitle953: String {
+        guard let job = store.tagJob949 else { return "读取标签" }
+        return job.failed.isEmpty ? "继续读取标签" : "重试失败标签"
+    }
+    private var tagRowSubtitle953: String {
+        if store.folders.isEmpty { return "还没有音乐文件夹，先在文件源添加" }
+        guard let job = store.tagJob949 else { return "读取全部音乐标签，断点续读" }
+        if job.failed.isEmpty {
+            return "已读 \(job.done.count)/\(job.total) 首，点后接着读"
+        }
+        return "有 \(job.failed.count) 首读取失败，点后重试"
+    }
+
     private var homeMenuSheet552: some View {
         MusicSheet552(tint: artworkEngine552.current?.primary
                         ?? Color(red: 130 / 255, green: 105 / 255, blue: 82 / 255),
@@ -960,13 +974,9 @@ struct MusicHomeView: View {
                 }
                 MusicSheetSep552()
                 // 951 主页三点菜单常显「读取标签」：点开始读全部，未完成显继续 x/y，失败显重试
-                MusicSheetRow552(title: store.tagJob949.map { $0.failed.isEmpty ? "继续读取标签" : "重试失败标签" } ?? "读取标签",
+                MusicSheetRow552(title: tagRowTitle953,
                                  icon: "tag",
-                                 subtitle: store.folders.isEmpty ? "还没有音乐文件夹，先在文件源添加"
-                                     : (store.tagJob949.map { $0.failed.isEmpty
-                                         ? "已读 \($0.done.count)/\($0.total) 首，点后接着读"
-                                         : "有 \($0.failed.count) 首读取失败，点后重试" }
-                                        ?? "读取全部音乐标签，断点续读"),
+                                 subtitle: tagRowSubtitle953,
                                  disabled: store.folders.isEmpty) {
                     runHome552 { Task { await store.readAllTags951() } }
                 }
