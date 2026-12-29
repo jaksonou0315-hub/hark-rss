@@ -27,8 +27,8 @@ settings:
     # Release whole-module frontend peak memory/timeout is prime suspect.
     # Per-file compilation keeps -O, drops WMO peak, parallelizes across files.
     SWIFT_COMPILATION_MODE: incremental
-    MARKETING_VERSION: "1.23.959"
-    CURRENT_PROJECT_VERSION: "1144"
+    MARKETING_VERSION: "1.23.960"
+    CURRENT_PROJECT_VERSION: "1145"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -45,8 +45,8 @@ targets:
     type: application
     platform: iOS
     sources:
-      - App
-      - Resources
+      - path: App
+      - path: Resources
       # 1.23.256 漫画 AI 模型（ColorUNet-Manga 上色 / Real-ESRGAN 增强）不再随包，第一次打开开关时下载到 Caches/myz-models
     dependencies:
       - package: VLCKitSPM
