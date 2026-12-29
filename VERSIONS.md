@@ -1,3 +1,6 @@
+## 1.23.963 (1148)
+- 只修编译：962 frontend 崩溃 pinpoint YUEEPUBReaderView。拆 WKWebView 封装到 YUEEPUBWebView963.swift，13 个内联回调闭包（直接给 @State 赋值）+滑杆/目录/听书闭包全抽命名方法，JS 插值三元预计算。功能设计不变。
+
 ## 1.23.959 (1144)
 - 只修编译：YUEBridgeGate 426/463 闭包赋值 progress 崩溃重写，失败/下载拆显式 AnyView，progress 闭包显式 Binding/@MainActor 类型，load959 命名函数。功能设计不变。
 
