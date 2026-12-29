@@ -138,7 +138,7 @@ struct YUEVoicePickerView: View {
 
     // 937 目录 init 时装好，首帧不再闪「没有符合条件的声音」空态（onAppear 仍刷新迁移）
     init(narrator: YUENarrator, accent: Color = .accentColor) {
-        self.narrator = narrator
+        _narrator = ObservedObject(wrappedValue: narrator)   // 961 wrapper backing 直赋
         self.accent = accent
         _catalog = State(initialValue: YUEVoiceCatalog.all(narrator))
     }

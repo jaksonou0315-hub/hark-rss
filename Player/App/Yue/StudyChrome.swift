@@ -134,13 +134,12 @@ struct StudyTopBar<Center: View, MenuContent: View>: View {
 }
 
 /// GlassEffectContainer 为 iOS 26 API：26 包裹、旧系统直出（数值不变）
-@ViewBuilder
-private func studyGlassContainer798<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+/// 961 frontend 崩溃避让：泛型+builder+available 分支 AnyView 写死
+private func studyGlassContainer798<Content: View>(@ViewBuilder content: () -> Content) -> AnyView {
     if #available(iOS 26.0, *) {
-        GlassEffectContainer { content() }
-    } else {
-        content()
+        return AnyView(GlassEffectContainer { content() })
     }
+    return AnyView(content())
 }
 
 // MARK: - 头图标题（首页左对齐 / 子页居中）
@@ -200,26 +199,6 @@ extension View {
         studyChrome(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,
                     center: { EmptyView() }, menu: { EmptyView() })
     }
+    // 961 删 958 center-only/menu-only 两死泛型重载（全工程零调用，全部调用走无参版）
 
-    /// 958 重载：只有 center
-    func studyChrome<C: View>(
-        onBack: (() -> Void)? = nil,
-        showsMenu: Bool = true,
-        menuButton: AnyView? = nil,
-        @ViewBuilder center: @escaping () -> C
-    ) -> some View {
-        studyChrome(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,
-                    center: center, menu: { EmptyView() })
-    }
-
-    /// 958 重载：只有 menu
-    func studyChrome<M: View>(
-        onBack: (() -> Void)? = nil,
-        showsMenu: Bool = true,
-        menuButton: AnyView? = nil,
-        @ViewBuilder menu: @escaping () -> M
-    ) -> some View {
-        studyChrome(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,
-                    center: { EmptyView() }, menu: menu)
-    }
 }

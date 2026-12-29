@@ -40,27 +40,25 @@ struct YUECapsuleButtonStyle: ButtonStyle {
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 
-    @ViewBuilder private func sized<V: View>(_ v: V) -> some View {
+    // 961 frontend 崩溃避让：泛型+switch-in-builder 改 AnyView 写死，尺寸数值不变
+    private func sized<V: View>(_ v: V) -> AnyView {
         switch width {
         case .hug:
-            v.fixedSize(horizontal: true, vertical: false)
+            return AnyView(v.fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, YUECapsuleMetrics.hPadding)
-                .frame(height: YUECapsuleMetrics.height)
+                .frame(height: YUECapsuleMetrics.height))
         case .fixed(let w):
-            v.padding(.horizontal, 12)
-                .frame(width: w, height: YUECapsuleMetrics.height)
+            return AnyView(v.padding(.horizontal, 12)
+                .frame(width: w, height: YUECapsuleMetrics.height))
         case .fill:
-            v.padding(.horizontal, YUECapsuleMetrics.hPadding)
-                .frame(maxWidth: .infinity, minHeight: YUECapsuleMetrics.height, maxHeight: YUECapsuleMetrics.height)
+            return AnyView(v.padding(.horizontal, YUECapsuleMetrics.hPadding)
+                .frame(maxWidth: .infinity, minHeight: YUECapsuleMetrics.height, maxHeight: YUECapsuleMetrics.height))
         }
     }
 
-    @ViewBuilder private var background: some View {
-        if glass {
-            Color.clear.glass(in: Capsule(), tint: fill)
-        } else {
-            Capsule().fill(fill)
-        }
+    private var background: AnyView {
+        if glass { return AnyView(Color.clear.glass(in: Capsule(), tint: fill)) }
+        return AnyView(Capsule().fill(fill))
     }
 }
 

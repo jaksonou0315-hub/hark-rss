@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - 书与章节
 
-struct YUEChapter: Identifiable, Hashable, Codable {
+struct YUEChapter: Identifiable, Hashable, Codable, Sendable {   // 961 Sendable 钉死不靠隐式推断
     var id: Int
     var title: String
     var text: String              // TXT 正文；EPUB 为该章纯文本（听书 / 搜索 / 字数）；PDF 为空
@@ -51,7 +51,7 @@ enum YUEBookFormat: String, Codable, CaseIterable, Sendable {
     }
 }
 
-struct YUEBook: Identifiable, Hashable, Codable {
+struct YUEBook: Identifiable, Hashable, Codable, Sendable {   // 961 同上
     var id: UUID = UUID()
     var title: String
     var author: String
@@ -141,7 +141,7 @@ struct YUEHighlight: Identifiable, Hashable, Codable {
 }
 
 /// 阅读进度：第几章 + 章内位置（0...1）；PDF 的 chapter 为页码
-struct YUEProgress: Codable, Hashable {
+struct YUEProgress: Codable, Hashable, Sendable {   // 961 同上
     var chapter: Int = 0
     var offset: Double = 0
     var lastRead: Date? = nil

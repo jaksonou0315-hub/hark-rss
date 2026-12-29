@@ -375,21 +375,28 @@ enum YUEBridge {
 
 // MARK: - 阅读器前的下载 / 解析（只有还没打开过的网盘书会看到）
 
-struct YUEBridgeGate<Content: View>: View {
+// 961 frontend 崩溃避让：Gate 去泛型（唯一调用方本就传 AnyView）、状态枚举移文件作用域、
+// 进度改 @MainActor 盒子（闭包只捕获盒引用，不再捕获 Binding/@State）、
+// task 提根部、删 if true 条件内容。功能/文案/布局不变。
+private enum YUEGateState961 { case ready(YUEBook), empty, loading }
+
+@MainActor
+private final class YUEProgressBox961: ObservableObject {
+    @Published var value: Double? = nil
+}
+
+struct YUEBridgeGate: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.dismiss) private var dismiss
     let book: YUEBook
-    let content: (YUEBook) -> Content
+    let content: (YUEBook) -> AnyView
     @State private var ready: YUEBook?
     @State private var failure: String?
-    @State private var progress937: Double? = nil
+    @StateObject private var progressBox961 = YUEProgressBox961()
     @State private var attempt937 = 0
     @State private var cancelled937 = false
 
-    // 957 swift-frontend 在原 body 条件链推断 Never 崩溃：状态先算成枚举，body 只 switch 返回 AnyView
-    // 958 body 类型写死 AnyView（不再 some View 推断）
-    private enum GateState957 { case ready(YUEBook), empty, loading }
-    private var state957: GateState957 {
+    private var state961: YUEGateState961 {
         if let ready { return .ready(ready) }
         if !YUEBridge.needsOpen(book.id) {
             if let b = library.books.first(where: { $0.id == book.id }),
@@ -402,10 +409,14 @@ struct YUEBridgeGate<Content: View>: View {
     }
 
     var body: AnyView {
-        switch state957 {
-        case .ready(let b): return AnyView(content(b))
+        AnyView(content961.task(id: attempt937) { await load961() })
+    }
+
+    private var content961: AnyView {
+        switch state961 {
+        case .ready(let b): return content(b)
         case .empty: return AnyView(emptyView957)
-        case .loading: return AnyView(loadingView957)
+        case .loading: return loadingView957
         }
     }
 
@@ -421,7 +432,6 @@ struct YUEBridgeGate<Content: View>: View {
         .background(Color(.systemBackground).ignoresSafeArea())
     }
 
-    // 959 frontend 崩溃 426/463：失败/下载拆显式 AnyView，progress 闭包显式类型+MainActor
     private var loadingView957: AnyView {
         if let failure { return AnyView(failureView959(failure)) }
         return AnyView(downloadingView959)
@@ -429,17 +439,13 @@ struct YUEBridgeGate<Content: View>: View {
 
     private func failureView959(_ message: String) -> some View {
         VStack(spacing: 16) {
-            if true {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)
-                Text(message).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                HStack(spacing: 20) {
-                    Button("重试") {
-                        failure = nil; cancelled937 = false; progress937 = nil; attempt937 += 1
-                    }
-                    Button("关闭") { dismiss() }
-                }
-                .font(.system(size: 15))
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)
+            Text(message).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            HStack(spacing: 20) {
+                Button("重试") { retry961() }
+                Button("关闭") { dismiss() }
             }
+            .font(.system(size: 15))
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -449,24 +455,34 @@ struct YUEBridgeGate<Content: View>: View {
 
     private var downloadingView959: some View {
         VStack(spacing: 16) {
-            if true {
-                ProgressView(value: progress937)
-                    .frame(width: 220)
-                Text(progress937.map { "正在下载《\(book.title)》… \(Int($0 * 100))%" }
-                     ?? "正在打开《\(book.title)》…")
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
-                Button("取消下载") {
-                    cancelled937 = true
-                    YUEBridge.cancelOpen937(book.id)
-                }
-                .font(.system(size: 15))
+            ProgressView(value: progressBox961.value)
+                .frame(width: 220)
+            Text(downloadLabel961)
+                .font(.system(size: 13)).foregroundStyle(.secondary)
+            Button("取消下载") {
+                cancelled937 = true
+                YUEBridge.cancelOpen937(book.id)
             }
+            .font(.system(size: 15))
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground).ignoresSafeArea())
         .overlay(alignment: .topLeading) { closeButton959 }
-        .task(id: attempt937) { await load959() }
+    }
+
+    private var downloadLabel961: String {
+        if let v = progressBox961.value {
+            return "正在下载《\(book.title)》… \(Int(v * 100))%"
+        }
+        return "正在打开《\(book.title)》…"
+    }
+
+    private func retry961() {
+        failure = nil
+        cancelled937 = false
+        progressBox961.value = nil
+        attempt937 += 1
     }
 
     private var closeButton959: some View {
@@ -482,19 +498,20 @@ struct YUEBridgeGate<Content: View>: View {
     }
 
     @MainActor
-    private func load959() async {
-        guard ready == nil, failure == nil else { return }
-        let progressBinding959: Binding<Double?> = $progress937
-        let onProgress959: @MainActor (Double?) -> Void = { (frac: Double?) in
-            progressBinding959.wrappedValue = frac
+    private func load961() async {
+        guard ready == nil, failure == nil, YUEBridge.needsOpen(book.id) else { return }
+        let box961 = progressBox961
+        let onProgress961: @MainActor (Double?) -> Void = { (frac: Double?) in
+            box961.value = frac
         }
         do {
-            let opened959: YUEBook = try await YUEBridge.open(book.id, onProgress937: onProgress959)
-            ready = opened959
+            let opened961: YUEBook = try await YUEBridge.open(book.id, onProgress937: onProgress961)
+            ready = opened961
         } catch is CancellationError {
             failure = cancelled937 ? "已取消下载。" : "打开已取消。"
         } catch {
-            failure = cancelled937 ? "已取消下载。" : "打开失败：\(error.localizedDescription)"
+            let message961 = cancelled937 ? "已取消下载。" : "打开失败：\(error.localizedDescription)"
+            failure = message961
         }
     }
 }
@@ -545,39 +562,53 @@ struct YUEBridgeReader: View {
     @State private var notFound937 = false   // 937 外书找不到时明说，不白屏、不静默关
     @State private var attempt937 = 0
 
+    // 961 frontend 崩溃避让：整页异构三分支 AnyView 写死（同 Gate 口径），task 闭包只 await 命名函数
     var body: some View {
-        Group {
-            if let book {
-                YUEBookReader(book: book)
-            } else if notFound937 {
-                VStack(spacing: 16) {
-                    Image(systemName: "book.closed").font(.system(size: 34)).foregroundStyle(.secondary)
-                    Text("《\(readBook.title)》已不在阅读库里，可能已被删除或文件源已移除。")
-                        .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    HStack(spacing: 20) {
-                        Button("重试") { notFound937 = false; attempt937 += 1 }
-                        Button("关闭") { dismiss() }
-                    }
-                    .font(.system(size: 15))
-                }
-                .padding(32)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemBackground).ignoresSafeArea())
-            } else {
-                VStack(spacing: 16) {
-                    ProgressView()
-                    Text("正在打开《\(readBook.title)》…").font(.system(size: 13)).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(.systemBackground).ignoresSafeArea())
+        content961
+            .environmentObject(YUEBridge.library)
+            .environmentObject(YUEBridge.stats)
+            .dynamicTypeSize(.large)   // 二级呈现（阅读器）字号锁定
+            .task(id: attempt937) { await loadReader961() }
+    }
+
+    private var content961: AnyView {
+        if let book { return AnyView(YUEBookReader(book: book)) }
+        if notFound937 { return AnyView(notFoundView961) }
+        return AnyView(loadingView961)
+    }
+
+    private var notFoundView961: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "book.closed").font(.system(size: 34)).foregroundStyle(.secondary)
+            Text("《\(readBook.title)》已不在阅读库里，可能已被删除或文件源已移除。")
+                .font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            HStack(spacing: 20) {
+                Button("重试") { notFound937 = false; attempt937 += 1 }
+                Button("关闭") { dismiss() }
             }
+            .font(.system(size: 15))
         }
-        .environmentObject(YUEBridge.library)
-        .environmentObject(YUEBridge.stats)
-        .dynamicTypeSize(.large)   // 二级呈现（阅读器）字号锁定
-        .task(id: attempt937) {
-            guard book == nil else { return }
-            if let b = YUEBridge.book(for: readBook, chapter: chapter) { book = b } else { notFound937 = true }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+
+    private var loadingView961: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+            Text("正在打开《\(readBook.title)》…").font(.system(size: 13)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+    }
+
+    @MainActor
+    private func loadReader961() async {
+        guard book == nil else { return }
+        if let b = YUEBridge.book(for: readBook, chapter: chapter) {
+            book = b
+        } else {
+            notFound937 = true
         }
     }
 }

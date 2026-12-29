@@ -16,7 +16,7 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-@MainActor
+// 961 frontend 崩溃避让：View struct 不再标 @MainActor（body 本就主线程，model 类保留）
 struct YUEEditBookInfoView: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.dismiss) private var dismiss
@@ -425,10 +425,12 @@ struct YUEEditBookInfoView: View {
     }
 
     /// 预览：新图片 / 默认封面 / 当前封面（详情页同款 YUECover）
-    @ViewBuilder private var coverPreview: some View {
+    // 961 frontend 崩溃避让：switch+关联值+嵌套条件不再走 ViewBuilder，AnyView 写死（同 Gate 口径）
+    private var coverPreview: AnyView {
         switch coverChange {
         case .image(let data):
             if let img = UIImage(data: data) {
+                return AnyView(
                 // 621 新图预览同 YUECover .cv：纯图左4右8+内高光+影0/8/16，无书脊渐变
                 Color.clear
                     .overlay(Image(uiImage: img).resizable().scaledToFill())
@@ -439,14 +441,13 @@ struct YUEEditBookInfoView: View {
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 4,
                                                       bottomTrailingRadius: 8, topTrailingRadius: 8, style: .continuous))
                     .shadow(color: Color(red: 60/255, green: 40/255, blue: 20/255).opacity(0.22),
-                            radius: 8, x: 0, y: 8)
-            } else {
-                YUECover(book: previewBook)
+                            radius: 8, x: 0, y: 8))
             }
+            return AnyView(YUECover(book: previewBook))
         case .restoreDefault:
-            YUECover(book: defaultCoverBook)
+            return AnyView(YUECover(book: defaultCoverBook))
         case .unchanged:
-            YUECover(book: previewBook)
+            return AnyView(YUECover(book: previewBook))
         }
     }
 

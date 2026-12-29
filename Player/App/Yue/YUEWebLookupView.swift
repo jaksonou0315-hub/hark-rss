@@ -169,7 +169,7 @@ enum YUEWebBookScraper {
 
 // MARK: - 浏览器页
 
-@MainActor
+// 961 frontend 崩溃避让：View struct 不再标 @MainActor（body 本就主线程，model 类保留）
 struct YUEWebLookupView: View {
     enum Site: String, CaseIterable, Identifiable {
         case douban = "豆瓣", baidu = "百度"
@@ -562,7 +562,6 @@ struct YUEWebLookupWebView: UIViewRepresentable {
 
 // MARK: - 确认面板
 
-@MainActor
 struct YUEWebLookupConfirmView: View {
     let info: YUEWebBookInfo
     let current: YUEWebLookupFill

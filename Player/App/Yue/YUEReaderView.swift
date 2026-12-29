@@ -1202,6 +1202,8 @@ struct YUETOCSheet: View {
     }
 }
 
+#if DEBUG
 #Preview {
     YUEReaderView(book: YUESampleBooks.all[0]).environmentObject(YUELibrary()).environmentObject(YUEReadingStats())
 }
+#endif

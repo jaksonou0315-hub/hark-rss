@@ -7,7 +7,7 @@ struct YUEWiFiTransferView: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.dismiss) private var dismiss
     @State private var copied = false
-    private var server: YUEWiFiTransferServer { YUEWiFiTransferServer.shared }
+    @State private var server = YUEWiFiTransferServer.shared   // 961 @Observable 常规 @State 锚点（原计算属性无 wrapper）
 
     init() {}
 

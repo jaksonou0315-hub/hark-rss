@@ -1569,12 +1569,16 @@ final class MusicStore: ObservableObject {
                 let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) && !coverDir935 && !Self.isAnimatedArtworkName897($0.baseName) }
                 if !vids.isEmpty {
                     let imgs = imageIndex935()
+                    // 961 MV 同名歌词关联：原 MV 入库从不设 t.lyrics、纯 MV 文件夹在 guard audio 前
+                    // 就 continue，同名 .lrc/.ttml 永远加载不到（歌词同音乐口径 914）。同音频口径配对。
+                    let mvLrcs961 = Self.lyricFiles(files)
                     for v in vids {
                         var t = Self.parseMV(v, names: names, rootName: rootName935, rootDir: rootDir935)
                         t.dir = dirKey935
                         t.id = s.id.uuidString + ":" + v.id
                         t.sourceId = s.id
                         t.folderId = folder.id
+                        t.lyrics = Self.lyric(for: v, in: mvLrcs961)
                         if let img = imgs[v.baseName.lowercased()], let c = await saveCover(p, img) { t.cover = c }
                         mvOut.append(t)
                     }

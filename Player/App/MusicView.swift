@@ -3262,14 +3262,20 @@ struct KaraokeLine: View {
 
     var body: some View {
         let cs = chars
+        // 961 逐字歌词视频只亮首字修复：MV 同屏视频表面时 TimelineView 动画调度可能停摆，
+        // 行内只剩首帧（换行靠 MusicClock 本体发布所以行能切、字不跟亮）。
+        // 双驱动兜底：MusicClockView 观察 progress.elapsed（0.25s 必达）包住 TimelineView，
+        // 取两者较大值——停摆时至少 4fps 跟亮，正常时仍 30fps 平滑；字号颜色布局不动。
+        MusicClockView { clockElapsed961 in
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !playing)) { ctx in
-            let t = MusicPlayer.shared.liveTime(ctx.date)
+            let t = max(MusicPlayer.shared.liveTime(ctx.date), clockElapsed961)
             cs.reduce(Text("")) { acc, c in
                 // 每字在自己时长内 smoothstep 渐亮，唱完保持全亮，未唱 0.32
                 let p = min(1, max(0, (t - c.0) / max(0.05, c.1 - c.0)))
                 let eased = p * p * (3 - 2 * p)
                 return acc + Text(c.2).foregroundColor(Color.primary.opacity(base654 + (1 - base654) * eased))
             }
+        }
         }
     }
 }

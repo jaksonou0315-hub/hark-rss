@@ -74,9 +74,11 @@ struct YUELibraryView: View {
         Binding<Bool>(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } })
     }
 
+    // 961 frontend 崩溃避让：整页异构分支 AnyView 写死（同 Gate 口径），布局不变
     var body: some View {
         Group {
             if isPad {
+                AnyView(
                 NavigationSplitView {
                     sidebar
                 } detail: {
@@ -89,10 +91,10 @@ struct YUELibraryView: View {
                     .environment(\.detailZoomNS, zoomNS)
                 }
                 .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 300)   // 927 iPad 侧栏定宽260（原默认占近四成、标题被挤）
-                .environment(\.colorScheme, .light)   // 1.23.444 奶油底配浅色（详情页自带深色覆盖）
+                .environment(\.colorScheme, .light))   // 1.23.444 奶油底配浅色（详情页自带深色覆盖）
             } else {
                 // 1.23.274 iPhone：去掉底部「主页 / 书库」标签，只有主页；主页「书库」排的「显示更多 ›」推入书架页（可返回 / 侧滑返回）
-                phoneStack
+                AnyView(phoneStack)
             }
         }
         .tint(.yueAccent)
@@ -222,9 +224,10 @@ struct YUELibraryView: View {
 
     /// 1.23.258：iPad 保持原样（分类大标题 + 系统 searchable + 工具栏 ＋）；
     /// iPhone 隐藏导航栏（不再显示「书库」二字），顶部固定一行「搜索框 + ＋」，始终可见、不随滚动隐藏。
-    @ViewBuilder private func libraryChrome<V: View>(_ v: V) -> some View {
+    // 961 frontend 崩溃避让：泛型整页条件修饰链 AnyView 写死
+    private func libraryChrome<V: View>(_ v: V) -> AnyView {
         if isPad {
-            v.navigationTitle((shelf ?? .all).rawValue)
+            return AnyView(v.navigationTitle((shelf ?? .all).rawValue)
                 .searchable(text: $query, placement: Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "书名或作者")
                 .tint(.textSelection833)   // 833 搜索框选区深蓝可见
                 .tapBlankDismissKeyboard801()   // 801 点空白收键盘
@@ -232,12 +235,11 @@ struct YUELibraryView: View {
                     // 791 iPad ＋钮与手机同规格玻璃圆钮44（原系统小 plus 图标）
                     Menu { addMenuItems } label: { GlassCircleLabel(systemName: "plus") }
                         .accessibilityLabel("添加书籍")
-                }
-        } else {
-            v.toolbar(.hidden, for: .navigationBar)
-                .scrollDismissesKeyboard(.immediately)
-                .safeAreaInset(edge: .top, spacing: 0) { phoneSearchBar }
+                })
         }
+        return AnyView(v.toolbar(.hidden, for: .navigationBar)
+            .scrollDismissesKeyboard(.immediately)
+            .safeAreaInset(edge: .top, spacing: 0) { phoneSearchBar })
     }
 
     /// iPhone 书库顶栏：44pt 高胶囊搜索框 + 44×44 圆形「＋」
@@ -372,7 +374,7 @@ struct YUELibraryView: View {
         .padding(.top, 8)
     }
 
-    private var gridView: some View {
+    private var gridView: AnyView {   // 961 两支本就 AnyView，返回类型写死
         // 927 iPad 按详情栏实宽算列数（封面目标140、封顶150、间距24）：
         // 原 adaptive 在书少时把列撑宽，2 本书封面巨大只剩2列；改定列数 flexible，
         // 列宽=(宽-间距)/列数 落在124…150，书多书少封面同尺寸。
@@ -582,4 +584,6 @@ extension Color {
     }
 }
 
+#if DEBUG
 #Preview { YUELibraryView().environmentObject(YUELibrary()).environmentObject(YUEReadingStats()) }
+#endif
