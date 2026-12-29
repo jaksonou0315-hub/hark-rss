@@ -331,10 +331,10 @@ struct YUEEPUBReaderView: View {
 
     private var loadErrorLayer958: AnyView {
         // 936 加载失败/无章节：明说原因，关闭与下一章都可达，不再空白卡死
-        guard let loadError936 else { return AnyView(EmptyView()) }
+        guard let loadErrorMsg965 = loadError936 else { return AnyView(EmptyView()) }
         return AnyView(VStack(spacing: 14) {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)
-                Text(loadError936).font(.system(size: 14)).foregroundStyle(.secondary)
+                Text(loadErrorMsg965).font(.system(size: 14)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).padding(.horizontal, 32)
                 HStack(spacing: 12) {
                     Button("关闭") { dismiss() }

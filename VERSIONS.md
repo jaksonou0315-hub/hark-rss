@@ -1,3 +1,6 @@
+## 1.23.965 (1150)
+- 只修编译：964 loadError936 guard let 遮蔽 @State，下一章按钮赋值到 let。改名 loadErrorMsg965。功能设计不变。
+
 ## 1.23.964 (1149)
 - 只修编译：963 frontend 崩 YUEEPUBReaderView loadError opaque。body/各层/chrome/圆钮全改显式 AnyView（loadErrorLayer guard+AnyView），YUEEPUBStyle 拆独立文件 YUEEPUBStyle964.swift。功能设计不变。
 
