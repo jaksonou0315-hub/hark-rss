@@ -1,3 +1,6 @@
+## 1.23.966 (1151)
+- 只修编译：965 error YUEEditBookInfoView:552 onlineSearch958 opaque 无 return（两并列顶层表达式胶囊+副标题）。包 VStack(spacing:0)（原在 spacing:0 VStack 内布局不变）。全工程扫 some View/AnyView 计算属性与函数多顶层表达式同类，仅此一处真阳性（其余三元续行+return、guard+return 合法）。功能设计不变。
+
 ## 1.23.965 (1150)
 - 只修编译：964 loadError936 guard let 遮蔽 @State，下一章按钮赋值到 let。改名 loadErrorMsg965。功能设计不变。
 

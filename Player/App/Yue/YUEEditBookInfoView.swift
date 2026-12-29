@@ -550,6 +550,8 @@ struct YUEEditBookInfoView: View {
     }
 
     private var onlineSearch958: some View {
+        // 966 修 opaque 无 return：原两并列顶层表达式（胶囊+副标题）包 VStack(spacing:0)，原在 spacing:0 的 VStack 内，布局不变
+        VStack(spacing: 0) {
         // 617 包 .srch 搜索胶囊：真实查询词，可改词回车重查
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Self.sub)   // 621 图标18
@@ -574,6 +576,7 @@ struct YUEEditBookInfoView: View {
             .lineLimit(1).minimumScaleFactor(0.8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4).frame(height: 39)
+        }
     }
 
     private var onlineResults958: some View {
