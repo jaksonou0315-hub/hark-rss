@@ -421,11 +421,17 @@ struct YUEBridgeGate<Content: View>: View {
         .background(Color(.systemBackground).ignoresSafeArea())
     }
 
-    private var loadingView957: some View {
+    // 959 frontend 崩溃 426/463：失败/下载拆显式 AnyView，progress 闭包显式类型+MainActor
+    private var loadingView957: AnyView {
+        if let failure { return AnyView(failureView959(failure)) }
+        return AnyView(downloadingView959)
+    }
+
+    private func failureView959(_ message: String) -> some View {
         VStack(spacing: 16) {
-            if let failure {
+            if true {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)
-                Text(failure).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(message).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack(spacing: 20) {
                     Button("重试") {
                         failure = nil; cancelled937 = false; progress937 = nil; attempt937 += 1
@@ -433,7 +439,17 @@ struct YUEBridgeGate<Content: View>: View {
                     Button("关闭") { dismiss() }
                 }
                 .font(.system(size: 15))
-            } else {
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground).ignoresSafeArea())
+        .overlay(alignment: .topLeading) { closeButton959 }
+    }
+
+    private var downloadingView959: some View {
+        VStack(spacing: 16) {
+            if true {
                 ProgressView(value: progress937)
                     .frame(width: 220)
                 Text(progress937.map { "正在下载《\(book.title)》… \(Int($0 * 100))%" }
@@ -449,26 +465,36 @@ struct YUEBridgeGate<Content: View>: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground).ignoresSafeArea())
-        .overlay(alignment: .topLeading) {
-            Button { YUEBridge.cancelOpen937(book.id); dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
-                    .frame(width: 34, height: 34)
-                    .glass(in: Circle(), interactive: true)
-            }
-            .foregroundStyle(.primary)
-            .accessibilityLabel("关闭")
-            .hit44(5)
-            .padding(.horizontal, 16).padding(.top, 6)
+        .overlay(alignment: .topLeading) { closeButton959 }
+        .task(id: attempt937) { await load959() }
+    }
+
+    private var closeButton959: some View {
+        Button { YUEBridge.cancelOpen937(book.id); dismiss() } label: {
+            Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                .frame(width: 34, height: 34)
+                .glass(in: Circle(), interactive: true)
         }
-        .task(id: attempt937) {
-            guard ready == nil, failure == nil else { return }
-            do {
-                ready = try await YUEBridge.open(book.id) { frac in progress937 = frac }
-            } catch is CancellationError {
-                failure = cancelled937 ? "已取消下载。" : "打开已取消。"
-            } catch {
-                failure = cancelled937 ? "已取消下载。" : "打开失败：\(error.localizedDescription)"
-            }
+        .foregroundStyle(.primary)
+        .accessibilityLabel("关闭")
+        .hit44(5)
+        .padding(.horizontal, 16).padding(.top, 6)
+    }
+
+    @MainActor
+    private func load959() async {
+        guard ready == nil, failure == nil else { return }
+        let progressBinding959: Binding<Double?> = $progress937
+        let onProgress959: @MainActor (Double?) -> Void = { (frac: Double?) in
+            progressBinding959.wrappedValue = frac
+        }
+        do {
+            let opened959: YUEBook = try await YUEBridge.open(book.id, onProgress937: onProgress959)
+            ready = opened959
+        } catch is CancellationError {
+            failure = cancelled937 ? "已取消下载。" : "打开已取消。"
+        } catch {
+            failure = cancelled937 ? "已取消下载。" : "打开失败：\(error.localizedDescription)"
         }
     }
 }

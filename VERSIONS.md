@@ -1,3 +1,6 @@
+## 1.23.959 (1144)
+- 只修编译：YUEBridgeGate 426/463 闭包赋值 progress 崩溃重写，失败/下载拆显式 AnyView，progress 闭包显式 Binding/@MainActor 类型，load959 命名函数。功能设计不变。
+
 ## 1.23.958 (1143)
 - 全修攒批不出包：删死代码415行+空桩，拆大body，StudyChrome重载，Binding/三元抽取。
 
