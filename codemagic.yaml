@@ -14,6 +14,7 @@ workflows:
           steps = wf['jobs']['build']['steps']
           env = { 'GITHUB_WORKSPACE' => Dir.pwd, 'GITHUB_ENV' => File.expand_path('github_env.txt') }
           File.write(env['GITHUB_ENV'], '')
+          Dir.chdir('Player')
           steps.each do |s|
             next unless s['run']
             next if s['name'] == 'Show errors'
@@ -31,5 +32,5 @@ workflows:
           end
           RUBY
     artifacts:
-      - HarkPlayer-unsigned.ipa
-      - build.log
+      - Player/HarkPlayer-unsigned.ipa
+      - Player/build.log
