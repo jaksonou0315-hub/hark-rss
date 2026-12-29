@@ -74,6 +74,11 @@ struct EbookDetailView751: View {
     private var pct: Double { min(1, max(0, library.percent(of: current))) }
     private var percent: Int { Int((pct * 100).rounded()) }
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var openChapterErrorBinding958: Binding<Bool> {
+        Binding<Bool>(get: { openChapterError937 != nil }, set: { if !$0 { openChapterError937 = nil } })
+    }
+
     var body: some View {
         let b = current
         ZStack(alignment: .bottom) {
@@ -133,9 +138,7 @@ struct EbookDetailView751: View {
                 .dynamicTypeSize(.large).sheetSize623(.large)
         }
         .task(id: b.id) { await loadFileSize751(b) }
-        .alert("打开失败", isPresented: Binding(
-            get: { openChapterError937 != nil },
-            set: { if !$0 { openChapterError937 = nil } })) {
+        .alert("打开失败", isPresented: openChapterErrorBinding958) {
             Button("好") { openChapterError937 = nil }
         } message: {
             Text(openChapterError937 ?? "")
@@ -355,70 +358,79 @@ struct EbookDetailView751: View {
         let visible = tocExpanded ? Array(b.chapters.enumerated())
                                   : Array(b.chapters.enumerated().prefix(previewChapterCount))
         return VStack(alignment: .leading, spacing: S750(10)) {
-            // 937 目录展开钮：原「共 N 章 ›」是展开钮却看不出、≤3 章点了没反应；
-            // 可展开时文案随状态（共 N 章/收起），不可展开只显文案不挂钮
-            if b.chapters.count > previewChapterCount {
-                DetailHeader751(title: "目录",
-                                trailing: tocExpanded ? "收起" : chapterCountText937(b)) {
-                    withAnimation(.snappy) { tocExpanded.toggle() }
-                }
-            } else {
-                DetailHeader751(title: "目录", trailing: chapterCountText937(b), action: nil)
-            }
-            VStack(spacing: 0) {
-                if b.chapters.isEmpty {
-                    Text(isUnparsedBridge937(b)
-                         ? "这本书还没解析，点下方「开始阅读」打开后会自动生成目录。"
-                         : "这本书没有目录，可点下方按钮开始阅读。")
-                        .font(.system(size: S750(14)))
-                        .foregroundStyle(EbookInk750.secondary)
-                        .padding(.vertical, S750(11))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ForEach(visible, id: \.offset) { i, ch in
-                        Button { openChapter(b, ch) } label: {
-                            HStack(spacing: S750(8)) {
-                                Text(ChapterTitle751.clean(ch.displayTitle491))
-                                    .font(.system(size: S750(15)))
-                                    .foregroundStyle(EbookInk750.primary)
-                                    .lineLimit(1)
-                                Spacer(minLength: S750(8))
-                                if i == currentPos, p.lastRead != nil {
-                                    HStack(spacing: S750(5)) {
-                                        Circle().fill(EbookInk750.accent)
-                                            .frame(width: S750(6), height: S750(6))
-                                        Text("读到这里")
-                                    }
-                                    .font(.system(size: S750(13), weight: .medium))
-                                    .foregroundStyle(EbookInk750.accent)
-                                }
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: S750(12), weight: .semibold))
-                                    .foregroundStyle(EbookInk750.tertiary)
-                            }
-                            .padding(.vertical, S750(11))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(openingChapter937)   // 937 预打开中防连点多章
-                        .opacity(openingChapter937 ? 0.55 : 1)
-                        if i != visible.last?.offset { Divider().overlay(EbookInk750.border) }
-                    }
-                    if b.chapters.count > previewChapterCount {
-                        Divider().overlay(EbookInk750.border)
-                        Button { withAnimation(.snappy) { tocExpanded.toggle() } } label: {
-                            Text(tocExpanded ? "收起章节" : "查看全部 \(b.chapters.count) 章")
-                                .font(.system(size: S750(14), weight: .medium))
-                                .foregroundStyle(EbookInk750.accent)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, S750(12))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(.horizontal, EbookSize750.margin)
+            chapterHeader958(b)
+            chapterList958(b, visible: visible, currentPos: currentPos, p: p)
         }
+    }
+
+    // 958 拆 chapterSection 避 swift-frontend 崩：目录头/列表原样搬出，布局/颜色/功能不变
+    @ViewBuilder private func chapterHeader958(_ b: YUEBook) -> some View {
+        // 937 目录展开钮：原「共 N 章 ›」是展开钮却看不出、≤3 章点了没反应；
+        // 可展开时文案随状态（共 N 章/收起），不可展开只显文案不挂钮
+        if b.chapters.count > previewChapterCount {
+            DetailHeader751(title: "目录",
+                            trailing: tocExpanded ? "收起" : chapterCountText937(b)) {
+                withAnimation(.snappy) { tocExpanded.toggle() }
+            }
+        } else {
+            DetailHeader751(title: "目录", trailing: chapterCountText937(b), action: nil)
+        }
+    }
+
+    private func chapterList958(_ b: YUEBook, visible: [(offset: Int, element: YUEChapter)], currentPos: Int?, p: YUEProgress) -> some View {
+        VStack(spacing: 0) {
+            if b.chapters.isEmpty {
+                Text(isUnparsedBridge937(b)
+                     ? "这本书还没解析，点下方「开始阅读」打开后会自动生成目录。"
+                     : "这本书没有目录，可点下方按钮开始阅读。")
+                    .font(.system(size: S750(14)))
+                    .foregroundStyle(EbookInk750.secondary)
+                    .padding(.vertical, S750(11))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(visible, id: \.offset) { i, ch in
+                    Button { openChapter(b, ch) } label: {
+                        HStack(spacing: S750(8)) {
+                            Text(ChapterTitle751.clean(ch.displayTitle491))
+                                .font(.system(size: S750(15)))
+                                .foregroundStyle(EbookInk750.primary)
+                                .lineLimit(1)
+                            Spacer(minLength: S750(8))
+                            if i == currentPos, p.lastRead != nil {
+                                HStack(spacing: S750(5)) {
+                                    Circle().fill(EbookInk750.accent)
+                                        .frame(width: S750(6), height: S750(6))
+                                    Text("读到这里")
+                                }
+                                .font(.system(size: S750(13), weight: .medium))
+                                .foregroundStyle(EbookInk750.accent)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: S750(12), weight: .semibold))
+                                .foregroundStyle(EbookInk750.tertiary)
+                        }
+                        .padding(.vertical, S750(11))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(openingChapter937)   // 937 预打开中防连点多章
+                    .opacity(openingChapter937 ? 0.55 : 1)
+                    if i != visible.last?.offset { Divider().overlay(EbookInk750.border) }
+                }
+                if b.chapters.count > previewChapterCount {
+                    Divider().overlay(EbookInk750.border)
+                    Button { withAnimation(.snappy) { tocExpanded.toggle() } } label: {
+                        Text(tocExpanded ? "收起章节" : "查看全部 \(b.chapters.count) 章")
+                            .font(.system(size: S750(14), weight: .medium))
+                            .foregroundStyle(EbookInk750.accent)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, S750(12))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, EbookSize750.margin)
     }
 
     private func currentChapterPos(_ b: YUEBook, _ p: YUEProgress) -> Int? {

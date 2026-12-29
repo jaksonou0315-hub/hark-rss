@@ -36,6 +36,11 @@ struct YUEPhoneHome: View {
     static let card612 = Color(red: 0.914, green: 0.863, blue: 0.784)     // #E9DCC8
     static let bg612 = Color(red: 0.957, green: 0.922, blue: 0.867)       // #F4EBDD
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var pendingRemoveBinding958: Binding<Bool> {
+        Binding<Bool>(get: { pendingRemove737 != nil }, set: { if !$0 { pendingRemove737 = nil } })
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             if library.books.isEmpty {
@@ -119,9 +124,7 @@ struct YUEPhoneHome: View {
         // 820 离页不清偏移：推子页胶囊由 atRoot 标记藏、滚动位置保活，
         // 返回时胶囊偏移与滚动位置一致（原 onDisappear 清零致返回胶囊回顶压内容、
         // 滚动一动才跳回）。真退出重进由 ReadingChannel 首次呈现清零、尺寸类切换清零兜底。
-        .alert("从阅读库移除《\(pendingRemove737?.title ?? "")》？", isPresented: Binding(
-            get: { pendingRemove737 != nil },
-            set: { if !$0 { pendingRemove737 = nil } })) {
+        .alert("从阅读库移除《\(pendingRemove737?.title ?? "")》？", isPresented: pendingRemoveBinding958) {
             Button("取消", role: .cancel) { pendingRemove737 = nil }
             Button("移除", role: .destructive) {
                 if let b = pendingRemove737 { library.remove(b) }

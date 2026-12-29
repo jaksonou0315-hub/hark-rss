@@ -33,6 +33,11 @@ struct YUEPDFReaderView: View {
     private var pageCount: Int { document?.pageCount ?? (book.pageCount ?? 0) }
     private var accent: Color { Color.bookAccent(book, dark: theme.isDark) }
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var pageSliderBinding958: Binding<Double> {
+        Binding<Double>(get: { sliderPage937 ?? Double(page) }, set: { sliderPage937 = $0 })
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -134,9 +139,7 @@ struct YUEPDFReaderView: View {
                     HStack(spacing: 12) {
                         Button("上一页") { jump(to: page - 1) }.disabled(page == 0 || loadFailed)
                         // 937 页码滑杆防抖：拖动只预览页码，松手才跳（原逐格跳页+写进度）
-                        Slider(value: Binding(
-                            get: { sliderPage937 ?? Double(page) },
-                            set: { sliderPage937 = $0 }),
+                        Slider(value: pageSliderBinding958,
                             in: 0...Double(max(pageCount - 1, 1)), step: 1,
                             onEditingChanged: { editing in
                                 if !editing, let v = sliderPage937 {

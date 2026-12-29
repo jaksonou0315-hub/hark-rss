@@ -79,6 +79,20 @@ struct YUEEditBookInfoView: View {
     private static let card617 = Color(red: 233/255, green: 220/255, blue: 200/255)
     private static let bg617 = Color(red: 244/255, green: 235/255, blue: 221/255)
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var messageBinding958: Binding<Bool> {
+        Binding<Bool>(get: { message != nil }, set: { if !$0 { message = nil } })
+    }
+
+    // 958 内联 Binding 抽显式类型计算属性（逻辑不变）
+    private var summaryFocusBinding958: Binding<Bool> {
+        Binding<Bool>(get: { focus == .summary },
+                      set: { on in
+                          if on { focus = .summary }
+                          else if focus == .summary { focus = nil }
+                      })
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
             YUEPkg621.pageBackground   // 621 包底 #F4EBDD + 噪点
@@ -116,7 +130,7 @@ struct YUEEditBookInfoView: View {
         }
         // 834 不再监听键盘高度改 @State：长按选字唤起键盘时整页重绘会打掉选区；
         // C路834 底部留白随 focus 有无切换（选字时 focus 已定不切换），无键盘不留340空白
-        .alert("提示", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .alert("提示", isPresented: messageBinding958) {
             Button("好") { message = nil }
         } message: { Text(message ?? "") }
         .sheet(isPresented: $showWebLookup, onDismiss: { source617 = 0 }) {   // 621 关网页回位相册
@@ -355,12 +369,7 @@ struct YUEEditBookInfoView: View {
     // 621 简介横线纸：行高恒 25 与横线对齐（首线距顶 38），横线在编辑器内容层随滚动
     private var summaryCard: some View {
         ZStack(alignment: .topLeading) {
-            RuledSummaryEditor621(text: $summary, focused: Binding(
-                get: { focus == .summary },
-                set: { on in
-                    if on { focus = .summary }
-                    else if focus == .summary { focus = nil }
-                }))
+            RuledSummaryEditor621(text: $summary, focused: summaryFocusBinding958)
             if summary.isEmpty {
                 Text("写几句这本书讲什么…")
                     .font(.system(size: 14.5))
@@ -508,120 +517,137 @@ struct YUEEditBookInfoView: View {
 
     private var onlineSheet: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Text("联网查找").font(YUEPkg621.serif(22)).foregroundStyle(Self.ink)
-                Spacer(minLength: 0)
-                Button { closeOnline() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))
-                        .frame(width: 30, height: 30)
-                        .background { Circle().fill(Self.ink.opacity(0.08)) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("关闭联网查找")
-                .hit44(7)
-            }
-            .padding(.bottom, 14)
-            // 617 包 .srch 搜索胶囊：真实查询词，可改词回车重查
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Self.sub)   // 621 图标18
-                TextField("书名 · 作者", text: $onlineQuery617).tint(.textSelection833)
-                    .tapBlankDismissKeyboard801()   // 801 点空白收键盘
-                    .font(.system(size: 15)).foregroundStyle(Self.ink)
-                    .submitLabel(.search)
-                    .onSubmit { startSearch621(override617: onlineQuery617) }   // 621 查找中改词也重查
-                if !onlineQuery617.isEmpty {
-                    Button { onlineQuery617 = "" } label: {
-                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))   // 809 同上
-                            .frame(width: 18, height: 18)
-                            .background { Circle().fill(Self.ink.opacity(0.18)) }
-                    }
-                    .buttonStyle(.plain).accessibilityLabel("清除搜索").hit44(10)
-                }
-            }
-            .padding(.horizontal, 16).frame(height: 42)
-            .background { Capsule().fill(Self.orange.opacity(0.08)) }   // 621 平面搜索胶囊
-            Text(onlineSubtitle)
-                .font(.system(size: 12.5)).foregroundStyle(Self.sub)
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4).frame(height: 39)
+            onlineHeader958
+            onlineSearch958
 
-            ScrollView(.vertical) {
-                VStack(spacing: 0) {
-                    if searching {
-                        // 617 包骨架行：转圈行 + 三行占位
-                        HStack(spacing: 0) {
-                            ProgressView().tint(Self.orange).frame(width: 16, height: 16).padding(.trailing, 10)
-                            Text("正在查找…").font(.system(size: 16))   // 621 字16
-                                .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 16).frame(height: 52)
-                        ForEach(0..<3, id: \.self) { _ in
-                            Rectangle().fill(Self.ink.opacity(0.08)).frame(height: 1)
-                            HStack(spacing: 12) {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(Self.orange.opacity(0.12)).frame(width: 40, height: 56)
-                                // 621 骨架线宽照包 70%/45%（占文字列宽），首线 mt8
-                                GeometryReader { g in
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        Capsule().fill(Self.orange.opacity(0.12))
-                                            .frame(width: g.size.width * 0.70, height: 11)
-                                            .padding(.top, 8)
-                                        Capsule().fill(Self.orange.opacity(0.12))
-                                            .frame(width: g.size.width * 0.45, height: 11)
-                                    }
-                                }
-                                .frame(height: 38)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 16).padding(.vertical, 10)
-                        }
-                    } else if let searchError933 {
-                        VStack(spacing: 10) {
-                            statusRow("联网查找失败：\(searchError933)。检查网络后重试。", icon: "wifi.slash")
-                            retryOnline933
-                        }
-                    } else if searched && candidates.isEmpty {
-                        VStack(spacing: 10) {
-                            statusRow("没有找到匹配的书目，可以改改书名或作者再试。", icon: "book.closed")
-                            retryOnline933
-                        }
-                    } else {
-                        ForEach(Array(candidates.enumerated()), id: \.element.id) { i, c in
-                            if i > 0 { Rectangle().fill(Self.sep).frame(height: 1).padding(.leading, 16) }
-                            candidateCard(c)
-                        }
-                    }
-                }
-                .yuePkgGroup621()   // 621 包 .grp 平面组卡 + 双影
-            }
-            .scrollIndicators(.hidden)
+            onlineResults958
 
-            Button {
-                closeOnline()
-                Task {
-                    try? await Task.sleep(for: .milliseconds(450))   // 623 等 sheet 收完
-                    source617 = 2
-                    showWebLookup = true
-                }
-            } label: {
-                HStack(spacing: 2) {
-                    Text("没找到想要的？").foregroundStyle(Self.sub)
-                    Text("试试网页查找 ›").fontWeight(.semibold).foregroundStyle(Self.orange)
-                }
-                .font(.system(size: 13.5))
-                .frame(maxWidth: .infinity).frame(height: 40)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 6)
+            onlineWebLookup958
         }
         .padding(.horizontal, 18)
         .padding(.top, 20)
         .padding(.bottom, 20)   // 600 内容底距 20
+    }
+
+    // 958 拆大 onlineSheet 避 swift-frontend 崩：以下各段原样搬出，布局/颜色/功能不变
+    private var onlineHeader958: some View {
+        HStack(spacing: 10) {
+            Text("联网查找").font(YUEPkg621.serif(22)).foregroundStyle(Self.ink)
+            Spacer(minLength: 0)
+            Button { closeOnline() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))
+                    .frame(width: 30, height: 30)
+                    .background { Circle().fill(Self.ink.opacity(0.08)) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭联网查找")
+            .hit44(7)
+        }
+        .padding(.bottom, 14)
+    }
+
+    private var onlineSearch958: some View {
+        // 617 包 .srch 搜索胶囊：真实查询词，可改词回车重查
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 18)).foregroundStyle(Self.sub)   // 621 图标18
+            TextField("书名 · 作者", text: $onlineQuery617).tint(.textSelection833)
+                .tapBlankDismissKeyboard801()   // 801 点空白收键盘
+                .font(.system(size: 15)).foregroundStyle(Self.ink)
+                .submitLabel(.search)
+                .onSubmit { startSearch621(override617: onlineQuery617) }   // 621 查找中改词也重查
+            if !onlineQuery617.isEmpty {
+                Button { onlineQuery617 = "" } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))   // 809 同上
+                        .frame(width: 18, height: 18)
+                        .background { Circle().fill(Self.ink.opacity(0.18)) }
+                }
+                .buttonStyle(.plain).accessibilityLabel("清除搜索").hit44(10)
+            }
+        }
+        .padding(.horizontal, 16).frame(height: 42)
+        .background { Capsule().fill(Self.orange.opacity(0.08)) }   // 621 平面搜索胶囊
+        Text(onlineSubtitle)
+            .font(.system(size: 12.5)).foregroundStyle(Self.sub)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4).frame(height: 39)
+    }
+
+    private var onlineResults958: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 0) {
+                if searching {
+                    // 617 包骨架行：转圈行 + 三行占位
+                    HStack(spacing: 0) {
+                        ProgressView().tint(Self.orange).frame(width: 16, height: 16).padding(.trailing, 10)
+                        Text("正在查找…").font(.system(size: 16))   // 621 字16
+                            .foregroundStyle(Color(red: 125/255, green: 106/255, blue: 87/255))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16).frame(height: 52)
+                    ForEach(0..<3, id: \.self) { _ in
+                        Rectangle().fill(Self.ink.opacity(0.08)).frame(height: 1)
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Self.orange.opacity(0.12)).frame(width: 40, height: 56)
+                            // 621 骨架线宽照包 70%/45%（占文字列宽），首线 mt8
+                            GeometryReader { g in
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Capsule().fill(Self.orange.opacity(0.12))
+                                        .frame(width: g.size.width * 0.70, height: 11)
+                                        .padding(.top, 8)
+                                    Capsule().fill(Self.orange.opacity(0.12))
+                                        .frame(width: g.size.width * 0.45, height: 11)
+                                }
+                            }
+                            .frame(height: 38)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                    }
+                } else if let searchError933 {
+                    VStack(spacing: 10) {
+                        statusRow("联网查找失败：\(searchError933)。检查网络后重试。", icon: "wifi.slash")
+                        retryOnline933
+                    }
+                } else if searched && candidates.isEmpty {
+                    VStack(spacing: 10) {
+                        statusRow("没有找到匹配的书目，可以改改书名或作者再试。", icon: "book.closed")
+                        retryOnline933
+                    }
+                } else {
+                    ForEach(Array(candidates.enumerated()), id: \.element.id) { i, c in
+                        if i > 0 { Rectangle().fill(Self.sep).frame(height: 1).padding(.leading, 16) }
+                        candidateCard(c)
+                    }
+                }
+            }
+            .yuePkgGroup621()   // 621 包 .grp 平面组卡 + 双影
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private var onlineWebLookup958: some View {
+        Button {
+            closeOnline()
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))   // 623 等 sheet 收完
+                source617 = 2
+                showWebLookup = true
+            }
+        } label: {
+            HStack(spacing: 2) {
+                Text("没找到想要的？").foregroundStyle(Self.sub)
+                Text("试试网页查找 ›").fontWeight(.semibold).foregroundStyle(Self.orange)
+            }
+            .font(.system(size: 13.5))
+            .frame(maxWidth: .infinity).frame(height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 6)
     }
 
     // 621 副题文案照包恒定，不随查找状态变

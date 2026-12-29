@@ -206,6 +206,11 @@ struct YUEWebLookupView: View {
 
     // 617 网页查找整页（包 5.html）：底 #F4EBDD、取消/题18衬线/后退刷新、
     // 豆瓣百度 seg、搜索胶囊42、网页卡圆角16、底部悬浮读取条68；抓取确认功能不变。
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var noticeBinding958: Binding<Bool> {
+        Binding<Bool>(get: { notice != nil }, set: { if !$0 { notice = nil } })
+    }
+
     var body: some View {
         GeometryReader { geo in
             // 621 网页卡高 540，小屏封顶可用高（固定头尾+内距共 266）
@@ -246,7 +251,7 @@ struct YUEWebLookupView: View {
             .dynamicTypeSize(.large)
             .sheetSize623(.fixed)   // 623 固定62%可上拉large
         }
-        .alert("提示", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+        .alert("提示", isPresented: noticeBinding958) {
             Button("好") { notice = nil }
         } message: { Text(notice ?? "") }
     }
@@ -586,6 +591,11 @@ struct YUEWebLookupConfirmView: View {
         _pick = State(initialValue: p)
     }
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var noticeBinding958: Binding<Bool> {
+        Binding<Bool>(get: { notice != nil }, set: { if !$0 { notice = nil } })
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -627,7 +637,7 @@ struct YUEWebLookupConfirmView: View {
                     }
                 }
             }
-            .alert("提示", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            .alert("提示", isPresented: noticeBinding958) {
                 Button("好") { notice = nil }
             } message: { Text(notice ?? "") }
         }

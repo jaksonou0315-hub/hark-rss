@@ -133,162 +133,41 @@ struct YUEEPUBReaderView: View {
                   letterSpacing: letterSpacing, margin: pageMargin, paged: mode == .page)
     }
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var externalURLBinding958: Binding<Bool> {
+        Binding<Bool>(get: { externalURL937 != nil }, set: { if !$0 { externalURL937 = nil } })
+    }
+
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var chapterSliderBinding958: Binding<Double> {
+        Binding<Double>(get: { sliderChapter937 ?? Double(chapter) }, set: { sliderChapter937 = $0 })
+    }
+
     var body: some View {
         ZStack {
             theme.bg.ignoresSafeArea()
-            if ready {
-                YUEEPUBWebView(book: book, chapter: chapter, startRatio: startRatio, findText: findText,
-                            jumpToken: jumpToken, style: style, conversion: conversion, anchor937: anchor937,
-                            highlights851: (library.highlights[book.id] ?? []).filter { $0.chapter == chapter },
-                            followText851: narrator.isActive ? narrator.current.replacingOccurrences(of: "\u{2029}", with: "") : "",
-                            followStyle851: followStyle851,
-                            onTapCenter: { lastActive937 = .now; chrome.toggle() },
-                            onScroll: { c, ratio in
-                                currentRatio851 = ratio
-                                // 937 打开不顶最近：停在恢复位置不写，真滚动/翻页后才写
-                                if moved937 || c != restoredChapter937 || abs(ratio - restoredOffset937) >= 0.02 {
-                                    moved937 = true
-                                    lastActive937 = .now
-                                    library.update(book, chapter: c, offset: ratio)
-                                }
-                            },
-                            onReachEnd: { c in
-                                // 937 跳末章/打开即在章末不假读完
-                                if c == book.chapters.count - 1 && moved937 && !suppressFinished937 {
-                                    stats.markFinished(book)
-                                }
-                            },
-                            onPrevChapter: { if chapter > 0 { go(to: chapter - 1, atEnd: mode == .page) } },
-                            onNextChapter: {
-                                if chapter + 1 < book.chapters.count { go(to: chapter + 1) }
-                                else if chapter == book.chapters.count - 1 {
-                                    suppressFinished937 = false   // 937 在末章末尾再翻一页=明确读完
-                                    stats.markFinished(book)
-                                }
-                            },
-                            onOpenChapter: { idx, anchor in go(to: idx, viaJump937: true); anchor937 = anchor },
-                            onExternalLink937: { externalURL937 = $0 },
-                            onNotice937: { showNotice937($0) },
-                            onNonSpine937: { onNonSpine937 = $0 },
-                            onPageInfo937: { pg, pgs in page937 = pg; pages937 = pgs },
-                            onLoadError: { msg941 in
-                                if msg941.isEmpty { loadError936 = nil }
-                                else if pendingGo941 != nil {
-                                    // 941 目标章加载失败：回滚出发章+明说，不落坏进度、不弹死胡同
-                                    let target941 = pendingGo941!.targetChapter
-                                    rollbackGo941()
-                                    showNotice937("第 \(target941 + 1) 章没打开，已回到原来的位置")
-                                } else { loadError936 = msg941 }
-                            },
-                            onLoadSuccess941: { loaded941 in commitGo941(loaded941) },
-                            onHighlight: { c, text in
-                                library.addHighlight(to: book, chapter: c, text: text)
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                            })
-                    .ignoresSafeArea(edges: .bottom)
-            }
+            webLayer958
 
-            // 937 页码页脚（原 EPUB 无页脚）：分页显章内页码，滚动显章号+百分比
-            if ready && !chrome && loadError936 == nil && !book.chapters.isEmpty {
-                VStack {
-                    Spacer()
-                    HStack {
-                        Text(current.displayTitle491).lineLimit(1)
-                        Spacer()
-                        Text(mode == .page && pages937 > 0
-                             ? "第 \(page937) / \(pages937) 页 · 第 \(chapter + 1) / \(book.chapters.count) 章"
-                             : "第 \(chapter + 1) / \(book.chapters.count) 章 · \(Int(currentRatio851 * 100))%")
-                            .monospacedDigit()
-                    }
-                    .font(.caption2).foregroundStyle(theme.fg.opacity(0.45))
-                    .padding(.horizontal, 20).padding(.bottom, 8)
-                }
-                .allowsHitTesting(false)
-            }
+            pageFooter958
 
-            // 937 非 spine 页（脚注/版权页等）返回正文入口，不再进去出不来
-            if onNonSpine937 && loadError936 == nil {
-                VStack {
-                    Spacer()
-                    Button {
-                        onNonSpine937 = false
-                        anchor937 = nil
-                        startRatio = currentRatio851   // 937 回到点脚注前的位置，不回章首
-                        jumpToken += 1   // 强制重载当前章
-                    } label: {
-                        Label("返回正文", systemImage: "arrow.uturn.backward")
-                            .font(.system(size: 14, weight: .semibold))
-                            .padding(.horizontal, 16).frame(height: 38)
-                    }
-                    .glass(in: Capsule(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.35), interactive: true)
-                    .foregroundStyle(theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
-                    .padding(.bottom, 44)
-                }
-            }
+            nonSpineReturn958
 
-            // 937 轻提示（外链/转换失败等明说，不静默）
-            if let notice937 {
-                VStack {
-                    Spacer()
-                    Text(notice937).font(.system(size: 13)).foregroundStyle(theme.fg)
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .glass(in: Capsule(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.35))
-                        .padding(.bottom, 86).padding(.horizontal, 24)
-                }
-                .allowsHitTesting(false).transition(.opacity)
-            }
+            noticeLayer958
 
             if chrome { chromeOverlay.transition(.opacity) }
 
-            // 936 加载失败/无章节：明说原因，关闭与下一章都可达，不再空白卡死
-            if let loadError936 {
-                VStack(spacing: 14) {
-                    Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)
-                    Text(loadError936).font(.system(size: 14)).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center).padding(.horizontal, 32)
-                    HStack(spacing: 12) {
-                        Button("关闭") { dismiss() }
-                        if chapter + 1 < book.chapters.count {
-                            Button("下一章") { loadError936 = nil; go(to: chapter + 1) }
-                        }
-                    }
-                    .font(.system(size: 15, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(theme.bg.ignoresSafeArea())
-            }
+            loadErrorLayer958
 
-            if narrator.isActive && !chrome {
-                VStack { Spacer(); YUEMiniPlayer(narrator: narrator, chapterTitle: current.displayTitle491) { showListen = true } }
-                    .padding(.bottom, 28)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            miniPlayerLayer958
         }
-        .onAppear {
-            migrateFormatPrefs937()
-            if !didRestore937 { didRestore937 = true; restore() }
-            // 936 打开先亮工具栏 2.5 秒让退出钮可达（封面页点按曾唤不出、用户以为没法退出），之后自动收起
-            chrome = true
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
-                if !showTOC && !showSettings && !showSearch && !showNotes && !showListen { chrome = false }
-            }
-        }
+        .onAppear { onAppear958() }
         .statusBarHidden(!chrome)
         .tint(accent)
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .animation(.easeOut(duration: 0.2), value: chrome)
         .animation(.easeOut(duration: 0.25), value: narrator.isActive)
         .background {
-            Group {
-                Button("") { toggleBookmark() }.keyboardShortcut("b")
-                Button("") { showTOC = true; chrome = true }.keyboardShortcut("t")
-                Button("") { showSearch = true }.keyboardShortcut("f")
-                Button("") { startListening() }.keyboardShortcut("l")
-                Button("") { fontSize = min(30, fontSize + 1) }.keyboardShortcut("+")
-                Button("") { fontSize = max(14, fontSize - 1) }.keyboardShortcut("-")
-                Button("") { chrome = false }.keyboardShortcut(.escape, modifiers: [])
-            }
+            shortcutButtons958
             .opacity(0).allowsHitTesting(false)
         }
         .sheet(isPresented: $showListen) {
@@ -297,39 +176,18 @@ struct YUEEPUBReaderView: View {
                 .sheetSize623(.fixed)   // 623 固定62%可上拉large
         }
         .sheet(isPresented: $showSearch) {
-            YUEBookSearchSheet(book: book) { hit in
-                // 937 定位失败明说：章号越界/锚点不在本章正文就报失败，搜索页弹窗不关
-                guard book.chapters.indices.contains(hit.chapter) else { return false }
-                let anchorText937 = hit.anchor.trimmingCharacters(in: .whitespaces)
-                let chapterText937 = book.chapters[hit.chapter].text
-                guard !anchorText937.isEmpty,
-                      chapterText937.contains(String(anchorText937.prefix(8))) else { return false }
-                go(to: hit.chapter, viaJump937: true, find941: anchorText937)   // 941 同 go 事务：加载失败回滚
-                return true
-            }
+            YUEBookSearchSheet(book: book) { hit in searchHit958(hit) }
             .dynamicTypeSize(.large)
         }
         .sheet(isPresented: $showNotes) {
-            YUENotesSheet(book: book) { h in
-                // 937 笔记跳原文：章号防护 + 短键定位（长句跨节点 window.find 易不中）
-                guard book.chapters.indices.contains(h.chapter) else { return }
-                go(to: h.chapter, viaJump937: true,
-                   find941: String((h.text.components(separatedBy: "\n").first ?? h.text)
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "\u{3000} \t")).prefix(12)))   // 941 同 go 事务
-            }
+            YUENotesSheet(book: book) { h in noteGo958(h) }
             .dynamicTypeSize(.large)
         }
-        .onReceive(tick) { _ in
-            // 937 挂机不计时：前台且 3 分钟内有操作才记；听书播放中照记
-            if narrator.isPlaying || (scenePhase == .active && Date.now.timeIntervalSince(lastActive937) < 180) {
-                stats.add(seconds: 15)
-            }
-        }
+        .onReceive(tick) { _ in tick958() }
         .onChange(of: fontSize) { _, _ in scheduleStyle937() }
         .onChange(of: lineSpacing) { _, _ in scheduleStyle937() }
         // 937 外链明说再打开（原点外链静默无反应像假钮）
-        .confirmationDialog("打开外部链接？", isPresented: Binding(
-            get: { externalURL937 != nil }, set: { if !$0 { externalURL937 = nil } }),
+        .confirmationDialog("打开外部链接？", isPresented: externalURLBinding958,
             titleVisibility: .visible) {
             Button("打开") {
                 if let u = externalURL937 { UIApplication.shared.open(u) }
@@ -340,12 +198,210 @@ struct YUEEPUBReaderView: View {
             Text(externalURL937?.absoluteString ?? "")
         }
         .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) } // 491 锁屏章节名同样清理
-        .onDisappear {
-            styleTask937?.cancel()
-            noticeTask937?.cancel()
-            pendingGoTask941?.cancel()
-            if narrator.isActive { library.update(book, chapter: chapter, offset: currentRatio851) }
-            narrator.stop()   // 937 关阅读器必停听书
+        .onDisappear { onDisappear958() }
+    }
+
+    private func onAppear958() {
+        migrateFormatPrefs937()
+        if !didRestore937 { didRestore937 = true; restore() }
+        // 936 打开先亮工具栏 2.5 秒让退出钮可达（封面页点按曾唤不出、用户以为没法退出），之后自动收起
+        chrome = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !showTOC && !showSettings && !showSearch && !showNotes && !showListen { chrome = false }
+        }
+    }
+
+    private func searchHit958(_ hit: YUESearchHit) -> Bool {
+            // 937 定位失败明说：章号越界/锚点不在本章正文就报失败，搜索页弹窗不关
+            guard book.chapters.indices.contains(hit.chapter) else { return false }
+            let anchorText937 = hit.anchor.trimmingCharacters(in: .whitespaces)
+            let chapterText937 = book.chapters[hit.chapter].text
+            guard !anchorText937.isEmpty,
+                  chapterText937.contains(String(anchorText937.prefix(8))) else { return false }
+            go(to: hit.chapter, viaJump937: true, find941: anchorText937)   // 941 同 go 事务：加载失败回滚
+            return true
+    }
+
+    private func noteGo958(_ h: YUEHighlight) {
+            // 937 笔记跳原文：章号防护 + 短键定位（长句跨节点 window.find 易不中）
+            guard book.chapters.indices.contains(h.chapter) else { return }
+            go(to: h.chapter, viaJump937: true,
+               find941: String((h.text.components(separatedBy: "\n").first ?? h.text)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\u{3000} \t")).prefix(12)))   // 941 同 go 事务
+    }
+
+    private func tick958() {
+        // 937 挂机不计时：前台且 3 分钟内有操作才记；听书播放中照记
+        if narrator.isPlaying || (scenePhase == .active && Date.now.timeIntervalSince(lastActive937) < 180) {
+            stats.add(seconds: 15)
+        }
+    }
+
+    private func onDisappear958() {
+        styleTask937?.cancel()
+        noticeTask937?.cancel()
+        pendingGoTask941?.cancel()
+        if narrator.isActive { library.update(book, chapter: chapter, offset: currentRatio851) }
+        narrator.stop()   // 937 关阅读器必停听书
+    }
+
+    // 958 显式类型计算属性（减 webLayer 内联表达式推断，值不变）
+    private var epubHighlights958: [YUEHighlight] {
+        (library.highlights[book.id] ?? []).filter { $0.chapter == chapter }
+    }
+    private var epubFollowText958: String {
+        narrator.isActive ? narrator.current.replacingOccurrences(of: "\u{2029}", with: "") : ""
+    }
+
+    // 958 拆大 body 避 swift-frontend 崩：以下各层原样搬出，布局/颜色/功能不变
+    @ViewBuilder private var webLayer958: some View {
+        if ready {
+            YUEEPUBWebView(book: book, chapter: chapter, startRatio: startRatio, findText: findText,
+                        jumpToken: jumpToken, style: style, conversion: conversion, anchor937: anchor937,
+                        highlights851: epubHighlights958,
+                        followText851: epubFollowText958,
+                        followStyle851: followStyle851,
+                        onTapCenter: { lastActive937 = .now; chrome.toggle() },
+                        onScroll: { c, ratio in
+                            currentRatio851 = ratio
+                            // 937 打开不顶最近：停在恢复位置不写，真滚动/翻页后才写
+                            if moved937 || c != restoredChapter937 || abs(ratio - restoredOffset937) >= 0.02 {
+                                moved937 = true
+                                lastActive937 = .now
+                                library.update(book, chapter: c, offset: ratio)
+                            }
+                        },
+                        onReachEnd: { c in
+                            // 937 跳末章/打开即在章末不假读完
+                            if c == book.chapters.count - 1 && moved937 && !suppressFinished937 {
+                                stats.markFinished(book)
+                            }
+                        },
+                        onPrevChapter: { if chapter > 0 { go(to: chapter - 1, atEnd: mode == .page) } },
+                        onNextChapter: {
+                            if chapter + 1 < book.chapters.count { go(to: chapter + 1) }
+                            else if chapter == book.chapters.count - 1 {
+                                suppressFinished937 = false   // 937 在末章末尾再翻一页=明确读完
+                                stats.markFinished(book)
+                            }
+                        },
+                        onOpenChapter: { idx, anchor in go(to: idx, viaJump937: true); anchor937 = anchor },
+                        onExternalLink937: { externalURL937 = $0 },
+                        onNotice937: { showNotice937($0) },
+                        onNonSpine937: { onNonSpine937 = $0 },
+                        onPageInfo937: { pg, pgs in page937 = pg; pages937 = pgs },
+                        onLoadError: { msg941 in
+                            if msg941.isEmpty { loadError936 = nil }
+                            else if pendingGo941 != nil {
+                                // 941 目标章加载失败：回滚出发章+明说，不落坏进度、不弹死胡同
+                                let target941 = pendingGo941!.targetChapter
+                                rollbackGo941()
+                                showNotice937("第 \(target941 + 1) 章没打开，已回到原来的位置")
+                            } else { loadError936 = msg941 }
+                        },
+                        onLoadSuccess941: { loaded941 in commitGo941(loaded941) },
+                        onHighlight: { c, text in
+                            library.addHighlight(to: book, chapter: c, text: text)
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        })
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    @ViewBuilder private var pageFooter958: some View {
+        // 937 页码页脚（原 EPUB 无页脚）：分页显章内页码，滚动显章号+百分比
+        if ready && !chrome && loadError936 == nil && !book.chapters.isEmpty {
+            VStack {
+                Spacer()
+                HStack {
+                    Text(current.displayTitle491).lineLimit(1)
+                    Spacer()
+                    Text(mode == .page && pages937 > 0
+                         ? "第 \(page937) / \(pages937) 页 · 第 \(chapter + 1) / \(book.chapters.count) 章"
+                         : "第 \(chapter + 1) / \(book.chapters.count) 章 · \(Int(currentRatio851 * 100))%")
+                        .monospacedDigit()
+                }
+                .font(.caption2).foregroundStyle(theme.fg.opacity(0.45))
+                .padding(.horizontal, 20).padding(.bottom, 8)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var nonSpineReturn958: some View {
+        // 937 非 spine 页（脚注/版权页等）返回正文入口，不再进去出不来
+        if onNonSpine937 && loadError936 == nil {
+            VStack {
+                Spacer()
+                Button {
+                    onNonSpine937 = false
+                    anchor937 = nil
+                    startRatio = currentRatio851   // 937 回到点脚注前的位置，不回章首
+                    jumpToken += 1   // 强制重载当前章
+                } label: {
+                    Label("返回正文", systemImage: "arrow.uturn.backward")
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 16).frame(height: 38)
+                }
+                .glass(in: Capsule(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.35), interactive: true)
+                .foregroundStyle(theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
+                .padding(.bottom, 44)
+            }
+        }
+    }
+
+    @ViewBuilder private var noticeLayer958: some View {
+        // 937 轻提示（外链/转换失败等明说，不静默）
+        if let notice937 {
+            VStack {
+                Spacer()
+                Text(notice937).font(.system(size: 13)).foregroundStyle(theme.fg)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .glass(in: Capsule(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.35))
+                    .padding(.bottom, 86).padding(.horizontal, 24)
+            }
+            .allowsHitTesting(false).transition(.opacity)
+        }
+    }
+
+    @ViewBuilder private var loadErrorLayer958: some View {
+        // 936 加载失败/无章节：明说原因，关闭与下一章都可达，不再空白卡死
+        if let loadError936 {
+            VStack(spacing: 14) {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)
+                Text(loadError936).font(.system(size: 14)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).padding(.horizontal, 32)
+                HStack(spacing: 12) {
+                    Button("关闭") { dismiss() }
+                    if chapter + 1 < book.chapters.count {
+                        Button("下一章") { loadError936 = nil; go(to: chapter + 1) }
+                    }
+                }
+                .font(.system(size: 15, weight: .semibold))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.bg.ignoresSafeArea())
+        }
+    }
+
+    @ViewBuilder private var miniPlayerLayer958: some View {
+        if narrator.isActive && !chrome {
+            VStack { Spacer(); YUEMiniPlayer(narrator: narrator, chapterTitle: current.displayTitle491) { showListen = true } }
+                .padding(.bottom, 28)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private var shortcutButtons958: some View {
+        Group {
+            Button("") { toggleBookmark() }.keyboardShortcut("b")
+            Button("") { showTOC = true; chrome = true }.keyboardShortcut("t")
+            Button("") { showSearch = true }.keyboardShortcut("f")
+            Button("") { startListening() }.keyboardShortcut("l")
+            Button("") { fontSize = min(30, fontSize + 1) }.keyboardShortcut("+")
+            Button("") { fontSize = max(14, fontSize - 1) }.keyboardShortcut("-")
+            Button("") { chrome = false }.keyboardShortcut(.escape, modifiers: [])
         }
     }
 
@@ -379,9 +435,7 @@ struct YUEEPUBReaderView: View {
                     Button("上一章") { if chapter > 0 { go(to: chapter - 1) } }
                         .disabled(chapter == 0)
                     // 937 章节滑杆防抖：拖动只预览，松手才加载目标章（原逐格换章重载 WebView）
-                    Slider(value: Binding(
-                        get: { sliderChapter937 ?? Double(chapter) },
-                        set: { sliderChapter937 = $0 }),
+                    Slider(value: chapterSliderBinding958,
                         in: 0...Double(max(book.chapters.count - 1, 1)), step: 1,
                         onEditingChanged: { editing in
                             if !editing, let v = sliderChapter937 {

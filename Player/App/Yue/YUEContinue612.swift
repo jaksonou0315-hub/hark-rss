@@ -47,6 +47,11 @@ struct YUEContinue612: View {
         }
     }
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var pendingRemoveBinding958: Binding<Bool> {
+        Binding<Bool>(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } })
+    }
+
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
@@ -114,9 +119,7 @@ struct YUEContinue612: View {
         .navigationBarBackButtonHidden(true)
         .environment(\.colorScheme, .light)
         .onAppear { library.objectWillChange.send() }
-        .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: Binding(
-            get: { pendingRemove != nil },
-            set: { if !$0 { pendingRemove = nil } })) {
+        .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: pendingRemoveBinding958) {
             Button("取消", role: .cancel) { pendingRemove = nil }
             Button("移除", role: .destructive) {
                 if let b = pendingRemove { library.remove(b) }

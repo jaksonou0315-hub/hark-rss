@@ -11,11 +11,16 @@ struct YUEWiFiTransferView: View {
 
     init() {}
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var serverRunningBinding958: Binding<Bool> {
+        Binding<Bool>(get: { server.isRunning }, set: { server.toggle($0) })
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Toggle(isOn: Binding(get: { server.isRunning }, set: { server.toggle($0) })) {
+                    Toggle(isOn: serverRunningBinding958) {
                         Label("开启 Wi-Fi 传书", systemImage: "wifi")
                     }
                 }

@@ -61,6 +61,11 @@ struct YUEBookSearchSheet: View {
     @State private var searchSeq937 = 0                              // 937 旧结果序号，过期不回填
     @State private var locateError937: String? = nil
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var locateErrorBinding958: Binding<Bool> {
+        Binding<Bool>(get: { locateError937 != nil }, set: { if !$0 { locateError937 = nil } })
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -101,8 +106,7 @@ struct YUEBookSearchSheet: View {
             // 937 改词重搜（防抖）+ 旧结果立即清除：输入一变旧 hits 就撤下，
             // 不留上一词的结果可点；清空 query 同样清干净不留旧 hits
             .onChange(of: query) { _, _ in scheduleSearch937() }
-            .alert("定位失败", isPresented: Binding(get: { locateError937 != nil },
-                                                  set: { if !$0 { locateError937 = nil } })) {
+            .alert("定位失败", isPresented: locateErrorBinding958) {
                 Button("好") { locateError937 = nil }
             } message: { Text(locateError937 ?? "") }
             .navigationTitle("搜索")

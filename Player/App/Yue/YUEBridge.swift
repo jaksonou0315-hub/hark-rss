@@ -387,6 +387,7 @@ struct YUEBridgeGate<Content: View>: View {
     @State private var cancelled937 = false
 
     // 957 swift-frontend 在原 body 条件链推断 Never 崩溃：状态先算成枚举，body 只 switch 返回 AnyView
+    // 958 body 类型写死 AnyView（不再 some View 推断）
     private enum GateState957 { case ready(YUEBook), empty, loading }
     private var state957: GateState957 {
         if let ready { return .ready(ready) }
@@ -400,7 +401,7 @@ struct YUEBridgeGate<Content: View>: View {
         return .loading
     }
 
-    var body: some View {
+    var body: AnyView {
         switch state957 {
         case .ready(let b): return AnyView(content(b))
         case .empty: return AnyView(emptyView957)

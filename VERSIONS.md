@@ -1,3 +1,6 @@
+## 1.23.958 (1143)
+- 全修攒批不出包：删死代码415行+空桩，拆大body，StudyChrome重载，Binding/三元抽取。
+
 ## 1.23.957 (1142)
 - 957 只修编译：swift-frontend 崩溃 YUEBridgeGate.body Never。重写构造：状态先算 GateState957 枚举、body 只 switch 返回 AnyView、空/加载拆命名子视图、content 去 @ViewBuilder；YUEBookReader switch 三分支显式 AnyView。功能/设计不变。改动 YUEBridge/YUEBookReader/project.yml/VERSIONS.md。未真机验。
 

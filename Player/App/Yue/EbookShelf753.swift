@@ -73,6 +73,32 @@ struct EbookShelfView753: View {
 
     private var isManage: Bool { mode.isShelfManage }
     private var isAllBooks: Bool { mode.isAllBooksPage }  // 779 我的书籍新页面
+    // 958 嵌套三元抽计算属性（值与原三元逐项一致，减 body 推断负担）
+    private var shelfTitle958: String {
+        if isAllBooks { return "我的书籍" }
+        return isManage ? "我的书架" : "我的收藏"
+    }
+    private var shelfSubtitle958: String {
+        if isAllBooks {
+            return selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.shelfBookCount) 本"
+        }
+        if isManage { return "阅读，点亮生活" }
+        return selecting ? "已选 \(selectedBooks.count) 本"
+                         : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序"
+    }
+    private var gridZoomKey958: String {
+        if isAllBooks { return "yallgrid779" }
+        return isManage ? "yshelfgrid625" : "yfavgrid"
+    }
+    private var listZoomKey958: String {
+        if isAllBooks { return "yalllist779" }
+        return isManage ? "yshelflist625" : "yfavlist"
+    }
+    private var emptyHintFallback958: String {
+        if isAllBooks { return "换个筛选看看。" }
+        return isManage ? "换个筛选看看，或点下方「导入书籍」导入新书。"
+                        : "换个时间段看看，或在书架长按一本书收藏。"
+    }
     /// 785 已选按全集（管理页全部书/收藏页全部收藏），不按当前筛选 shown：
     /// 改筛选/排序/网格列表只换可见集，已选计数与删除/取消收藏范围不缩水、不丢。
     private var selectedBooks: [YUEBook] {
@@ -133,6 +159,11 @@ struct EbookShelfView753: View {
             default: return true
             }
         }
+    }
+
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var pendingRemoveBinding958: Binding<Bool> {
+        Binding<Bool>(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } })
     }
 
     var body: some View {
@@ -208,9 +239,7 @@ struct EbookShelfView753: View {
                 setSelecting(false)
             }
         } message: { Text("只从阅读库移除，不删源文件。") }
-        .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: Binding(
-            get: { pendingRemove != nil },
-            set: { if !$0 { pendingRemove = nil } })) {
+        .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: pendingRemoveBinding958) {
             Button("取消", role: .cancel) { pendingRemove = nil }
             Button("移除", role: .destructive) {
                 if let b = pendingRemove { selected.remove(b.id); library.remove(b) }
@@ -472,7 +501,7 @@ struct EbookShelfView753: View {
                         .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel("\(b.title)，\(selected.contains(b.id) ? "已选" : "未选")")
                 } else {
-                    NavigationLink(value: YUEZoom.route(b, isAllBooks ? "yallgrid779" : (isManage ? "yshelfgrid625" : "yfavgrid"))) { shelfItem(b) }
+                    NavigationLink(value: YUEZoom.route(b, gridZoomKey958)) { shelfItem(b) }
                         .buttonStyle(.plain)
                         .lockedContextMenu { bookMenuItems(b) }
                         .accessibilityLabel(b.title)
@@ -502,7 +531,7 @@ struct EbookShelfView753: View {
                         .shadow(color: EbookInk750.shadow, radius: S750(6), y: S750(3))
                 } else {
                     BookCover750(book: b, size: coverSize)
-                        .bookZoomSource(YUEZoom.src(b.id, isAllBooks ? "yallgrid779" : (isManage ? "yshelfgrid625" : "yfavgrid")), corner: 8)
+                        .bookZoomSource(YUEZoom.src(b.id, gridZoomKey958), corner: 8)
                 }
                 if selecting { selectMark(selected.contains(b.id)).padding(S750(6)) }
             }
@@ -540,7 +569,7 @@ struct EbookShelfView753: View {
                         .buttonStyle(.plain)
                         .lockedContextMenu { bookMenuItems(b) }
                 } else {
-                    NavigationLink(value: YUEZoom.route(b, isAllBooks ? "yalllist779" : (isManage ? "yshelflist625" : "yfavlist"))) { listRow(b) }
+                    NavigationLink(value: YUEZoom.route(b, listZoomKey958)) { listRow(b) }
                         .buttonStyle(.plain)
                         .lockedContextMenu { bookMenuItems(b) }
                 }
@@ -650,7 +679,7 @@ struct EbookShelfView753: View {
         if !isManage && library.favoriteBooks.isEmpty {
             return "在书架长按一本书点「收藏」，或进书籍详情点星，这里就会出现。"
         }
-        return isAllBooks ? "换个筛选看看。" : (isManage ? "换个筛选看看，或点下方「导入书籍」导入新书。" : "换个时间段看看，或在书架长按一本书收藏。")
+        return emptyHintFallback958
     }
 
     // MARK: 顶部：798 标题套 StudyHeaderTitle 居中 28（文案/副题原文不变，随内容滚动；
@@ -658,8 +687,8 @@ struct EbookShelfView753: View {
     // 安全区顶为原点，外加安全区高补齐，标题顶=安全区+76、顶栏底=安全区+52。
     private var headerTitle798: some View {
         StudyHeaderTitle(
-            title: isAllBooks ? "我的书籍" : (isManage ? "我的书架" : "我的收藏"),
-            subtitle: isAllBooks ? (selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.shelfBookCount) 本") : (isManage ? "阅读，点亮生活" : (selecting ? "已选 \(selectedBooks.count) 本" : "共 \(library.favoriteBooks.count) 本 · 按收藏时间排序")),
+            title: shelfTitle958,
+            subtitle: shelfSubtitle958,
             centered: true)
         .padding(.top, safeTop798)
     }
@@ -673,7 +702,7 @@ struct EbookShelfView753: View {
                 .frame(width: 48, height: 48)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(EbookInk750.tile))
             VStack(alignment: .leading, spacing: 3) {
-                Text(isAllBooks ? "我的书籍" : (isManage ? "我的书架" : "我的收藏"))
+                Text(shelfTitle958)
                     .font(.system(size: 20, weight: .semibold, design: .serif))
                     .foregroundStyle(EbookInk750.primary)
                 Text(isManage ? "共 \(library.shelfBookCount) 本" : "共 \(library.favoriteBooks.count) 本")
@@ -946,9 +975,14 @@ struct YUEImportHandling: ViewModifier {
         }
     }
 
-    private var failed: Binding<Bool> {
-        Binding(get: { importError != nil || library.importError != nil },
+    private var failed: Binding<Bool> {   // 958 构造器显式 Binding<Bool>（原已抽计算属性）
+        Binding<Bool>(get: { importError != nil || library.importError != nil },
                 set: { if !$0 { importError = nil; library.importError = nil } })
+    }
+
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var importNoticeBinding958: Binding<Bool> {
+        Binding<Bool>(get: { importNotice933 != nil }, set: { if !$0 { importNotice933 = nil } })
     }
 
     private func alerts<V: View>(_ v: V) -> some View {
@@ -957,9 +991,7 @@ struct YUEImportHandling: ViewModifier {
         } message: {
             Text(importError ?? library.importError ?? "")
         }
-        .alert("导入结果", isPresented: Binding(
-            get: { importNotice933 != nil },
-            set: { if !$0 { importNotice933 = nil } })) {
+        .alert("导入结果", isPresented: importNoticeBinding958) {
             Button("好") { importNotice933 = nil }
         } message: { Text(importNotice933 ?? "") }
     }

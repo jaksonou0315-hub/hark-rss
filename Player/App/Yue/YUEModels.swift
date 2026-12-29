@@ -598,11 +598,3 @@ func paginate(_ text: String, size: CGSize, font: YUEReaderFont, fontSize: CGFlo
     }
     return pages.isEmpty ? [""] : pages
 }
-
-/// 当前窗口所在屏幕（替代已弃用的 UIScreen.main）
-@MainActor
-var currentScreen: UIScreen? {
-    UIApplication.shared.connectedScenes
-        .compactMap { $0 as? UIWindowScene }
-        .first { $0.activationState == .foregroundActive }?.screen
-}

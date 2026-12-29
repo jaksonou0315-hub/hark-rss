@@ -59,6 +59,21 @@ struct YUELibraryView: View {
             : base.filter { YUEZhFold.contains([$0.title, $0.author], query: query) }   // 简繁/全半角/标点空格不敏感（1.23.263）
     }
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var importNoticeBinding958: Binding<Bool> {
+        Binding<Bool>(get: { importNotice933 != nil }, set: { if !$0 { importNotice933 = nil } })
+    }
+
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var importErrorBinding958: Binding<Bool> {
+        Binding<Bool>(get: { importError != nil || library.importError != nil }, set: { if !$0 { importError = nil; library.importError = nil } })
+    }
+
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var pendingRemoveBinding958: Binding<Bool> {
+        Binding<Bool>(get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } })
+    }
+
     var body: some View {
         Group {
             if isPad {
@@ -166,19 +181,13 @@ struct YUELibraryView: View {
                 library.importError = nil   // 结果文案已含失败项，不再叠第二个弹窗
                 }
             }
-            .alert("导入结果", isPresented: Binding(
-                get: { importNotice933 != nil },
-                set: { if !$0 { importNotice933 = nil } })) {
+            .alert("导入结果", isPresented: importNoticeBinding958) {
                 Button("好") { importNotice933 = nil }
             } message: { Text(importNotice933 ?? "") }
-            .alert("导入失败", isPresented: Binding(
-                get: { importError != nil || library.importError != nil },
-                set: { if !$0 { importError = nil; library.importError = nil } })) {
+            .alert("导入失败", isPresented: importErrorBinding958) {
                 Button("好") { importError = nil; library.importError = nil }
             } message: { Text(importError ?? library.importError ?? "") }
-            .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: Binding(
-                get: { pendingRemove != nil },
-                set: { if !$0 { pendingRemove = nil } })) {
+            .alert("从阅读库移除《\(pendingRemove?.title ?? "")》？", isPresented: pendingRemoveBinding958) {
                 Button("取消", role: .cancel) { pendingRemove = nil }
                 Button("移除", role: .destructive) {
                     if let b = pendingRemove { library.remove(b) }
@@ -547,21 +556,6 @@ struct YUECover: View {
 }
 
 // MARK: - 阅 背景：1.23.447 随机封面模糊底全清，作者页等背景统一中性深海军蓝（奶油底页面不动，封面本体保留）
-
-/// 旧版随机封面挑选（1.23.447 起背景不再使用，保留 API 兼容；调用它仍会同步解码，新代码不要用）
-@MainActor enum YUERandomBG {
-    private static var picked: URL?
-    private static var unreadable: Set<URL> = []      // 读不出来的封面不再每次重试
-    static func cover(_ books: [YUEBook]) -> UIImage? {
-        if let picked, let b = books.first(where: { $0.coverURL == picked }), let img = YUECoverArt.image(for: b) { return img }
-        let withCover = books.filter { $0.coverURL.map { !unreadable.contains($0) } ?? false }.shuffled()
-        for b in withCover {
-            if let img = YUECoverArt.image(for: b) { picked = b.coverURL; return img }
-            if let u = b.coverURL { unreadable.insert(u) }
-        }
-        return nil
-    }
-}
 
 /// 作者页背景：1.23.447 统一中性深海军蓝渐变（books 参数保留兼容，不再读随机封面）
 struct YUEBackdrop: View {

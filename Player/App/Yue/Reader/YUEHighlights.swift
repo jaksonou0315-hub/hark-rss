@@ -229,6 +229,11 @@ struct YUENotesSheet: View {
         return recentFirst ? list.sorted { $0.createdAt > $1.createdAt } : list
     }
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var exportErrorBinding958: Binding<Bool> {
+        Binding<Bool>(get: { exportError937 != nil }, set: { if !$0 { exportError937 = nil } })
+    }
+
     var body: some View {
         ZStack {
             EbookCreamBackground()
@@ -257,8 +262,7 @@ struct YUENotesSheet: View {
                 }
             }
         }
-        .alert("导出失败", isPresented: Binding(get: { exportError937 != nil },
-                                              set: { if !$0 { exportError937 = nil } })) {
+        .alert("导出失败", isPresented: exportErrorBinding958) {
             Button("好") { exportError937 = nil }
         } message: { Text(exportError937 ?? "") }
         .sheet(item: $editing) { h in YUEHighlightEditorSheet(highlight: h, book: book).dynamicTypeSize(.large).sheetSize623(.large) }

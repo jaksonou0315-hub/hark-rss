@@ -7,13 +7,6 @@ import UniformTypeIdentifiers
 /// iPad 窗口够宽时数值与原来完全一致，观感不变。窄屏时 popover 在 iPhone 上
 /// 适配成底部 sheet，maxWidth 放到窗口宽，内容仍铺满 sheet、不留边。
 /// TXT / EPUB / PDF 三个阅读器共用（EPUB、PDF 在 Reader/ 下同模块引用）。
-enum YUEPopoverCap446 {
-    /// 设置 sheet 初始高度：原 620，小屏按窗高 85% 封顶（不再满屏），大屏仍 620
-    @MainActor static var settingsDetent: CGFloat {
-        min(620, max(300, Device.windowSize.height * 0.85))
-    }
-}
-
 extension View {
     /// idealWidth 传原 idealWidth（原 minWidth 恒为 idealWidth-40），minHeight 传原 minHeight
     @MainActor
@@ -110,6 +103,16 @@ struct YUEReaderView: View {
 
     /// 阅读器内所有强调色跟随本书封面色（夜间自动提亮）
     private var accent: Color { Color.bookAccent(book, dark: theme.isDark) }
+
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var pageTabBinding958: Binding<Int> {
+        Binding<Int>(get: { page / step }, set: { page = $0 * step })
+    }
+
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var chapterSliderBinding958: Binding<Double> {
+        Binding<Double>(get: { sliderChapter937 ?? Double(chapter) }, set: { sliderChapter937 = $0 })
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -253,7 +256,7 @@ struct YUEReaderView: View {
     // MARK: 翻页模式：左 1/3 上一页，右 1/3 下一页，中间呼出菜单；也可左右滑
 
     private var pageReader: some View {
-        TabView(selection: Binding(get: { page / step }, set: { page = $0 * step })) {
+        TabView(selection: pageTabBinding958) {
             ForEach(0..<((pages.count + step - 1) / step), id: \.self) { i in
                 Group {
                     if spread {
@@ -413,9 +416,7 @@ struct YUEReaderView: View {
                     Button("上一章") { if chapter > 0 { go(to: chapter - 1, page: 0) } }
                         .disabled(chapter == 0).hit44(10)   // 663 上一章小字扩命中区
                     // 937 H5 章节滑杆防抖：拖动中只预览目标章，松手才跳（原逐格 go 全章重分页）
-                    Slider(value: Binding(
-                        get: { sliderChapter937 ?? Double(chapter) },
-                        set: { sliderChapter937 = $0 }),
+                    Slider(value: chapterSliderBinding958,
                         in: 0...Double(max(book.chapters.count - 1, 1)), step: 1,
                         onEditingChanged: { editing in
                             if !editing, let v = sliderChapter937 {
@@ -796,112 +797,34 @@ struct YUEReaderSettings: View {
         switch t { case .paper: "标准"; case .sepia: "纸张"; case .mint: "护眼"; case .night: "夜间" }
     }
 
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var fontSliderBinding958: Binding<Double> {
+        Binding<Double>(get: { sliderFont937 ?? fontSize }, set: { sliderFont937 = $0.rounded() })
+    }
+
+    // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
+    private var fontErrorBinding958: Binding<Bool> {
+        Binding<Bool>(get: { fontError != nil }, set: { if !$0 { fontError = nil } })
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 Text("阅读外观").font(.headline).padding(.top, 6)
 
-                block("字号") {
-                    HStack(spacing: 12) {
-                        Text("A").font(.footnote).foregroundStyle(.secondary)
-                        Slider(value: Binding(get: { sliderFont937 ?? fontSize },
-                                              set: { sliderFont937 = $0.rounded() }),
-                               in: 12...36, step: 1,
-                               onEditingChanged: { editing in
-                                   if !editing, let v = sliderFont937 { sliderFont937 = nil; fontSize = v }
-                               })
-                            .tint(Self.sliderRed)
-                        Text("A").font(.title2)
-                        Text("\(Int(sliderFont937 ?? fontSize))").font(.footnote.monospacedDigit()).frame(width: 24)
-                    }
-                    .padding(.horizontal, 12).frame(height: 44)
-                    .background(cardBG, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
+                fontSizeBlock958
 
-                block("主题") {
-                    HStack(spacing: 10) {
-                        ForEach(YUEReaderTheme.allCases) { th in
-                            Button { theme = th } label: {
-                                VStack(spacing: 6) {
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(th.bg)
-                                        .frame(height: 68)
-                                        .overlay(alignment: .topLeading) {
-                                            VStack(alignment: .leading, spacing: 5) {
-                                                Text("山海之间").font(.system(size: 9, weight: .bold)).foregroundStyle(th.fg)
-                                                ForEach(0..<4, id: \.self) { i in
-                                                    Capsule().fill(th.fg.opacity(0.35)).frame(height: 3).padding(.trailing, i == 3 ? 16 : 0)
-                                                }
-                                            }
-                                            .padding(9)
-                                        }
-                                        .overlay {
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .stroke(theme == th ? Self.selectBlue : Color.secondary.opacity(0.3), lineWidth: theme == th ? 2 : 0.7)
-                                        }
-                                    Text(themeTitle(th)).font(.caption.weight(theme == th ? .semibold : .regular))
-                                        .foregroundStyle(theme == th ? Color.primary : Color.secondary)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(theme == th ? .isSelected : [])
-                        }
-                    }
-                }
+                themeBlock958
 
-                block("翻页方式") {
-                    Picker("", selection: $mode) { Text("左右翻页").tag(YUEReadMode.page); Text("上下滚动").tag(YUEReadMode.scroll) }
-                        .pickerStyle(.segmented)
-                }
+                modeBlock958
 
-                block("字体") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            chip("系统", on: font == .system) { font = .system }
-                            chip("宋体", on: font == .serif) { font = .serif }
-                            chip("楷体", on: font == .kai) { font = .kai }
-                            chip("黑体", on: font == .custom && customFontName == Self.heiti) { customFontName = Self.heiti; font = .custom }
-                            ForEach(imported) { f in
-                                chip(f.displayName, on: font == .custom && customFontName == f.name) { customFontName = f.name; font = .custom }
-                                    .contextMenu {
-                                        Button(role: .destructive) { removeFont(f) } label: { Label("删除这个字体", systemImage: "trash") }
-                                    }
-                            }
-                            chip(fontImportBusy881 ? "导入中…" : "＋导入", on: false) {
-                                if !fontImportBusy881 { importingFont = true }
-                            }
-                        }
-                    }
-                }
+                fontBlock958
 
-                HStack(alignment: .top, spacing: 14) {
-                    block("行距") {
-                        Picker("", selection: $lineSpacing) {
-                            Text("紧凑").tag(6.0); Text("标准").tag(10.0); Text("宽松").tag(16.0)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    block("边距") {
-                        Picker("", selection: $pageMargin) {
-                            ForEach(YUEPageMargin.allCases) { Text($0.name).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                }
+                spacingRow958
 
-                block("字间距") {
-                    Picker("", selection: $letterSpacing851) {
-                        ForEach(YUELetterSpacing.allCases) { Text($0.name).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                }
+                letterSpacingBlock958
 
-                // 旧版没有；Yue 唯一的繁简入口，按同样式保留在最后
-                block("繁简") {
-                    Picker("", selection: $conversion) {
-                        ForEach(YUEConversionMode.allCases) { Text($0.displayName).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                }
+                conversionBlock958
             }
             .padding(16)
         }
@@ -910,38 +833,156 @@ struct YUEReaderSettings: View {
         .environment(\.colorScheme, theme.isDark ? .dark : .light)
         .presentationBackground(panelBG)
         .animation(.easeOut(duration: 0.15), value: theme)
-        .fileImporter(isPresented: $importingFont, allowedContentTypes: [.font], allowsMultipleSelection: false) { r in
-            switch r {
-            case .success(let urls):
-                guard let url = urls.first, !fontImportBusy881 else { return }
-                fontImportBusy881 = true
-                // 881 后台导入不冻主线程；安全域访问由 importFont 内部持有，
-                // 这里不能再 defer stop（异步完成前就会放掉）
-                Task { @MainActor in
-                    do {
-                        let entries = try await YUEFontManager.shared.importFontAsync881(from: url)
-                        if let first = entries.first {
-                            imported = YUEFontManager.shared.availableFonts().filter(\.isImported)
-                            customFontName = first.name
-                            font = .custom
-                        } else {
-                            fontError = "\(url.lastPathComponent)：字体文件无法识别"
-                        }
-                    } catch {
-                        // 881 失败报文件名（底层错误已带名，缺了就补上）
-                        let msg = error.localizedDescription
-                        fontError = msg.contains(url.lastPathComponent) ? msg : "\(url.lastPathComponent)：\(msg)"
-                    }
-                    fontImportBusy881 = false
-                }
-            case .failure(let e):
-                // 881 用户取消静默；真失败明说
-                if !isReadingImportCancel881(e) { fontError = "导入失败：\(e.localizedDescription)" }
-            }
-        }
-        .alert("字体导入失败", isPresented: Binding(get: { fontError != nil }, set: { if !$0 { fontError = nil } })) {
+        .fileImporter(isPresented: $importingFont, allowedContentTypes: [.font], allowsMultipleSelection: false) { r in handleFontImport958(r) }
+        .alert("字体导入失败", isPresented: fontErrorBinding958) {
             Button("好") { fontError = nil }
         } message: { Text(fontError ?? "") }
+    }
+
+    private func handleFontImport958(_ r: Result<[URL], Error>) {
+        switch r {
+        case .success(let urls):
+            guard let url = urls.first, !fontImportBusy881 else { return }
+            fontImportBusy881 = true
+            // 881 后台导入不冻主线程；安全域访问由 importFont 内部持有，
+            // 这里不能再 defer stop（异步完成前就会放掉）
+            Task { @MainActor in
+                do {
+                    let entries = try await YUEFontManager.shared.importFontAsync881(from: url)
+                    if let first = entries.first {
+                        imported = YUEFontManager.shared.availableFonts().filter(\.isImported)
+                        customFontName = first.name
+                        font = .custom
+                    } else {
+                        fontError = "\(url.lastPathComponent)：字体文件无法识别"
+                    }
+                } catch {
+                    // 881 失败报文件名（底层错误已带名，缺了就补上）
+                    let msg = error.localizedDescription
+                    fontError = msg.contains(url.lastPathComponent) ? msg : "\(url.lastPathComponent)：\(msg)"
+                }
+                fontImportBusy881 = false
+            }
+        case .failure(let e):
+            // 881 用户取消静默；真失败明说
+            if !isReadingImportCancel881(e) { fontError = "导入失败：\(e.localizedDescription)" }
+        }
+    }
+
+    // 958 拆大 body 避 swift-frontend 崩：设置各区块原样搬出，布局/颜色/功能不变
+    private var fontSizeBlock958: some View {
+        block("字号") {
+            HStack(spacing: 12) {
+                Text("A").font(.footnote).foregroundStyle(.secondary)
+                Slider(value: fontSliderBinding958,
+                       in: 12...36, step: 1,
+                       onEditingChanged: { editing in
+                           if !editing, let v = sliderFont937 { sliderFont937 = nil; fontSize = v }
+                       })
+                    .tint(Self.sliderRed)
+                Text("A").font(.title2)
+                Text("\(Int(sliderFont937 ?? fontSize))").font(.footnote.monospacedDigit()).frame(width: 24)
+            }
+            .padding(.horizontal, 12).frame(height: 44)
+            .background(cardBG, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private var themeBlock958: some View {
+        block("主题") {
+            HStack(spacing: 10) {
+                ForEach(YUEReaderTheme.allCases) { th in
+                    Button { theme = th } label: {
+                        VStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(th.bg)
+                                .frame(height: 68)
+                                .overlay(alignment: .topLeading) {
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text("山海之间").font(.system(size: 9, weight: .bold)).foregroundStyle(th.fg)
+                                        ForEach(0..<4, id: \.self) { i in
+                                            Capsule().fill(th.fg.opacity(0.35)).frame(height: 3).padding(.trailing, i == 3 ? 16 : 0)
+                                        }
+                                    }
+                                    .padding(9)
+                                }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(theme == th ? Self.selectBlue : Color.secondary.opacity(0.3), lineWidth: theme == th ? 2 : 0.7)
+                                }
+                            Text(themeTitle(th)).font(.caption.weight(theme == th ? .semibold : .regular))
+                                .foregroundStyle(theme == th ? Color.primary : Color.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(theme == th ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private var modeBlock958: some View {
+        block("翻页方式") {
+            Picker("", selection: $mode) { Text("左右翻页").tag(YUEReadMode.page); Text("上下滚动").tag(YUEReadMode.scroll) }
+                .pickerStyle(.segmented)
+        }
+    }
+
+    private var fontBlock958: some View {
+        block("字体") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    chip("系统", on: font == .system) { font = .system }
+                    chip("宋体", on: font == .serif) { font = .serif }
+                    chip("楷体", on: font == .kai) { font = .kai }
+                    chip("黑体", on: font == .custom && customFontName == Self.heiti) { customFontName = Self.heiti; font = .custom }
+                    ForEach(imported) { f in
+                        chip(f.displayName, on: font == .custom && customFontName == f.name) { customFontName = f.name; font = .custom }
+                            .contextMenu {
+                                Button(role: .destructive) { removeFont(f) } label: { Label("删除这个字体", systemImage: "trash") }
+                            }
+                    }
+                    chip(fontImportBusy881 ? "导入中…" : "＋导入", on: false) {
+                        if !fontImportBusy881 { importingFont = true }
+                    }
+                }
+            }
+        }
+    }
+
+    private var spacingRow958: some View {
+        HStack(alignment: .top, spacing: 14) {
+            block("行距") {
+                Picker("", selection: $lineSpacing) {
+                    Text("紧凑").tag(6.0); Text("标准").tag(10.0); Text("宽松").tag(16.0)
+                }
+                .pickerStyle(.segmented)
+            }
+            block("边距") {
+                Picker("", selection: $pageMargin) {
+                    ForEach(YUEPageMargin.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+    }
+
+    private var letterSpacingBlock958: some View {
+        block("字间距") {
+            Picker("", selection: $letterSpacing851) {
+                ForEach(YUELetterSpacing.allCases) { Text($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private var conversionBlock958: some View {
+        // 旧版没有；Yue 唯一的繁简入口，按同样式保留在最后
+        block("繁简") {
+            Picker("", selection: $conversion) {
+                ForEach(YUEConversionMode.allCases) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
     }
 
     private func removeFont(_ f: YUEFontEntry) {

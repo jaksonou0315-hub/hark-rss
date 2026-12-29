@@ -169,12 +169,14 @@ struct StudyHeaderTitle: View {
 // MARK: - 页面一行接入
 extension View {
     /// 书房背景页面统一框架：顶栏 + 底部让出底栏 + 隐藏系统导航栏
+    /// 958 泛型默认闭包（= { EmptyView() }）改重载：核心版 center/menu 必传，
+    /// 其余三版显式转发 EmptyView，不再靠默认闭包推断泛型（调用口径不变）。
     func studyChrome<C: View, M: View>(
         onBack: (() -> Void)? = nil,
         showsMenu: Bool = true,
         menuButton: AnyView? = nil,
-        @ViewBuilder center: @escaping () -> C = { EmptyView() },
-        @ViewBuilder menu: @escaping () -> M = { EmptyView() }
+        @ViewBuilder center: @escaping () -> C,
+        @ViewBuilder menu: @escaping () -> M
     ) -> some View {
         self
             // 818 contentMargins 经环境渗入所有后代滚动容器：纵向主滚动吃 110
@@ -187,5 +189,37 @@ extension View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小变
+    }
+
+    /// 958 重载：无 center 无 menu（现全部调用点走此版）
+    func studyChrome(
+        onBack: (() -> Void)? = nil,
+        showsMenu: Bool = true,
+        menuButton: AnyView? = nil
+    ) -> some View {
+        studyChrome(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,
+                    center: { EmptyView() }, menu: { EmptyView() })
+    }
+
+    /// 958 重载：只有 center
+    func studyChrome<C: View>(
+        onBack: (() -> Void)? = nil,
+        showsMenu: Bool = true,
+        menuButton: AnyView? = nil,
+        @ViewBuilder center: @escaping () -> C
+    ) -> some View {
+        studyChrome(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,
+                    center: center, menu: { EmptyView() })
+    }
+
+    /// 958 重载：只有 menu
+    func studyChrome<M: View>(
+        onBack: (() -> Void)? = nil,
+        showsMenu: Bool = true,
+        menuButton: AnyView? = nil,
+        @ViewBuilder menu: @escaping () -> M
+    ) -> some View {
+        studyChrome(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,
+                    center: { EmptyView() }, menu: menu)
     }
 }
