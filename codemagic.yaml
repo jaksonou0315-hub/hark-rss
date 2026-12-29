@@ -1,0 +1,35 @@
+workflows:
+  harkplayer-unsigned:
+    name: HarkPlayer unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+    scripts:
+      - name: Run existing unsigned build steps
+        script: |
+          ruby <<'RUBY'
+          require 'yaml'
+          wf = YAML.load_file('.github/workflows/build-player.yml')
+          steps = wf['jobs']['build']['steps']
+          env = { 'GITHUB_WORKSPACE' => Dir.pwd, 'GITHUB_ENV' => File.expand_path('github_env.txt') }
+          File.write(env['GITHUB_ENV'], '')
+          steps.each do |s|
+            next unless s['run']
+            next if s['name'] == 'Show errors'
+            puts "=== #{s['name']} ==="
+            ok = system(env, 'bash', '-e', '-c', s['run'])
+            File.readlines(env['GITHUB_ENV']).each do |l|
+              k, v = l.chomp.split('=', 2)
+              env[k] = v if k && v
+            end
+            unless ok
+              show = steps.find { |x| x['name'] == 'Show errors' }
+              system(env, 'bash', '-c', show['run']) if show
+              exit 1
+            end
+          end
+          RUBY
+    artifacts:
+      - HarkPlayer-unsigned.ipa
+      - build.log
