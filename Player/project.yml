@@ -27,8 +27,8 @@ settings:
     # Release whole-module frontend peak memory/timeout is prime suspect.
     # Per-file compilation keeps -O, drops WMO peak, parallelizes across files.
     SWIFT_COMPILATION_MODE: incremental
-    MARKETING_VERSION: "1.23.966"
-    CURRENT_PROJECT_VERSION: "1151"
+    MARKETING_VERSION: "1.23.967"
+    CURRENT_PROJECT_VERSION: "1152"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -37,7 +37,8 @@ settings:
     Release:
       # 955: 953/954 BUILD FAILED no error lines; cut optimizer/backend + dsymutil peak.
       # -Osize keeps optimized build, dwarf drops dSYM step, no index store in CI.
-      SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+      SWIFT_OPTIMIZATION_LEVEL: "-Osize"
+      ENABLE_DEBUG_DYLIB: NO
       SWIFT_ENABLE_BATCH_MODE: NO
       DEBUG_INFORMATION_FORMAT: dwarf
       COMPILER_INDEX_STORE_ENABLE: NO

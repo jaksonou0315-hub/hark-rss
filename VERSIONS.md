@@ -1945,3 +1945,5 @@
 - 1.23.961 (1146): 960 frontend仍崩Yue批无error深查全批只修编译+逐字歌词视频修复（用户出包）。Yue三路审计（绑定/result builder宏/YUEBridge）：Gate去泛型content写死AnyView、状态枚举移文件作用域、进度改@MainActor盒子闭包只捕获盒引用、task提根部、删if true；YUEBridgeReader整页三分支AnyView+load命名函数；coverPreview switch关联值、胶囊sized/background、libraryChrome、书库body整页分支、studyGlassContainer全部AnyView写死；删StudyChrome两死泛型重载；删3处View struct @MainActor（model类保留）；YUEBook/Chapter/Progress Sendable钉死；WiFi server改@State锚点；VoicePicker narrator backing直赋；gridView返回AnyView；#Preview DEBUG包裹。不改功能设计布局颜色。逐字歌词：视频当前行只亮首字、换行第二行不跟亮，根因TimelineView动画调度在MV视频表面同屏停摆只剩首帧（换行靠MusicClock本体发布故行能切）；KaraokeLine加MusicClockView双驱动取max(liveTime,elapsed)兜底4fps、正常仍30fps，锁定设计不动。附带MV入库同名.lrc/.ttml关联t.lyrics（原从不关联、纯MV文件夹加载不到）。静态查括号/引用；frontend是否还崩、逐字真机均未验。
 
 - 1.23.962 (1147): 961 frontend仍崩改编译设置避WMO/batch崩（Release -Onone、关batch mode，incremental不变；诊断轮，功能设计不变）。
+
+- 1.23.967 (1152): 966 Build succeeded, Package missing debug.dylib; restore -Osize + ENABLE_DEBUG_DYLIB=NO.
