@@ -1,3 +1,6 @@
+## 1.23.964 (1149)
+- 只修编译：963 frontend 崩 YUEEPUBReaderView loadError opaque。body/各层/chrome/圆钮全改显式 AnyView（loadErrorLayer guard+AnyView），YUEEPUBStyle 拆独立文件 YUEEPUBStyle964.swift。功能设计不变。
+
 ## 1.23.963 (1148)
 - 只修编译：962 frontend 崩溃 pinpoint YUEEPUBReaderView。拆 WKWebView 封装到 YUEEPUBWebView963.swift，13 个内联回调闭包（直接给 @State 赋值）+滑杆/目录/听书闭包全抽命名方法，JS 插值三元预计算。功能设计不变。
 

@@ -6,51 +6,6 @@ import SwiftUI
 import UIKit
 import WebKit
 
-/// 注入到 EPUB 的样式参数（变化时重新注入 CSS，不重新加载）
-struct YUEEPUBStyle: Equatable {
-    var theme: YUEReaderTheme
-    var font: YUEReaderFont
-    var customFontName: String
-    var fontSize: Double
-    var lineSpacing: Double
-    /// 字间距 / 左右边距（2026-12-13）：CSS letter-spacing（em）与 body 左右 padding
-    var letterSpacing: YUELetterSpacing = .standard
-    var margin: YUEPageMargin = .standard
-    /// 1.23.271：「翻页方式」选左右翻页时按屏分栏（CSS 多栏 + 横向分页滚动）；上下滚动保持原样
-    var paged: Bool = false
-
-    var css: String {
-        let ui = font.uiFont(CGFloat(fontSize))
-        let family = "'\(ui.familyName)', '\(ui.fontName)', -apple-system, 'PingFang SC'"
-        let lineHeight = 1.0 + (lineSpacing + fontSize * 0.6) / fontSize
-        return """
-        html,body{background:\(theme.bgCSS) !important;color:\(theme.fgCSS) !important;}
-        body{font-size:\(Int(fontSize))px !important;line-height:\(String(format: "%.2f", lineHeight)) !important;
-        letter-spacing:\(String(format: "%.2f", Double(letterSpacing.em)))em !important;
-        font-family:\(family) !important;padding:56px max(\(Int(margin.points))px, calc((100vw - 680px) / 2)) 96px !important;margin:0 !important;
-        -webkit-text-size-adjust:none;word-wrap:break-word;}
-        p,div,span,li,h1,h2,h3,h4,h5,h6{color:inherit !important;font-family:inherit !important;letter-spacing:inherit !important;}
-        p{margin:0 0 \(Int(lineSpacing + fontSize * 0.4))px 0;text-indent:2em;}
-        img,svg,image{max-width:100% !important;height:auto !important;}
-        a{color:inherit;}
-        """ + (paged ? pagedCSS : "")
-    }
-
-    /// 分页：html 按视口宽度分栏，每栏一屏；上下边距放在 html 上，每页都有
-    private var pagedCSS: String {
-        let pad = "max(\(Int(margin.points))px, calc((100vw - 680px) / 2))"
-        return """
-        html{height:100vh !important;width:100vw !important;margin:0 !important;box-sizing:border-box !important;
-        padding:calc(env(safe-area-inset-top) + 44px) \(pad) calc(env(safe-area-inset-bottom) + 48px) \(pad) !important;
-        -webkit-column-width:calc(100vw - 2 * \(pad)) !important;column-width:calc(100vw - 2 * \(pad)) !important;
-        -webkit-column-gap:calc(2 * \(pad)) !important;column-gap:calc(2 * \(pad)) !important;
-        column-fill:auto !important;overflow-y:hidden !important;}
-        body{padding:0 !important;margin:0 !important;height:auto !important;}
-        img,svg,image{max-height:calc(100vh - 140px) !important;object-fit:contain;break-inside:avoid;}
-        """
-    }
-}
-
 /// 941 一次 go(to:) 的出发快照，加载失败时整组回滚
 private struct PendingGo941 {
     var token: Int
@@ -143,8 +98,8 @@ struct YUEEPUBReaderView: View {
         Binding<Double>(get: { sliderChapter937 ?? Double(chapter) }, set: { sliderChapter937 = $0 })
     }
 
-    var body: some View {
-        ZStack {
+    var body: AnyView {
+        AnyView(ZStack {
             theme.bg.ignoresSafeArea()
             webLayer958
 
@@ -198,7 +153,7 @@ struct YUEEPUBReaderView: View {
             Text(externalURL937?.absoluteString ?? "")
         }
         .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) } // 491 锁屏章节名同样清理
-        .onDisappear { onDisappear958() }
+        .onDisappear { onDisappear958() })
     }
 
     private func onAppear958() {
@@ -255,8 +210,8 @@ struct YUEEPUBReaderView: View {
     }
 
     // 958 拆大 body 避 swift-frontend 崩：以下各层原样搬出，布局/颜色/功能不变
-    @ViewBuilder private var webLayer958: some View {
-        if ready {
+    private var webLayer958: AnyView {
+        if ready { return AnyView(
             YUEEPUBWebView(book: book, chapter: chapter, startRatio: startRatio, findText: findText,
                         jumpToken: jumpToken, style: style, conversion: conversion, anchor937: anchor937,
                         highlights851: epubHighlights958,
@@ -275,8 +230,9 @@ struct YUEEPUBReaderView: View {
                         onLoadError: onLoadError963,
                         onLoadSuccess941: onLoadSuccess963,
                         onHighlight: onHighlight963)
-                .ignoresSafeArea(edges: .bottom)
+                .ignoresSafeArea(edges: .bottom))
         }
+        return AnyView(EmptyView())
     }
 
 
@@ -320,10 +276,10 @@ struct YUEEPUBReaderView: View {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
-    @ViewBuilder private var pageFooter958: some View {
+    private var pageFooter958: AnyView {
         // 937 页码页脚（原 EPUB 无页脚）：分页显章内页码，滚动显章号+百分比
-        if ready && !chrome && loadError936 == nil && !book.chapters.isEmpty {
-            VStack {
+        guard ready && !chrome && loadError936 == nil && !book.chapters.isEmpty else { return AnyView(EmptyView()) }
+        return AnyView(VStack {
                 Spacer()
                 HStack {
                     Text(current.displayTitle491).lineLimit(1)
@@ -336,14 +292,13 @@ struct YUEEPUBReaderView: View {
                 .font(.caption2).foregroundStyle(theme.fg.opacity(0.45))
                 .padding(.horizontal, 20).padding(.bottom, 8)
             }
-            .allowsHitTesting(false)
-        }
+            .allowsHitTesting(false))
     }
 
-    @ViewBuilder private var nonSpineReturn958: some View {
+    private var nonSpineReturn958: AnyView {
         // 937 非 spine 页（脚注/版权页等）返回正文入口，不再进去出不来
-        if onNonSpine937 && loadError936 == nil {
-            VStack {
+        guard onNonSpine937 && loadError936 == nil else { return AnyView(EmptyView()) }
+        return AnyView(VStack {
                 Spacer()
                 Button {
                     onNonSpine937 = false
@@ -358,28 +313,26 @@ struct YUEEPUBReaderView: View {
                 .glass(in: Capsule(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.35), interactive: true)
                 .foregroundStyle(theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
                 .padding(.bottom, 44)
-            }
-        }
+            })
     }
 
-    @ViewBuilder private var noticeLayer958: some View {
+    private var noticeLayer958: AnyView {
         // 937 轻提示（外链/转换失败等明说，不静默）
-        if let notice937 {
-            VStack {
+        guard let notice937 else { return AnyView(EmptyView()) }
+        return AnyView(VStack {
                 Spacer()
                 Text(notice937).font(.system(size: 13)).foregroundStyle(theme.fg)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .glass(in: Capsule(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.35))
                     .padding(.bottom, 86).padding(.horizontal, 24)
             }
-            .allowsHitTesting(false).transition(.opacity)
-        }
+            .allowsHitTesting(false).transition(.opacity))
     }
 
-    @ViewBuilder private var loadErrorLayer958: some View {
+    private var loadErrorLayer958: AnyView {
         // 936 加载失败/无章节：明说原因，关闭与下一章都可达，不再空白卡死
-        if let loadError936 {
-            VStack(spacing: 14) {
+        guard let loadError936 else { return AnyView(EmptyView()) }
+        return AnyView(VStack(spacing: 14) {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 34)).foregroundStyle(.secondary)
                 Text(loadError936).font(.system(size: 14)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).padding(.horizontal, 32)
@@ -392,20 +345,18 @@ struct YUEEPUBReaderView: View {
                 .font(.system(size: 15, weight: .semibold))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(theme.bg.ignoresSafeArea())
-        }
+            .background(theme.bg.ignoresSafeArea()))
     }
 
-    @ViewBuilder private var miniPlayerLayer958: some View {
-        if narrator.isActive && !chrome {
-            VStack { Spacer(); YUEMiniPlayer(narrator: narrator, chapterTitle: current.displayTitle491) { showListen = true } }
+    private var miniPlayerLayer958: AnyView {
+        guard narrator.isActive && !chrome else { return AnyView(EmptyView()) }
+        return AnyView(VStack { Spacer(); YUEMiniPlayer(narrator: narrator, chapterTitle: current.displayTitle491) { showListen = true } }
                 .padding(.bottom, 28)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-        }
+                .transition(.move(edge: .bottom).combined(with: .opacity)))
     }
 
-    private var shortcutButtons958: some View {
-        Group {
+    private var shortcutButtons958: AnyView {
+        AnyView(Group {
             Button("") { toggleBookmark() }.keyboardShortcut("b")
             Button("") { showTOC = true; chrome = true }.keyboardShortcut("t")
             Button("") { showSearch = true }.keyboardShortcut("f")
@@ -413,13 +364,13 @@ struct YUEEPUBReaderView: View {
             Button("") { fontSize = min(30, fontSize + 1) }.keyboardShortcut("+")
             Button("") { fontSize = max(14, fontSize - 1) }.keyboardShortcut("-")
             Button("") { chrome = false }.keyboardShortcut(.escape, modifiers: [])
-        }
+        })
     }
 
     // MARK: 工具栏（与 TXT 阅读器同款：左上圆形关闭 + 居中书名，底部悬浮毛玻璃面板）
 
-    private var chromeOverlay: some View {
-        VStack(spacing: 0) {
+    private var chromeOverlay: AnyView {
+        AnyView(VStack(spacing: 0) {
             ZStack {
                 VStack(spacing: 2) {
                     Text(book.title).font(.system(.subheadline, design: .serif).weight(.semibold))
@@ -489,7 +440,7 @@ struct YUEEPUBReaderView: View {
             .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.22))
             .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
             .padding(.horizontal, 12).padding(.bottom, 8)
-        }
+        })
     }
 
     private func sliderEditing963(_ editing: Bool) {
@@ -506,8 +457,8 @@ struct YUEEPUBReaderView: View {
     }
 
     /// 液态玻璃圆钮；active 时蜜桃色（如已加书签）
-    private func circleButton(_ icon: String, active: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func circleButton(_ icon: String, active: Bool = false, _ action: @escaping () -> Void) -> AnyView {
+        AnyView(Button(action: action) {
             Image(systemName: icon).font(.system(size: 14, weight: .bold))
                 .frame(width: 34, height: 34)
                 .glass(in: Circle(), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(active ? 0.45 : 0.25), interactive: true)
@@ -515,7 +466,7 @@ struct YUEEPUBReaderView: View {
         .foregroundStyle(active ? Color(red: 0.92, green: 0.58, blue: 0.36)
                          : theme.isDark ? .primary : Color(red: 0.30, green: 0.20, blue: 0.12))
         .accessibilityLabel(IconA11y443.label(icon))
-        .hit44(4)
+        .hit44(4))
     }
 
     // MARK: 书签（1.23.419，EPUB 按章：用本章纯文本做片段，与目录书签共用同一套存储）
@@ -542,15 +493,15 @@ struct YUEEPUBReaderView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
-    private func bottomButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func bottomButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> AnyView {
+        AnyView(Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 18))
                 Text(title).font(.caption2)
             }
             .frame(maxWidth: .infinity, minHeight: 46)
         }
-        .foregroundStyle(theme.isDark ? accent : Color(red: 0.36, green: 0.24, blue: 0.14))
+        .foregroundStyle(theme.isDark ? accent : Color(red: 0.36, green: 0.24, blue: 0.14)))
     }
 
     // MARK: 逻辑
