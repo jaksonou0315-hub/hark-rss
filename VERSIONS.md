@@ -1,3 +1,6 @@
+## 1.23.998 (1183)
+- 只修编译（997 构建失败 YUEEPUBWebView963:110/295，不改布局/颜色/功能）。110 removeScriptMessageHandler 标签 in: 改 contentWorld:；295 隔离世界 evaluateJavaScript 回调是 Result<Any, Error>，eval990 内转回调用方原 (Any?, Error?) 口径，13 处调用点不变。改动 YUEEPUBWebView963/project.yml/VERSIONS.md。未真机验。
+
 ## 1.23.997 (1182)
 - 电子书 iPad 我的书架卡压头图/背景分界线+标题文字去背景（本地攒批不出包，叠996）。书架卡移出标题摞，卡中心对齐头图底边（上沿=头图高-半卡高S750(30)，上下各一半），hero框高加半卡高给下半截留位不压下一分区，横竖屏同口径、边距竖24/横16；删标题后奶油光晕衬底，文字直接压头图不加背景。手机卡位副题下14与标题原样不变。改动 EbookHome750/project.yml/VERSIONS.md。未编译未真机验。验收：iPad横竖屏书架卡骑分界线上下各半、不压阅读状态、标题无衬底，手机不变。
 

@@ -107,7 +107,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ wv: YUEYueEPUBWebView, coordinator: Coordinator) {
-        wv.configuration.userContentController.removeScriptMessageHandler(forName: "yue", in: .defaultClient)
+        wv.configuration.userContentController.removeScriptMessageHandler(forName: "yue", contentWorld: .defaultClient)   // 998 编译修：标签是 contentWorld 不是 in
         coordinator.scrollObs990?.invalidate()
     }
 
@@ -292,7 +292,13 @@ struct YUEEPUBWebView: UIViewRepresentable {
 
         /// 990 H5 所有原生 JS 都在隔离世界执行（与桥同世界，页面脚本看不见）
         private func eval990(_ js: String, _ done: ((Any?, Error?) -> Void)? = nil) {
-            webView?.evaluateJavaScript(js, in: nil, in: .defaultClient, completionHandler: done)
+            // 998 编译修：隔离世界版回调是 Result<Any, Error>，转回调用方原 (Any?, Error?) 口径
+            webView?.evaluateJavaScript(js, in: nil, in: .defaultClient) { result in
+                switch result {
+                case .success(let value): done?(value, nil)
+                case .failure(let error): done?(nil, error)
+                }
+            }
         }
 
         /// 990 加载闩回报父层（异步派发：load 常在 updateUIView 内，同步改 @State 会警告/循环）
