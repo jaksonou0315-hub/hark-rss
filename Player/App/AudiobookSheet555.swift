@@ -3,14 +3,15 @@ import SwiftUI
 // MARK: - 有声书底部弹出菜单（1.23.555，用户代码包 7 份 HTML 规格）
 // 首页三点 / 详情页三点 / 长按有声书 / 播放页三点 / 目录 /
 // 睡眠定时 / 长按单集，七个统一底部弹窗，复用 552 MusicSheet552
-// 外壳与行组件，色调换有声书深紫（HTML sheet 底 rgba(70,64,84,.68)，
+// 外壳与行组件，色调原深紫、1001 清理为中性石墨（同主页 glassTint，
 // 不写死封面色）。详情/长按书原 18 项平铺滚动改收听/离线/整理
 // 三组；「始终保持离线」「在首页显示」开关行；「移除缓存」
 // 「清除收听位置」不删文件去红色；真删源文件红字垫底二次确认。
 
 enum AudiobookSheet555 {
-    /// 深紫 tint（HTML rgba(70,64,84) 提亮，玻璃底衬下呈深紫）
-    static let tint = Color(red: 104 / 255, green: 94 / 255, blue: 134 / 255)
+    /// 1001 中性石墨 tint（原深紫清理）：同 AudiobookTheme.glassTint，
+    /// 搜索页玻璃/弹窗共用，白字可读、不带紫。
+    static let tint = AudiobookTheme.glassTint
 }
 
 /// 开关行：图标 + 标题（+副说明）+ 右侧开关（HTML .sw，绿 #34c759）

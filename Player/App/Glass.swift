@@ -91,11 +91,11 @@ private struct GlassMod758<S: Shape>: ViewModifier {
             // 1.23.322 透明清玻璃不要毛玻璃；浅色页无显式 tint 补淡灰，免得白底上看不见玻璃
             content.glassEffect(Glass.clear.tint(tint ?? (scheme758 == .light ? Color.black.opacity(0.04) : nil)).interactive(interactive), in: shape)
         } else {
-            // 旧系统回退：深色页无 tint 用中性深海军蓝压住 material 不发白（1.23.447）；
+            // 旧系统回退：深色页无 tint 用中性深灰压住 material 不发白（1001 去海军蓝）；
             // 浅色页淡灰面 + 灰边（同 GlassPane flat 口径）；显式 tint 保持原 0.16 压法
             content.background(.ultraThinMaterial, in: shape)
                 .overlay(shape.stroke(scheme758 == .light ? Color.black.opacity(0.10) : Color.white.opacity(0.18), lineWidth: 0.7))
-                .background(shape.fill(tint.map { $0.opacity(0.16) } ?? (scheme758 == .light ? Color.black.opacity(0.04) : NeutralNavy447.mid.opacity(0.16))))
+                .background(shape.fill(tint.map { $0.opacity(0.16) } ?? (scheme758 == .light ? Color.black.opacity(0.04) : NeutralGray1001.mid.opacity(0.16))))
         }
     }
 }
@@ -103,7 +103,7 @@ private struct GlassMod758<S: Shape>: ViewModifier {
 extension View {
     /// 液态玻璃 2.0：iOS 26 真 Glass.clear 透明清玻璃（玻璃在内容之下），旧系统才回退 Material。
     /// 浅色页（白底/奶油底）无显式 tint 时补淡灰 tint + 灰边（同 GlassPane/FrostPane 口径），
-    /// 深色页保持原样（无 tint 清玻璃 / 回退海军蓝压底）。
+    /// 深色页保持原样（无 tint 清玻璃 / 回退中性灰压底，1001）。
     func glass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         modifier(GlassMod758(shape: shape, tint: tint, interactive: interactive))
     }
@@ -260,6 +260,21 @@ enum NeutralNavy447 {
     static let top = Color(red: 0.090, green: 0.098, blue: 0.216)    // #171937
     static let mid = Color(red: 0.063, green: 0.071, blue: 0.169)    // #10122B
     static let bottom = Color(red: 0.027, green: 0.031, blue: 0.094) // #070818
+    static var gradient: LinearGradient {
+        LinearGradient(stops: [.init(color: top, location: 0),
+                               .init(color: mid, location: 0.55),
+                               .init(color: bottom, location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// 1001 影视无海报兜底 / 海报占位 / 旧系统玻璃压底：中性深灰→近黑渐变
+/// （黑玻璃口径），不再海军蓝。NeutralNavy447 保留给景/电子书作者页等
+/// 原深底页，本批不改；直播自有蓝黑底也不走这里。
+enum NeutralGray1001 {
+    static let top = Color(white: 0.16)    // #292929
+    static let mid = Color(white: 0.10)    // #1A1A1A
+    static let bottom = Color(white: 0.04) // #0A0A0A
     static var gradient: LinearGradient {
         LinearGradient(stops: [.init(color: top, location: 0),
                                .init(color: mid, location: 0.55),
@@ -542,7 +557,7 @@ final class PosterCache {
     }
 }
 
-/// Episode thumbnail: 单集缩略图 → TMDB 横屏海报 (also when the still fails to load) → 竖版海报 on 中性海军蓝底（1.23.447）。
+/// Episode thumbnail: 单集缩略图 → TMDB 横屏海报 (also when the still fails to load) → 竖版海报 on 中性深灰底（1001）。
 struct EpisodeThumb: View {
     var still: URL?
     var backdrop: URL?
@@ -553,8 +568,8 @@ struct EpisodeThumb: View {
             PosterImage(url: main, title: title, fallback: still != nil ? (backdrop ?? poster) : poster)
         } else if let poster {
             ZStack {
-                // 1.23.447 背景不再用模糊封面色：中性海军蓝垫底，竖版海报本体保留
-                NeutralNavy447.gradient
+                // 1001 背景不用模糊封面色：中性深灰垫底（原海军蓝），竖版海报本体保留
+                NeutralGray1001.gradient
                 PosterImage(url: poster, title: title).aspectRatio(2 / 3, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).padding(.vertical, 6)
             }
@@ -570,16 +585,18 @@ struct PosterImage: View {
     var title: String
     /// shown instead when `url` can't be loaded (e.g. an episode still that 404s → the show's backdrop)
     var fallback: URL? = nil
+    /// 1003 iPad hero 完整显示不裁头：true 时 scaledToFit（默认 fill，其余调用点不变）
+    var fit1003 = false
     @State private var image: UIImage?
     var body: some View {
         let img = image ?? url.flatMap { PosterCache.shared.cached($0) }
         Group {
             if let img {
                 // fill the frame but never spill past it: Color sizes to the proposed frame, the image is an overlay
-                Color.clear.overlay { Image(uiImage: img).resizable().scaledToFill().allowsHitTesting(false) }.clipped()
+                Color.clear.overlay { Image(uiImage: img).resizable().aspectRatio(contentMode: fit1003 ? .fit : .fill).allowsHitTesting(false) }.clipped()
             } else {
                 ZStack {
-                    LinearGradient(colors: [NeutralNavy447.top, NeutralNavy447.bottom], startPoint: .top, endPoint: .bottom) // 1.23.447 占位底中性海军蓝
+                    LinearGradient(colors: [NeutralGray1001.top, NeutralGray1001.bottom], startPoint: .top, endPoint: .bottom) // 1001 占位底中性深灰（原海军蓝）
                     VStack(spacing: 6) {
                         Image(systemName: "film").font(.title2)
                         Text(title).font(.caption.weight(.semibold)).multilineTextAlignment(.center).lineLimit(3).padding(.horizontal, 6)
@@ -646,7 +663,7 @@ struct PosterTopFade: ViewModifier {
     func body(content: Content) -> some View {
         content.modifier(HideTopEdge())
     }
-    static func dark(_ c: UIColor?) -> Color { NeutralNavy447.top }
+    static func dark(_ c: UIColor?) -> Color { NeutralGray1001.top }   // 1001 去海军蓝（当前无调用方）
 }
 
 private struct HideTopEdge: ViewModifier {
@@ -701,7 +718,7 @@ struct GlassPane<S: Shape>: View {
     var body: some View {
         ZStack {
             if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(Glass.clear.tint(scheme758 == .light ? Color.black.opacity(0.04) : NeutralNavy447.top.opacity(0.10)), in: shape) // 758 浅色淡灰/深色海军蓝
+                Color.clear.glassEffect(Glass.clear.tint(scheme758 == .light ? Color.black.opacity(0.04) : NeutralGray1001.top.opacity(0.10)), in: shape) // 758 浅色淡灰/深色海军蓝
             } else { flat }
         }
         .overlay {
@@ -716,10 +733,10 @@ struct GlassPane<S: Shape>: View {
     }
     @ViewBuilder private var flat: some View {
         // 仅 iOS<26 回退：静态深色面，不用 Material 模拟（长列表逐行采样贵且雾面）
-        // 1.23.447 改中性海军蓝 + 一点白，保证在海军蓝底上仍有层次
+        // 1001 中性深灰 + 一点白压底（原海军蓝），保证在深底上仍有层次
         if scheme758 == .light { shape.fill(Color.black.opacity(0.04)) }
         else {
-            shape.fill(NeutralNavy447.top.opacity(0.32))
+            shape.fill(NeutralGray1001.top.opacity(0.32))
             shape.fill(Color.white.opacity(0.05))
         }
     }

@@ -48,12 +48,8 @@ struct MusicPodcastSection: View {
             if abs(w - width) > 0.5 { width = w }
         }
         .frame(maxWidth: .infinity)
-        .background(alignment: .top) {   // 978 背景挂全宽帧，仍整屏铺
-            PodAddBackground()
-                .padding(.horizontal, -16)
-                .padding(.top, -8)
-                .padding(.bottom, -160)
-        }
+        // 1000 内容层重复背景删：与通道层 PodcastChannelBackdrop 同图双铺、裁切
+        // 不一致，页中横向接缝（iPad 截图实证）；背景只留通道层整屏一张
         .foregroundStyle(PodAddTheme.ink)
         .tint(PodAddTheme.acc)
         .environment(\.colorScheme, .light)

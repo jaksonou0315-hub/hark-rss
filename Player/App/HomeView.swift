@@ -4,7 +4,7 @@ import Combine
 // MARK: - Palette
 
 enum HomeStyle {
-    static let bg = Color(red: 0.090, green: 0.098, blue: 0.224) // 1.23.447 中性深海军蓝
+    static let bg = NeutralGray1001.top // 1001 中性深灰（原 #171939 海军蓝），同 VideoBackdrop 兜底顶色
     static let card = Color.white.opacity(0.10)
 }
 
@@ -831,6 +831,7 @@ struct ScanCountLine: View {
 }
 
 struct HomeView: View {
+    @Environment(\.horizontalSizeClass) private var hSize1002   // 1002 iPad regular 顶钮衬底闸门
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var sources: SourceStore
@@ -1029,6 +1030,11 @@ struct HomeView: View {
 
     // MARK: top bar
 
+    /// 1002 iPad regular 影视主页顶栏菜单衬底闸门（用户截图：右上
+    /// 音乐/阅读/三点清玻璃圆钮压海报行看不清）。只 iPad regular
+    /// 垫黑 58% 实底，手机（含横屏）与 iPad 分屏窄窗原样清玻璃。
+    private var padMenu1002: Bool { Device.isPad && hSize1002 == .regular }
+
     private var topBar: some View {
         HStack {
             if library.scanning || library.dirScan != nil || library.enrichLeft > 0 {
@@ -1039,6 +1045,7 @@ struct HomeView: View {
                 }
                 .padding(.horizontal, 16).frame(height: 44)
                 .glass(in: Capsule())
+                .background { if padMenu1002 { Capsule().fill(Color.black.opacity(0.58)) } }   // 1002 同三钮衬底
                 .transition(.opacity)
             }
             Spacer()
@@ -1046,6 +1053,7 @@ struct HomeView: View {
                 Image(systemName: "music.note").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
+            .background { if padMenu1002 { Circle().fill(Color.black.opacity(0.58)) } }   // 1002 压海报看得清
             .accessibilityLabel("音乐")
             // 790 阅读频道：电子书/漫画共用一个入口全屏打开，里面顶部胶囊切换，
             // 两边功能/数据/搜索/收藏/阅读器全分开不合并；打开回到上次看的那一态。
@@ -1053,6 +1061,7 @@ struct HomeView: View {
                 Image(systemName: "book").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
+            .background { if padMenu1002 { Circle().fill(Color.black.opacity(0.58)) } }   // 1002 压海报看得清
             .accessibilityLabel("阅读")
             LockedMenu {
                 // 1.23.50 整理：扫描 → 整理
@@ -1070,6 +1079,7 @@ struct HomeView: View {
                 Image(systemName: "ellipsis").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
+            .background { if padMenu1002 { Circle().fill(Color.black.opacity(0.58)) } }   // 1002 压海报看得清
             .accessibilityLabel("更多")
         }
         .foregroundStyle(.white)
@@ -1333,8 +1343,14 @@ struct HeroCarousel: View {
     }
     private var heroH: CGFloat {
         // VidHub: poster fills the width and its bottom (dots) sits at ≈1.47 × width from the screen top
-        // iPad: a wide backdrop banner instead of a cropped full-width poster
-        if Device.isPad { let s = Device.windowSize; return max(360, min(s.width * 0.56, s.height * 0.62)) + safeTop }
+        // 1003 iPad hero 限高（用户998包横竖屏截图）：原 max(360, min(w*0.56, h*0.62))
+        // 横屏1194×834≈537pt(64%屏高)竖版海报scaledToFill上下裁头、竖屏834×1194≈491pt(41%)占快半屏。
+        // 改横屏 min(w*0.40, h*0.48)≈420pt、竖屏 min(w*0.44, h*0.36)≈391pt，图改完整显示（slide内fit+同图模糊铺底）。
+        if Device.isPad {
+            let s = Device.windowSize
+            if s.width > s.height { return max(320, min(s.width * 0.40, s.height * 0.48)) + safeTop }
+            return max(320, min(s.width * 0.44, s.height * 0.36)) + safeTop
+        }
         // 1.23.204（用户 IMG_5308）：海报按 2:3 完整显示，顶边贴屏幕顶，不再上移裁掉标题
         let s = UIScreen.main.bounds
         return min(s.width, s.height) * 1.58
@@ -1407,9 +1423,26 @@ struct HeroCarousel: View {
             // 1.23.167（用户：多出一截很奇怪）：撤销 1.23.89，海报直接铺到屏幕最顶，不再有状态栏后的模糊延伸
             let u = Device.isPad ? (it.backdrop ?? d?.posterHi ?? it.poster) : (d?.posterHi ?? it.poster ?? it.backdrop)
             ZStack(alignment: .top) {
-                PosterImage(url: u, title: "")
-                    .frame(width: width, height: Device.isPad ? heroH : min(heroH, width * 1.5))
+                if Device.isPad {
+                    // 1003 iPad 完整显示不裁头：同图模糊铺满整框填两侧，清晰图 scaledToFit 居中完整露出；
+                    // 底部渐隐 mask/背景跟随海报口径不变，手机原 scaledToFill 不动。
+                    ZStack {
+                        PosterImage(url: u, title: "")
+                            .frame(width: width, height: heroH)
+                            .clipped()
+                            .blur(radius: 38)
+                            .overlay(Color.black.opacity(0.25))
+                        PosterImage(url: u, title: "", fit1003: true)
+                            .frame(width: width, height: heroH)
+                            .clipped()
+                    }
+                    .frame(width: width, height: heroH)
                     .clipped()
+                } else {
+                    PosterImage(url: u, title: "")
+                        .frame(width: width, height: min(heroH, width * 1.5))
+                        .clipped()
+                }
             }
             .frame(width: width, height: heroH, alignment: .top)
             .background(sync == nil ? HomeStyle.bg : .clear)

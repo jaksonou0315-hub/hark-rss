@@ -888,7 +888,6 @@ struct AISettingsPage: View {
 struct ControlSettingsPage: View {
     @AppStorage("ctl.followRotation") private var followRotation = false   // 785 默认关=保持以前实际的锁定横/竖轴；打开才跟随设备转
     @AppStorage("ctl.rotateButton") private var rotateButton = true
-    @AppStorage("ctl.nextButton") private var nextButton = true
     @AppStorage("ctl.seekButtons") private var seekButtons = true
     @AppStorage("ctl.shotButton") private var shotButton = true
     @AppStorage("ctl.fwd") private var fwd = 10
@@ -923,7 +922,6 @@ struct ControlSettingsPage: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                PlainToggleRow687(title: "下一集按钮", isOn: $nextButton)
                 PlainToggleRow687(title: "快进与快退按钮", isOn: $seekButtons)
                 PlainToggleRow687(title: "截图按钮", isOn: $shotButton)
                 secondsRow693(title: "快进时长", value: $fwd, options: steps)

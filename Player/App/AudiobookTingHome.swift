@@ -10,11 +10,11 @@ import SwiftUI
 
 enum AudiobookTheme {
     /// 背景顶色 #171937 午夜海军蓝
-    static let navy = Color(red: 0.090, green: 0.098, blue: 0.216)
+    static let navy = Color(red: 0.10, green: 0.10, blue: 0.10) // 1001 中性深灰（原海军蓝）
     /// 背景中段 #10122A
-    static let navyMid = Color(red: 0.063, green: 0.071, blue: 0.165)
+    static let navyMid = Color(red: 0.07, green: 0.07, blue: 0.07)
     /// 背景底色 #08091A
-    static let navyDeep = Color(red: 0.031, green: 0.035, blue: 0.102)
+    static let navyDeep = Color(red: 0.03, green: 0.03, blue: 0.03)
     /// 前景中性强调（进度 / 标签 / 图标）：浅蓝灰，白字体系内可读，不随封面变
     static let accent = Color(red: 0.604, green: 0.659, blue: 0.847)
     /// 玻璃 tint / 辉光 / 选中态：中蓝灰（海军蓝同族提亮），白图标 / 白字可读

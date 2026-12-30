@@ -42,7 +42,6 @@ protocol CPPlaybackBackend: AnyObject {
 
     var episodes: [CPEpisode] { get }
     var hasNext: Bool { get }
-    var hasPrev: Bool { get }
 
     func start() async
     func stop()
@@ -60,7 +59,6 @@ protocol CPPlaybackBackend: AnyObject {
     func saveSnapshot840(_ done: @escaping @MainActor (Bool) -> Void)
     func playEpisode(_ id: String)
     func playNext()
-    func playPrev()
     /// 切集 / 换内核时由界面接住，重建播放页
     var onSwitch: ((PlayRequest) -> Void)? { get set }
 
@@ -155,7 +153,6 @@ final class CPControllerBackend: CPPlaybackBackend {
     }
 
     var hasNext: Bool { c.nextRequest != nil }
-    var hasPrev: Bool { c.prevRequest != nil }
 
     var onSwitch: ((PlayRequest) -> Void)? {
         get { c.onNext }
@@ -189,7 +186,6 @@ final class CPControllerBackend: CPPlaybackBackend {
         f(r)
     }
     func playNext() { c.playNext() }
-    func playPrev() { c.playPrev() }
 
     var controller: PlayerController? { c }
 }
@@ -250,7 +246,6 @@ final class CPNativeBackend: ObservableObject, CPPlaybackBackend {
     var mediaBadges: [String] { m.badges }
     var audioSummary: String { m.badges.first { $0 != "杜比视界" && $0 != "HDR" } ?? "" }
     var hasNext: Bool { next != nil }
-    var hasPrev: Bool { false }
 
     func start() async {
         startObserving()
@@ -351,7 +346,6 @@ final class CPNativeBackend: ObservableObject, CPPlaybackBackend {
         guard let r = next, let f = onSwitch else { toast = "没有下一集了"; return }
         f(r)
     }
-    func playPrev() {}
 
     var controller: PlayerController? { nil }
 }

@@ -34,7 +34,7 @@ final class CPPlayerViewModel: ObservableObject {
     /// Hark 自有设置页（字幕样式 / AI 翻译设置）用系统 sheet 打开，挂在播放页上（面板关掉也不会丢）
     @Published var sheet: CPSheet?
     @Published var showDanmakuSearch = false
-    /// 840 影视「更多」面板状态（截图/信息/锁定/定时/片头片尾/比例旋转/弹幕）
+    /// 840 播放页状态（跳过片头片尾1016右上菜单/比例1014画面设置/定时1012右上菜单；更多面板1016整删）
     @Published var moreState840 = VideoMoreState()
     private var sleepTask840: Task<Void, Never>?
     private var suppressSleepAnnounce840 = false   // 到点自动关定时不报「已取消」
@@ -61,6 +61,8 @@ final class CPPlayerViewModel: ObservableObject {
         }
         // 851 画面比例回读上次选择（av.aspect851）：强制比例（16:9/4:3）照单恢复；
         // 原始/填充以设置键 av.fill 为准（用户在设置里改了默认画面要生效），选中态与实际一致
+        // 1016 跳过钮 active 态要真实：进页先按设置三开关读自动跳过（原打开面板才读）
+        moreState840.autoSkip = PlayerPrefs.skipIntro || PlayerPrefs.skipCredits || PlayerPrefs.skipPreview
         if let raw = UserDefaults.standard.string(forKey: "av.aspect851"),
            let a = VideoAspect(rawValue: raw), a.forcedRatio840 != nil {
             moreState840.aspect = a
@@ -95,37 +97,6 @@ final class CPPlayerViewModel: ObservableObject {
         set { backend.toast = newValue }
     }
 
-    var subtitleStatus: String {
-        if let c = controller, c.captioner.running { return "AI 实时字幕" }
-        if let id = selectedSubtitleTrackID, let t = subtitleTrackOptions.first(where: { $0.id == id }) { return t.title }
-        return subtitleTrackOptions.isEmpty ? "无字幕" : "关闭字幕"
-    }
-    var audioStatus: String {
-        if let id = selectedAudioTrackID, let t = audioTrackOptions.first(where: { $0.id == id }) { return t.title }
-        return "默认音轨"
-    }
-
-    // MARK: 播放源信息（真实）
-    var sourceName: String {
-        let r = backend.request
-        return r.source.name.isEmpty ? r.source.kind.title : "\(r.source.name)（\(r.source.kind.title)）"
-    }
-    var sourceType: String {
-        let r = backend.request
-        if r.hls115 { return "115 HLS 转码" }
-        if r.source.kind == .local { return "本地文件" }
-        if r.source.kind.isMediaServer { return "媒体服务器" }
-        return "网络媒体 · " + r.file.ext.uppercased()
-    }
-    var sourceResolution: String {
-        let d = backend.videoDims
-        guard d.width > 0, d.height > 0 else { return isLoading ? "读取中" : "未知" }
-        return "\(Int(d.width)) × \(Int(d.height))"
-    }
-    var sourceCodec: String {
-        if let q = backend.videoQuality, !q.codec.isEmpty { return q.codec }
-        return isLoading ? "读取中" : "未知"
-    }
     var resolutionLabel: String {
         guard let q = backend.videoQuality, !q.res.isEmpty else { return "" }
         return q.res == "4K" ? "4K" : q.res.replacingOccurrences(of: "p", with: "P")
@@ -220,7 +191,7 @@ final class CPPlayerViewModel: ObservableObject {
         fillMode = mode
         // 851 填充回写设置 av.fill（设置›音画›默认画面同一键），下次进播放页沿用
         UserDefaults.standard.set(mode, forKey: "av.fill")
-        // 840 捏合/画面设置改填充时同步更多面板比例段（拉伸不对应段，保留强制比例）
+        // 840 捏合/画面设置改填充时同步画面比例选中态（拉伸不对应比例档，保留强制比例）
         if mode == 0 { moreState840.aspect = .original }
         else if mode == 1 { moreState840.aspect = .fill }
         if mode == 0 || mode == 1 {
@@ -239,14 +210,13 @@ final class CPPlayerViewModel: ObservableObject {
         }
     }
 
-    // MARK: 840 更多面板真接
+    // MARK: 840 跳过/比例/定时真接（1016 更多面板整删，入口迁右上）
 
-    /// 打开面板时把真实状态读进面板（手动标记优先，在线识别次之；不造假值）
+    /// 打开跳过菜单时把真实状态读进状态（手动标记优先，在线识别次之；不造假值）
     func refreshMoreState840() {
         var s = moreState840
         s.autoSkip = PlayerPrefs.skipIntro || PlayerPrefs.skipCredits || PlayerPrefs.skipPreview
-        s.danmakuSummary = danmakuEnabled ? "已开启" : "已关闭"
-        // 851 比例段以持久化 aspect 为准：强制比例/填充不被 fillMode 覆盖，
+        // 851 画面比例以持久化 aspect 为准：强制比例/填充不被 fillMode 覆盖，
         // 只有原始/适应时才按 fillMode 同步（选中态与实际画面一致）
         if s.aspect.forcedRatio840 == nil && s.aspect != .fill {
             if fillMode == 0 { s.aspect = .original }
@@ -269,11 +239,11 @@ final class CPPlayerViewModel: ObservableObject {
         if s != moreState840 { refreshingMore840 = true; moreState840 = s }
     }
 
-    /// 面板状态变化落到真实功能（播放页 onChange 调用；只处理变化的字段）
+    /// 状态变化落到真实功能（播放页 onChange 调用；只处理变化的字段）
     func applyMoreState840(old: VideoMoreState, new: VideoMoreState) {
         if refreshingMore840 { refreshingMore840 = false; return }
         if old.autoSkip != new.autoSkip {
-            // C路840：面板单开关是三开关的 OR，关时先把三开关原样备份、开时按备份恢复，
+            // C路840：菜单单开关是三开关的 OR，关时先把三开关原样备份、开时按备份恢复，
             // 不再三键同写一个值丢掉设置里的单项选择（无备份才三开）。
             let d = UserDefaults.standard
             let keys840 = ["play.skipIntro", "play.skipCredits", "play.skipPreview"]
@@ -305,9 +275,6 @@ final class CPPlayerViewModel: ObservableObject {
             applyDisplay840(screen: screenSize)
             statusMessage = "画面比例：\(new.aspect.rawValue)"
         }
-        if old.rotation != new.rotation {
-            statusMessage = new.rotation == 0 ? "画面旋转已恢复" : "画面旋转 \(new.rotation)°"
-        }
         if old.sleepTimer != new.sleepTimer {
             armSleepTimer840(new.sleepTimer, announceOff840: old.sleepTimer != .off && !suppressSleepAnnounce840)
             suppressSleepAnnounce840 = false
@@ -321,7 +288,7 @@ final class CPPlayerViewModel: ObservableObject {
             return
         }
         if old.introEnd != new.introEnd {
-            // C路840 标记校验：须为正、片长已知时在片内、且早于片尾标记；不合法不落盘并回滚面板
+            // C路840 标记校验：须为正、片长已知时在片内、且早于片尾标记；不合法不落盘并回滚菜单
             if let v = new.introEnd {
                 let dur840 = Double(c.lengthMs) / 1000
                 guard v > 0.5, dur840 <= 0 || v < dur840 - 1,
@@ -411,7 +378,7 @@ final class CPPlayerViewModel: ObservableObject {
         }
     }
 
-    /// 851 画中画不可用原因（nil=可用）：顶栏/更多面板据此隐藏或禁用，不再常驻假钮、
+    /// 851 画中画不可用原因（nil=可用）：顶栏据此变暗给原因，不再常驻假钮、
     /// 设置关画中画后点按也不再静默（setupPiP 没 attach 时 pipBox.toggle 是空转）
     var pipUnavailableReason851: String? {
         guard let c = controller else { return "当前播放内核未接入画中画" }
@@ -452,9 +419,17 @@ final class CPPlayerViewModel: ObservableObject {
     /// 之后转手机就跟着转）；关 = 锁在当前横/竖轴（左右横屏之间仍可翻），竖屏只能用旋转或竖版视频进入。
     /// force=false（切回 App）时跟随开着不强制，免得把用户已转好的方向拽回去；关着照旧强制回锁定方向。
     func applyOrientation(force: Bool = true) {
+        // 974 影视进全屏强制横屏锁定（同直播/MV）：landscape 态 mask 恒
+        // .landscape，不再因跟随旋转设置放行竖屏；手动转屏钮/竖版视频
+        // 跟随把 landscape 置 false 后才走竖屏分支（用户主动/设置）。
+        if landscape {
+            if force { OrientationLock.enterFullscreen974() }
+            else { OrientationLock.set(.landscape) }   // 切回 App 只锁轴不拽方向
+            return
+        }
         let follow = UserDefaults.standard.object(forKey: "ctl.followRotation") as? Bool ?? false   // 785 默认关保现状
-        let mask: UIInterfaceOrientationMask = follow ? .allButUpsideDown : (landscape ? .landscape : .portrait)
-        let forced: UIInterfaceOrientationMask? = (follow && !force) ? nil : (landscape ? .landscapeRight : .portrait)
+        let mask: UIInterfaceOrientationMask = follow ? .allButUpsideDown : .portrait
+        let forced: UIInterfaceOrientationMask? = (follow && !force) ? nil : .portrait
         OrientationLock.set(mask, force: forced)
     }
 

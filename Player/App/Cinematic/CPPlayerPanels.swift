@@ -1,10 +1,10 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 917 抽屉面板（只剩更多面板子页三件：播放信息 / 字幕搜索中心 / 画面设置）
+// MARK: - 917 抽屉面板（只剩两件：字幕搜索中心 / 画面设置，1010 播放信息、1016 更多面板已删）
 // 900 控制层、908 字幕/弹幕旧侧面板、903 倍速面板、899 选集浮层已由 ATV 套
 // （ATVPlayer917.swift）替代删除；此处只留底部抽屉容器常量、面板骨架行组件、
-// 信息/画面两面板与设置 sheet。字幕搜索中心在 CPWorkspaces.swift。
+// 画面面板与设置 sheet。字幕搜索中心在 CPWorkspaces.swift。
 
 enum CPLayout {
     /// 播放页 ZStack 的坐标空间名
@@ -177,72 +177,48 @@ struct CPPanelView: View {
     let panel: CPPlayerPanel
     /// 820 搜索中心词上提播放页，旋转不丢
     @Binding var subtitleCenterQuery820: String
-    @AppStorage("ctl.rotateButton") private var rotateButton851 = true   // 851 显示转屏按钮开关
 
     var body: some View {
         Group {
             switch panel {
-            case .source:
-                sourcePanel
             case .subtitles:
                 CPSubtitleSearchCenter(vm: vm, onClose: { vm.closePanel() }, query: $subtitleCenterQuery820)
             case .display:
                 displayPanel
-            case .more:
-                EmptyView()   // 840 更多走 VideoMorePanel（播放页 overlay）
             }
         }
     }
 
     private var fitSelection: Binding<String> {
         Binding(
-            get: { ["适应", "填充", "拉伸"][max(0, min(2, vm.fillMode))] },
+            get: { ["适应", "铺满", "拉伸"][max(0, min(2, vm.fillMode))] }   // 1009 「填充」改名「铺满」，与画面比例「填充」区分（同名不同状态）,
             set: { v in
-                let mode = ["适应", "填充", "拉伸"].firstIndex(of: v) ?? 0
+                let mode = ["适应", "铺满", "拉伸"].firstIndex(of: v) ?? 0
                 vm.setFill(mode)
             }
         )
     }
 
-    /// 840 画面比例真接（与更多面板同一状态）；851 删与原始重复且永不选中的「自动」，
-    /// 填充选中态照实显示「填充」（旧 get 把 fill 映射成原始，与实际画面对不上）
-    private var aspectSelection: Binding<String> {
+    // 1014 画面比例四档合并进本页（原三点面板比例段，用户点选合并）：
+    // 绑同一 moreState840.aspect 单一真相，改动经播放页 onChange 落
+    // applyMoreState840（fillMode 同步/持久化/applyDisplay840 口径不变）
+    private var aspectSelection1014: Binding<String> {
         Binding(
             get: { vm.moreState840.aspect.rawValue },
             set: { v in
-                vm.moreState840.aspect = VideoAspect(rawValue: v) ?? .original
+                if let a = VideoAspect(rawValue: v) { vm.moreState840.aspect = a }
             }
         )
     }
 
-    // 907 编译修复：906 清理误删 sourcePanel 定义，恢复播放信息面板（真实源信息）
-    private var sourcePanel: some View {
-        CPPanelPage(title: "播放信息", subtitle: "来源与轨道信息", onClose: { vm.closePanel() }) {
-            cpInfoGrid {
-                cpInfoRow("来源", vm.sourceName)
-                cpInfoRow("类型", vm.sourceType)
-                cpInfoRow("分辨率", vm.sourceResolution)
-                cpInfoRow("编码", vm.sourceCodec)
-                cpInfoRow("字幕", vm.subtitleStatus)
-                cpInfoRow("音频", vm.audioStatus)
-            }
-        }
-    }
-
     private var displayPanel: some View {
-        CPPanelPage(title: "画面设置", subtitle: "画面比例与填充方式", onClose: { vm.closePanel() }) {
+        CPPanelPage(title: "画面设置", subtitle: "画面比例、填充方式与画面信息", onClose: { vm.closePanel() }) {
             cpSectionLabel("画面比例")
-            cpOptionChips(["原始", "填充", "16:9", "4:3"], selection: aspectSelection)
+            cpOptionChips(VideoAspect.allCases.map(\.rawValue), selection: aspectSelection1014)
             cpSectionLabel("画面填充")
-            cpOptionChips(["适应", "填充", "拉伸"], selection: fitSelection)
-            // 851 操控设置「显示转屏按钮」关掉时不显示转屏行
-            if !Device.isPad && rotateButton851 {
-                cpSelectableRow(icon: vm.landscape ? "iphone.gen3" : "iphone.gen3.landscape",
-                                title: vm.landscape ? "切换为竖屏" : "切换为横屏",
-                                detail: "旋转播放画面", selected: false) {
-                    vm.rotate()
-                }
-            }
+            cpOptionChips(["适应", "铺满", "拉伸"], selection: fitSelection)
+            // 1013 转屏行已删：横竖切换改播放页右边中间圆钮（仅手机，
+            // 同 vm.rotate() 逻辑，操控设置「显示转屏按钮」改管该钮显隐）
             Divider().overlay(.white.opacity(0.1))
             cpInfoGrid {
                 cpInfoRow("HDR", vm.rangeLabel ?? "SDR / 未检测到")

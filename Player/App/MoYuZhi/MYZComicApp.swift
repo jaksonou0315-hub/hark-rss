@@ -3336,7 +3336,7 @@ struct MangaVolumePickerView: View {
                 .padding(.top, 2)
                 HStack(spacing: 8) {
                     Text("阅读进度").font(Ink.caption).foregroundStyle(Ink.muted).fixedSize()
-                    ProgressView(value: library.fraction(book)).tint(NeutralNavy447.top) // 1.23.447 去蓝紫 tint
+                    ProgressView(value: library.fraction(book)).tint(Ink.seal)   // 1001 去海军蓝，进度朱红同漫画现行口径
                 }
                 if let p = progress {
                     Text("当前 第\(p.chapter + 1)卷 · 第\(p.page + 1)页")
@@ -3402,9 +3402,8 @@ struct MangaVolumePickerView: View {
             .background {
                 if current {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        // 1.23.447 当前卷卡蓝紫渐变/光晕全清，改中性海军蓝渐变 + 中性投影
-                        .fill(LinearGradient(colors: [NeutralNavy447.top, NeutralNavy447.bottom],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                        // 1001 当前卷卡去海军蓝渐变，改墨黑实底（同筛选选中胶囊）+ 中性投影
+                        .fill(Ink.ink)
                         .shadow(color: Color.black.opacity(0.25), radius: 10, y: 4)
                 } else {
                     MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -3414,7 +3413,7 @@ struct MangaVolumePickerView: View {
                 if done || current {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 13))
-                        .foregroundStyle(current ? .white : NeutralNavy447.top)
+                        .foregroundStyle(current ? .white : Ink.seal)   // 1001 已读完对勾去海军蓝，朱红印章色
                         .padding(5)
                 }
             }
@@ -3441,7 +3440,7 @@ struct MangaVolumePickerView: View {
                 Text("第\(p.chapter + 1)卷 · 第\(p.page + 1)页")
                     .font(Ink.headline).foregroundStyle(Ink.ink).lineLimit(1)
                 ProgressView(value: library.fraction(book))
-                    .tint(NeutralNavy447.top).scaleEffect(y: 0.7) // 1.23.447 去蓝紫 tint
+                    .tint(Ink.seal).scaleEffect(y: 0.7)   // 1001 去海军蓝，进度朱红同漫画现行口径
                 Text("\(book.pageCount) 页 · 还剩 \(max(book.pageCount - library.readPages(book), 0)) 页")
                     .font(Ink.caption).foregroundStyle(Ink.muted)
             }
@@ -3453,9 +3452,8 @@ struct MangaVolumePickerView: View {
                 }
                 .padding(.horizontal, 16).frame(height: 44)
                 .background {
-                    // 1.23.447 继续阅读按钮蓝紫渐变全清，改中性海军蓝渐变（白字保留）
-                    Capsule().fill(LinearGradient(colors: [NeutralNavy447.top, NeutralNavy447.bottom],
-                                                  startPoint: .leading, endPoint: .trailing))
+                    // 1001 继续阅读按钮去海军蓝渐变，改墨黑实底胶囊（白字保留，同筛选选中态）
+                    Capsule().fill(Ink.ink)
                 }
             }
             .buttonStyle(.plain)
@@ -4121,7 +4119,7 @@ struct ReaderView: View {
         .padding(16).frame(width: 260)
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)   // 849 popover 底跟随深色，白字不压浅底
-        .presentationBackground { Color(red: 0.09, green: 0.10, blue: 0.22) }
+        .presentationBackground { MYZSheetGlassBackground(tint: Color.black.opacity(0.30)) }   // 1001 去海军蓝 #171A38，黑玻璃同翻译/巡航 sheet
     }
 
     // MARK: 二级选项条（滤镜）
