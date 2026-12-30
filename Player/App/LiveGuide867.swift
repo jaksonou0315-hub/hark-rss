@@ -14,7 +14,7 @@ struct LiveGuide816: View {
     @ObservedObject private var store = IPTVStore.shared
     @Environment(\.dismiss) private var dismiss
 
-    private enum Cat867: Equatable { case all, fav, group(String) }
+    fileprivate enum Cat867: Equatable { case all, fav, group(String) }
     fileprivate struct Block867 {
         let program: LiveProgram816
         let bx: CGFloat   // 875 预计算块位置，滚动时不再逐帧算日期
@@ -81,30 +81,45 @@ struct LiveGuide816: View {
         return x867(for: dayStart867.addingTimeInterval(secs))
     }
 
-    // 878 编译修复：body 拆命名子视图/中间变量，表达式过长 type-check 超时（CI 443）
-    var body: some View {
+    // 989 编译修复：body 链再拆三段命名子视图，type-check 超时（988 CI LiveGuide867:85）
+    var body: some View { lifecycle989 }
+
+    private var styled989: some View {
         page867
-            .background { if Device.isPad { LiveBG816().ignoresSafeArea() } else { Color(red: 7 / 255, green: 11 / 255, blue: 22 / 255).ignoresSafeArea() } }   // 978 iPad 同主页渐变；983 手机恢复原 #070B16
+            .background { bg989 }
             .foregroundStyle(.white)
             .toolbar(.hidden, for: .navigationBar)
             .dynamicTypeSize(.large)   // 字号锁定
+    }
+
+    @ViewBuilder
+    private var bg989: some View {
+        // 978 iPad 同主页渐变；983 手机恢复原 #070B16
+        if Device.isPad {
+            LiveBG816().ignoresSafeArea()
+        } else {
+            Color(red: 7 / 255, green: 11 / 255, blue: 22 / 255).ignoresSafeArea()
+        }
+    }
+
+    private var alerted989: some View {
+        styled989
             .alert("开播提醒", isPresented: alertShown867) {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(alert867 ?? "")
             }
+    }
+
+    private var lifecycle989: some View {
+        alerted989
             .task { await tickLoop867() }
             .onChange(of: dayOffset) { _, _ in resetPosition867() }
             .onChange(of: category867) { _, _ in resetPosition867() }
             .onChange(of: store.channels) { _, _ in recompute867() }
-            .onChange(of: store.subscriptions) { _, _ in recompute867() }
-            .onChange(of: store.programs) { _, _ in recompute867() }
-            .onChange(of: store.favorites) { _, _ in
-                if category867 == .fav { recompute867() }
-            }
-            .onChange(of: store.groups) { _, gs in
-                if case .group(let g) = category867, !gs.contains(g) { category867 = .all }
-            }
+            .modifier(GuideStoreChanges989(store: store, category: category867,
+                                           recompute: { recompute867() },
+                                           resetCategory: { category867 = .all }))
             .onDisappear { guideDisappear867() }
     }
 
@@ -317,41 +332,55 @@ struct LiveGuide816: View {
     // MARK: - 时间轴主体（双向滚动 + 左列固定覆盖）
     private var timeline867: some View {
         GeometryReader { geo in
-            ZStack(alignment: .topLeading) {
-                ScrollView([.horizontal, .vertical], showsIndicators: false) {
-                    ZStack(alignment: .topLeading) {
-                        gridLines867
-                        LazyVStack(spacing: 0) {
-                            ForEach(rows867) { row in row867(row) }
-                        }
-                        if dayOffset == 0 {
-                            Rectangle().fill(nowLine867)
-                                .frame(width: 2, height: rowsH867)
-                                .offset(x: x867(for: tick867) - 1)
-                        }
-                        LiveGuideLeftColumn875(box: offsetBox867, rows: rows867,
-                                               viewportH: viewportH867, rowsH: rowsH867,
-                                               totalW: totalW867) { play867($0) }
-                    }
-                    .frame(width: totalW867, height: rowsH867, alignment: .topLeading)
-                }
-                .scrollPosition($scrollPos867)
-                .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, v in
-                    offsetBox867.offset = v   // 875 H20 只通知刻度/左列子视图
-                    let b = Int(max(v.x, 0) / 390)   // 分桶节流：窗口过滤不每帧重算
-                    if b != bucket867 { bucket867 = b }
-                }
-                .opacity(positioned867 ? 1 : 0)
-                bottomOverlay867
-            }
-            .onAppear {
-                viewportW867 = geo.size.width
-                viewportH867 = geo.size.height
-                if !positioned867 { positionToAnchor867(animated: false) }
-            }
-            .onChange(of: geo.size.width) { _, w in viewportW867 = w }
-            .onChange(of: geo.size.height) { _, h in viewportH867 = h }
+            timelineStack989
+                .onAppear { timelineAppear989(geo.size) }
+                .onChange(of: geo.size.width) { _, w in viewportW867 = w }
+                .onChange(of: geo.size.height) { _, h in viewportH867 = h }
         }
+    }
+
+    private func timelineAppear989(_ size: CGSize) {
+        viewportW867 = size.width
+        viewportH867 = size.height
+        if !positioned867 { positionToAnchor867(animated: false) }
+    }
+
+    private var timelineStack989: some View {
+        ZStack(alignment: .topLeading) {
+            timelineScroll989
+            bottomOverlay867
+        }
+    }
+
+    private var timelineScroll989: some View {
+        ScrollView([.horizontal, .vertical], showsIndicators: false) {
+            timelineContent989
+        }
+        .scrollPosition($scrollPos867)
+        .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, v in
+            offsetBox867.offset = v   // 875 H20 只通知刻度/左列子视图
+            let b: Int = Int(max(v.x, 0) / 390)   // 分桶节流：窗口过滤不每帧重算
+            if b != bucket867 { bucket867 = b }
+        }
+        .opacity(positioned867 ? 1 : 0)
+    }
+
+    private var timelineContent989: some View {
+        ZStack(alignment: .topLeading) {
+            gridLines867
+            LazyVStack(spacing: 0) {
+                ForEach(rows867) { row in row867(row) }
+            }
+            if dayOffset == 0 {
+                Rectangle().fill(nowLine867)
+                    .frame(width: 2, height: rowsH867)
+                    .offset(x: x867(for: tick867) - 1)
+            }
+            LiveGuideLeftColumn875(box: offsetBox867, rows: rows867,
+                                   viewportH: viewportH867, rowsH: rowsH867,
+                                   totalW: totalW867) { play867($0) }
+        }
+        .frame(width: totalW867, height: rowsH867, alignment: .topLeading)
     }
 
     /// 整点竖线（只画可见窗口内的，桶口径）
@@ -426,37 +455,45 @@ struct LiveGuide816: View {
         let isPast = p.stop <= tick867
         let isNow = p.start <= tick867 && tick867 < p.stop
         let reminded = reminderIDs867.contains(LiveReminder839.id(channel.id, p))
-        let isSelected = selected867?.channel.id == channel.id
-            && selected867?.program.stableID818 == p.stableID818
+        let selChannel: Bool = selected867?.channel.id == channel.id
+        let selProgram: Bool = selected867?.program.stableID818 == p.stableID818
+        let isSelected: Bool = selChannel && selProgram
+        let fill989: Color = isNow ? nowBase867 : (isPast ? past867 : future867)
+        let strokeOpacity989: Double = isSelected ? 0.75 : (isNow ? 0.35 : 0)
+        let strokeWidth989: CGFloat = isSelected ? 1.5 : 1
         return Button { tap867(channel, p) } label: {
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isNow ? nowBase867 : isPast ? past867 : future867)
-                if isNow {
-                    let frac = min(1, max(0, tick867.timeIntervalSince(p.start)
-                                            / max(p.stop.timeIntervalSince(p.start), 1)))
-                    Rectangle().fill(nowDone867)
-                        .frame(width: bw * CGFloat(frac), height: blockH867)
+            blockBase989(p, bw: bw, fill: fill989, isNow: isNow)
+                .overlay(alignment: .topLeading) {
+                    blockTitle867(p, bw: bw, sticky: sticky875, isPast: isPast,
+                                  isNow: isNow, reminded: reminded)
                 }
-            }
-            .frame(width: bw, height: blockH867)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(alignment: .topLeading) {
-                blockTitle867(p, bw: bw, sticky: sticky875, isPast: isPast,
-                              isNow: isNow, reminded: reminded)
-            }
-            .overlay(alignment: .topTrailing) {
-                remindedBadge867(bw: bw, reminded: reminded)
-            }
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(isSelected ? 0.75 : isNow ? 0.35 : 0),
-                              lineWidth: isSelected ? 1.5 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(alignment: .topTrailing) {
+                    remindedBadge867(bw: bw, reminded: reminded)
+                }
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(strokeOpacity989),
+                                  lineWidth: strokeWidth989))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
         .offset(x: bx)
         .zIndex(-Double(bw))   // 875 短块在上层，点按不被相邻长块遮挡
         .accessibilityLabel("\(channel.name) \(p.title)")
+    }
+
+    private func blockBase989(_ p: LiveProgram816, bw: CGFloat, fill: Color, isNow: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fill)
+            if isNow {
+                let elapsed989: TimeInterval = tick867.timeIntervalSince(p.start)
+                let duration989: TimeInterval = max(p.stop.timeIntervalSince(p.start), 1)
+                let frac989: Double = min(1, max(0, elapsed989 / duration989))
+                Rectangle().fill(nowDone867)
+                    .frame(width: bw * CGFloat(frac989), height: blockH867)
+            }
+        }
+        .frame(width: bw, height: blockH867)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     @ViewBuilder
@@ -776,5 +813,25 @@ private struct LiveGuideLeftColumn875: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("播放 \(channel.name)")
+    }
+}
+
+// 989 编译修复：store onChange 拆出 body 链，减 type-check 负担
+@MainActor
+private struct GuideStoreChanges989: ViewModifier {
+    @ObservedObject var store: IPTVStore
+    let category: LiveGuide816.Cat867
+    let recompute: () -> Void
+    let resetCategory: () -> Void
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.subscriptions) { _, _ in recompute() }
+            .onChange(of: store.programs) { _, _ in recompute() }
+            .onChange(of: store.favorites) { _, _ in
+                if category == .fav { recompute() }
+            }
+            .onChange(of: store.groups) { _, gs in
+                if case .group(let g) = category, !gs.contains(g) { resetCategory() }
+            }
     }
 }

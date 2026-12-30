@@ -1,3 +1,6 @@
+## 1.23.989 (1174)
+- 编译修复重推（用户已说出包，988 CI 真错误 LiveGuide867.swift:85:25 type-check 超时）：body 修饰符链拆 styled/alerted/lifecycle 三段命名子视图、store onChange 拆 GuideStoreChanges989 ViewModifier、背景拆 bg989；同文件同类大表达式一并拆：timeline 拆 stack/scroll/content/appear、节目块拆 blockBase989+显式类型中间变量（fill/stroke/frac）。只修编译不改布局颜色功能。未真机验。
+
 ## 1.23.988 (1173)
 - 编译修复重推（用户已说出包，987 CI 编译失败）：LiveGuide867/LiveTVViews816 三处 keyByName875 字典 nil 比较加括号明确优先级（String? 与 Bool 比较误判），只修编译不改布局颜色功能。未真机验。
 
