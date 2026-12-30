@@ -1062,7 +1062,7 @@ struct LiveSearch816: View {
                     byKey875[prog.channelKey, default: []].append(prog)
                 }
                 var keyByName875: [String: String] = [:]
-                for (k, name) in names875 where byKey875[k] != nil && keyByName875[name] == nil {
+                for (k, name) in names875 where (byKey875[k] != nil) && (keyByName875[name] == nil) {   // 988 编译修复：比较加括号
                     keyByName875[name] = k
                 }
                 func list875(_ c: LiveChannel816, _ from: Date, _ to: Date) -> [LiveProgram816] {
@@ -1543,7 +1543,7 @@ struct LiveSearch816: View {
                 byKey875[prog.channelKey, default: []].append(prog)
             }
             var keyByName875: [String: String] = [:]
-            for (k, name) in names875 where byKey875[k] != nil && keyByName875[name] == nil {
+            for (k, name) in names875 where (byKey875[k] != nil) && (keyByName875[name] == nil) {   // 988 编译修复：比较加括号
                 keyByName875[name] = k
             }
             var programs: [Item868] = []
