@@ -129,7 +129,8 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.bottom, SettingsMetrics.bottomInset)
-                .frame(maxWidth: .infinity)   // 842 内容不超屏宽
+                .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 iPad 设置主页封顶800居中（842 不超屏宽），手机不变
+                .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
             .whitePage758()

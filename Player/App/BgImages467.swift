@@ -30,6 +30,17 @@ enum BgImages467 {
     /// 1.23.750 电子书首页新头图 ebook_hero（用户 EbookHome.zip @3x 1170×1562
     /// 原字节 b64，等效 Assets 命名 ebook_hero；主页/书架/搜索共用）。
     static let ebookHero750: UIImage? = load("ebook_hero.b64")
+    /// 1.23.980 iPad 电子书新素材（用户 zip 原字节 b64）：竖/横头图（阳光书房橘猫）
+    /// + 竖/横奶油窗影背景，2064×2752 / 2752×2064；仅 iPad 电子书主页用，手机不动。
+    static let ebookPadHeaderPortrait980: UIImage? = load("ebook_header_ipad_portrait980.b64")
+    static let ebookPadBgPortrait980: UIImage? = load("ebook_bg_ipad_portrait980.b64")
+    static let ebookPadHeaderLandscape980: UIImage? = load("ebook_header_ipad_landscape980.b64")
+    static let ebookPadBgLandscape980: UIImage? = load("ebook_bg_ipad_landscape980.b64")
+    /// 1.23.981 iPad 漫画背景新素材（用户 zip 原字节 b64）：竖/横黑白分镜纸
+    /// 2064×2752 / 2752×2064；仅 iPad 漫画页用，scaledToFill 原比例居中裁切
+    /// 绝不拉伸，手机漫画背景 manga 不动。
+    static let mangaPadBgPortrait981: UIImage? = load("manga_bg_ipad_portrait981.b64")
+    static let mangaPadBgLandscape981: UIImage? = load("manga_bg_ipad_landscape981.b64")
 
     private static func load(_ name: String) -> UIImage? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "txt"),

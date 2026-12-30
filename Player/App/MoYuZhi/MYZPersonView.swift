@@ -68,6 +68,8 @@ struct MYZPersonView: View {
     /// 进出作者页不改音乐主页/歌手/专辑/播放背景）
     @StateObject private var bgEngine573 = CinematicArtworkBackgroundEngine()
     @State private var memo940 = MangaMemo940()   // 940 滚动每帧不重汇集作品
+    @Environment(\.horizontalSizeClass) private var hSize978
+    @State private var personWidth978: CGFloat = 0   // 978 作品区实测宽，MangaGridLayout 按宽算列
 
     var body: some View {
         let w: (items: [Book], names: [String]) = memo940.get(
@@ -130,6 +132,11 @@ struct MYZPersonView: View {
                             grid(w.items)
                         }
                         .padding(.horizontal, 16).padding(.top, 22)
+                        .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 978 作者页作品区封顶1120居中，手机不变
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                            if abs(w - personWidth978) > 0.5 { personWidth978 = w }
+                        }
+                        .frame(maxWidth: .infinity)
                         .musicStagger(shown, 2, reduceMotion)
                     }
                     if w.names.count > 1 {
@@ -140,6 +147,8 @@ struct MYZPersonView: View {
                             Text("书架署名里这些写法都归到这一页。").font(Ink.caption).foregroundStyle(.white.opacity(0.55))
                         }
                         .padding(.horizontal, 16).padding(.top, 22)
+                        .frame(maxWidth: Device.isPad ? 1120 : .infinity, alignment: .leading)   // 978 名字写法与作品区同宽1120
+                        .frame(maxWidth: .infinity)
                         .musicStagger(shown, 3, reduceMotion)
                     }
                 }
@@ -177,10 +186,12 @@ struct MYZPersonView: View {
         .onDisappear { MangaPopup579.shared.darkBar659 = false }   // 推详情/返回切回纸面深字
     }
 
-    /// 同书架：一行 3 本，封面底部朱红进度，下面书名 + 进度 / 格式页数
+    /// 同书架：手机一行 4 本，iPad 按实测宽多列（978 MangaGridLayout，原定死5列退役；
+    /// 分屏窄窗回4列），封面底部朱红进度，下面书名 + 进度 / 格式页数
     private func grid(_ books: [Book]) -> some View {
         let row = "mperson#" + scope
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: Device.isPad ? 5 : 4)
+        let columns = MangaGridLayout.columns(width: personWidth978, regular: hSize978 == .regular,
+                                              phone: 4, target: 118, spacing: 12)
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
                 NavigationLink(value: MYZZoom.route(b.id, row)) {

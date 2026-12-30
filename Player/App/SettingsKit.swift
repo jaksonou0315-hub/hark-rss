@@ -252,6 +252,8 @@ struct SettingsPage<Content: View>: View {
             }
             .padding(.top, 8)
             .padding(.bottom, SettingsMetrics.bottomInset)
+            .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 iPad 设置子页内容封顶800居中，手机不变
+            .frame(maxWidth: .infinity)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             ZStack {
@@ -272,6 +274,8 @@ struct SettingsPage<Content: View>: View {
             }
             .padding(.horizontal, SettingsMetrics.hPadding)
             .padding(.vertical, 4)
+            .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 顶栏与内容同宽800居中
+            .frame(maxWidth: .infinity)
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)

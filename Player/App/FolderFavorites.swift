@@ -300,7 +300,7 @@ final class FolderFavorites: ObservableObject {
     func purge(source: UUID) { items.removeAll { $0.sourceId == source }; save() }
 }
 
-enum SourceRoute: Hashable { case manage, addList, added }
+enum SourceRoute: Hashable { case addList, added }   // 978 删死分叉 manage（无任何 append，管理页一并删）
 
 /// 文件源 tab: starred folders only.
 struct FavoriteSourcesView: View {
@@ -673,7 +673,6 @@ struct FavoriteSourcesView: View {
             }
             .navigationDestination(for: SourceRoute.self) { r in
                 switch r {
-                case .manage: SourceManagerView(path: effectivePath816)
                 case .addList: AddSourceListView(editing: $editing, path: effectivePath816)
                 case .added: AddedSourcesView(editing: $editing)
                 }
@@ -726,26 +725,6 @@ struct FavoriteSourcesView: View {
             .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/状态栏深字（同 whitePage758）
             .preferredColorScheme(.light)   // 809 状态栏深字（主页导航栏隐藏同样）
             .dynamicTypeSize(.large)   // 759 字号锁定不跟系统文字大小
-    }
-}
-
-struct SourceManagerView: View {
-    @Binding var path: NavigationPath
-    @EnvironmentObject var store: SourceStore
-    var body: some View {
-        List { Group {
-            Section {
-                NavigationLink(value: SourceRoute.addList) {
-                    Label { VStack(alignment: .leading) { Text("添加文件源"); Text("所有支持的网盘和共享").font(.caption).foregroundStyle(.secondary) } }
-                    icon: { Image(systemName: "plus.circle.fill").foregroundStyle(.pink) }
-                }
-                NavigationLink(value: SourceRoute.added) {
-                    Label { VStack(alignment: .leading) { Text("已添加的网盘"); Text("\(store.sources.filter { !$0.kind.isMediaServer }.count) 个，可修改、删除、浏览并收藏文件夹").font(.caption).foregroundStyle(.secondary) } }
-                    icon: { Image(systemName: "externaldrive.fill.badge.checkmark").foregroundStyle(.blue) }
-                }
-            }
-        }.glassRows() }.videoHomeBackdrop685()
-        .navigationTitle("文件源管理")
     }
 }
 
@@ -1049,7 +1028,10 @@ struct FavoriteFilesSearchView: View {
                                 .lockedContextMenu { hitMenu(h) }
                         }
                     }
-                }.glassRows() }.videoHomeBackdrop685()
+                }.glassRows() }
+                .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 收藏文件搜索 List 封顶800居中，手机不变
+                .frame(maxWidth: .infinity)
+                .videoHomeBackdrop685()
                 .scrollContentBackground(.hidden)
                 .scrollDismissesKeyboard(.immediately)
             }

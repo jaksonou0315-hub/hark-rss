@@ -3,7 +3,7 @@ import SwiftUI
 // 1.23.269 阅：详情页封面放大转场 + 作者页（用户授权的界面破例，只这两项；阅其它界面不动）
 // - 转场 id「y|排|书 id」：书库网格 ygrid / 书库列表 ylist / 主页书库排 yhome / 作者页 yperson#页实例
 // - 作者页仿歌手页（MusicArtistView / BookPersonView）：顶部大图（第一本有封面的书）0.5x 视差缩小淡出、名字随滚动缩小淡出、
-//   顶栏小标题淡入、顶栏毛玻璃；背景沿用阅书库的 YUEBackdrop（静态，不加动态背景）；下面是同一作者的书，点封面 zoom 进详情。
+//   顶栏小标题淡入；978 背景改现行暖纸 #F6EDE0（YUEBackdrop）、内容封顶640居中、字号边距统一手机档、顶栏套 StudyChrome；下面是同一作者的书，点封面 zoom 进详情。
 // - 署名拆分用 YUEZhFold.people（去国籍标记、著/译/编等后缀），比较键 ReadingPeople.keys（简繁折叠 + 括号别名）；只读阅自己的书库
 
 /// 带转场来源的详情页路由。相等 / 哈希只看书 id + 来源，不对整本书（含正文）做哈希
@@ -28,6 +28,7 @@ enum YUEZoom {
 /// 作者页（name = 详情页上点的那一个人名）
 struct YUEAuthorView: View {
     @EnvironmentObject var library: YUELibrary
+    @Environment(\.dismiss) private var dismiss978
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let name: String
@@ -76,49 +77,51 @@ struct YUEAuthorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ReadingHeroImage(url: hero?.coverURL, placeholder: Color(hex: hero?.coverHex ?? 0x8E8E93))
-                        .containerRelativeFrame(.horizontal)
+                        .frame(maxWidth: .infinity)   // 978 随640封顶列宽（原 containerRelativeFrame 整屏宽），手机同宽不变
                         .frame(height: heroH)
                         .clipped()
                         .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)],
                                              startPoint: .top, endPoint: .bottom))
                         .modifier(ArtistParallaxHero(height: heroH))
                     VStack(spacing: 8) {
-                        Text(title).font(.system(size: 29, weight: .bold, design: .serif)).lineLimit(2).minimumScaleFactor(0.6)
+                        Text(title).font(.system(size: 29, weight: .bold, design: .serif)).foregroundStyle(EbookInk750.primary).lineLimit(2).minimumScaleFactor(0.6)
                             .multilineTextAlignment(.center)
                             .modifier(MusicHeaderTitle())
                             .musicStagger(shown, 0, reduceMotion)
-                        Text("\(w.items.count) 本书").font(.subheadline).foregroundStyle(.secondary)
+                        Text("\(w.items.count) 本书").font(.subheadline).foregroundStyle(EbookInk750.secondary)
                             .musicStagger(shown, 1, reduceMotion)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16).padding(.top, -72)
 
                     if w.items.isEmpty {
-                        Text("没有找到这位作者的其它书").font(.footnote).foregroundStyle(.secondary)
+                        Text("没有找到这位作者的其它书").font(.footnote).foregroundStyle(EbookInk750.secondary)
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     } else {
                         Group {
-                            Text("书籍").font(.system(.title3, design: .serif).weight(.bold))
+                            Text("书籍").font(.system(.title3, design: .serif).weight(.bold)).foregroundStyle(EbookInk750.primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.top, 24).padding(.bottom, 10)
                             grid(w.items, isPad: isPad)
                         }
-                        .padding(.horizontal, isPad ? 28 : 16)
+                        .padding(.horizontal, 16)   // 978 边距统一手机档16（原 iPad 28）
                         .musicStagger(shown, 2, reduceMotion)
                     }
                     if w.names.count > 1 {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("名字写法").font(.headline)
-                            Text(w.names.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(.secondary)
+                            Text("名字写法").font(.headline).foregroundStyle(EbookInk750.primary)
+                            Text(w.names.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(EbookInk750.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text("书库署名里这些写法都归到这一页。").font(.caption).foregroundStyle(.tertiary)
+                            Text("书库署名里这些写法都归到这一页。").font(.caption).foregroundStyle(EbookInk750.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, isPad ? 28 : 16).padding(.top, 24)
+                        .padding(.horizontal, 16).padding(.top, 24)   // 978 边距统一手机档16
                         .musicStagger(shown, 3, reduceMotion)
                     }
                 }
                 .padding(.bottom, 48)
+                .frame(maxWidth: 640)   // 978 内容封顶640居中（手机屏宽<640不变）
+                .frame(maxWidth: .infinity)
             }
             .ignoresSafeArea(edges: .top)
             .onScrollGeometryChange(for: CGFloat.self) { g in
@@ -126,18 +129,21 @@ struct YUEAuthorView: View {
             } action: { _, y in
                 scroll.update(y, hero: heroH)
             }
-            // 564 同详情页去掉顶栏整条玻璃色块：背景直接透到顶，顶栏小标题无底衬
-            // （ArtistTopGlass 本体保留，音乐歌手/漫画作者页照旧）
         }
-        .environment(\.colorScheme, .dark) // 1.23.447 作者页背景海军蓝，文字翻白
+        // 978 顶栏套 StudyChrome（StudyTopBar 玻璃返回44+居中小标题随滚动淡入，
+        // 同详情页口径）；不用 studyChrome() 整修饰，避免其 contentMargins 底110
+        // 给藏底栏的作者页添死留白。系统导航栏隐藏、右滑返回同详情页。
+        .overlay(alignment: .top) {
+            StudyTopBar(onBack: { dismiss978() }, showsMenu: false,
+                        center: { ReadingPersonTitle(scroll: scroll, name: title, color: EbookInk750.primary) },
+                        menu: { EmptyView() })
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .preferredColorScheme(.light)   // 978 暖纸浅底，状态栏深字（原海军蓝强制 dark 退役）
         .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .hideTopEdge()
-        .toolbar {
-            ToolbarItem(placement: .principal) { ReadingPersonTitle(scroll: scroll, name: title) }
-        }
         .toolbar(.hidden, for: .tabBar)   // 937 作者页同详情藏系统底栏
+        .hidesPadBar979()   // 979 iPad 胶囊同藏
         .onAppear {
             if !shown { shown = true }
             // 937 底栏闪烁修：原作者页不 acquire，详情 disappear release 后
@@ -151,21 +157,22 @@ struct YUEAuthorView: View {
     }
 
     private func grid(_ books: [YUEBook], isPad: Bool) -> some View {
-        // 同书库网格：iPhone 一行 3 本，iPad 自适应列
+        // 同书库网格：iPhone 一行 3 本，iPad 自适应列（640列内约4列，封面同手机档大小）
+        // 978 列间距/行距/字号统一手机档（原 iPad 24/26/subheadline/caption 放大退役，字号锁定）
         let columns = isPad
-            ? [GridItem(.adaptive(minimum: 124), spacing: 24)]
+            ? [GridItem(.adaptive(minimum: 124), spacing: 12)]
             : Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3)
         let row = "yperson#" + scope
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: isPad ? 26 : 16) {
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
                 NavigationLink(value: YUEZoom.route(b, row)) {
-                    VStack(alignment: .leading, spacing: isPad ? 8 : 6) {
+                    VStack(alignment: .leading, spacing: 6) {
                         YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
                             .bookZoomSource(YUEZoom.src(b.id, row), corner: 8)
-                        Text(b.title).font(isPad ? .subheadline.weight(.medium) : .footnote.weight(.medium))
+                        Text(b.title).font(.footnote.weight(.medium)).foregroundStyle(EbookInk750.primary)
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(percentText(b)).font(isPad ? .caption : .caption2).foregroundStyle(.secondary)
+                        Text(percentText(b)).font(.caption2).foregroundStyle(EbookInk750.secondary)
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

@@ -383,10 +383,10 @@ struct YUEReaderView: View {
     private var chromeOverlay: some View {
         VStack(spacing: 0) {
             // 仿 Apple 图书：左上圆形关闭按钮 + 居中书名，悬浮在正文上
-            ZStack {
+            ZStack(alignment: .top) { // 968 按键钉死贴顶，不随书名高度浮动
                 VStack(spacing: 2) {
-                    Text(book.title).font(.system(.subheadline, design: .serif).weight(.semibold))
-                    Text(current.displayTitle491).font(.caption).foregroundStyle(.secondary)
+                    Text(book.title).font(.system(.subheadline, design: .serif).weight(.semibold)).lineLimit(1).truncationMode(.tail) // 968 长书名截断不折行压正文
+                    Text(current.displayTitle491).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .padding(.horizontal, 100)
                 HStack {
@@ -407,7 +407,8 @@ struct YUEReaderView: View {
                         .accessibilityLabel(isBookmarked ? "取消书签" : "添加书签")
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 6)
+            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10)
+            .background(LinearGradient(colors: [theme.bg, theme.bg.opacity(0)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top)) // 968 顶部衬底防正文透叠
 
             Spacer()
 
@@ -467,6 +468,7 @@ struct YUEReaderView: View {
             .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous), tint: Color(red: 1.0, green: 0.85, blue: 0.72).opacity(0.22))
             .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
             .padding(.horizontal, 12).padding(.bottom, 8)
+            .frame(maxWidth: 680)   // 978 阅读器底部工具条封顶680居中，手机不变
         }
     }
 

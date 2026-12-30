@@ -1219,6 +1219,7 @@ struct RadioOrganize557: View {
         .navigationBarBackButtonHidden(true)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)   // 672 操作栏替换底栏
+        .hidesPadBar979()   // 979 iPad 胶囊同藏，操作栏不被压
         .toolbar { toolbarItems }
         .safeAreaInset(edge: .bottom) { actionBar }
         .sheet(isPresented: $showSort) { RadioSortSheet() }

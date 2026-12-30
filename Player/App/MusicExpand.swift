@@ -653,7 +653,7 @@ private struct MusicExpandStage: View {
         if let t = player.current, ex.progress < 0.999 {
             let radio = RadioStore.isRadio(t)
             let book = MusicExpand.isBook(t)
-            // 666 有声书整页新布局：文字稿态海报不缩（同音乐歌词态 654），落点为 390 大封面区
+            // 982 有声书恢复旧版式：文稿态封面缩左上小图（267），非文稿态落居中海报玻璃框内封面
             let small = book ? (ex.bookText && !(ex.coverTarget.height > 1 && ex.coverTarget.height < ex.coverTarget.width)) : ex.lyrics
             let from = miniCoverRect(origin: origin, bar: bar)
             // 719 手机竖屏音乐直接判定大海报（同 morphCover phone654），不靠 coverTarget 尺寸猜：
@@ -666,17 +666,22 @@ private struct MusicExpandStage: View {
                 // 889 飞行落点兜底（coverTarget 未上报时）与播放页 singleCover889 同口径按可用高压缩，
                 // 横屏半屏不再落到旧 451 大卡再跳回 340；有声书分支不动，手机大海报已在上面分支返回。
                 let budget889 = max(160, size.height - insets.top - insets.bottom - 436)
-                let cs = book ? min(size.width, 640)
+                // 982 有声书兜底落点同 coverSide982 口径（内容封顶640/手机340/iPad430/屏高预算），
+                // y=安全区+6+把手18+间距8+顶栏40+封面顶距16+玻璃框8
+                let cs = book ? min(min(size.width, 640) - 88, Device.isPad && size.width >= 700 ? 430 : 340,   // 983 手机横屏不吃 iPad 430 档，同 coverSide982
+                                    max(150, size.height - insets.top - insets.bottom - 500))
                     : min(NowPlayingChrome.cover(size.width), budget889, max(160, size.width - 48))
                 if small {
-                    return CGRect(x: LyricsMiniArt.leading, y: insets.top + (book ? 44 + LyricsMiniArt.top : NowPlayingChrome.top + LyricsMiniArt.musicTop),
-                                  width: LyricsMiniArt.size, height: LyricsMiniArt.size)
+                    // 982 文稿态小封面内图58（玻璃框总66），左24、顶栏下16+框4
+                    return book ? CGRect(x: LyricsMiniArt.leading, y: insets.top + 92, width: 58, height: 58)
+                        : CGRect(x: LyricsMiniArt.leading, y: insets.top + NowPlayingChrome.top + LyricsMiniArt.musicTop,
+                                 width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                 }
-                return book ? CGRect(x: (size.width - cs) / 2, y: 0, width: cs, height: 390)
+                return book ? CGRect(x: (size.width - cs) / 2, y: insets.top + 96, width: cs, height: cs)
                             : CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)
-            // 654/666 大封面区高 390：落点圆角 0、无玻璃框、76% 后渐隐，飞行与落定衔接（音乐+有声书）
+            // 654 音乐大封面区：落点圆角 0、无玻璃框、76% 后渐隐；982 有声书方海报不进此分支
             let big653 = phoneBig719 || NowPlayingChrome.bigPosterZone654(to)
             let corner: CGFloat = 6 + ((big653 ? 0 : (small ? 8 : (book ? 6 : NowPlayingChrome.corner))) - 6) * cp
             ZStack(alignment: .topLeading) {
@@ -708,15 +713,16 @@ private struct MusicExpandStage: View {
                 }
                 .background {
                     // 1.23.382 飞行途中也带略大一圈的清玻璃框，落定与播放页大封面玻璃框衔接不跳
-                    if !book && !big653 {
+                    // 982 有声书大海报同带每边多8玻璃框；文稿态小图框只多4，飞行不画框免 overshoot
+                    if !big653 && !(book && small) {
                         RoundedRectangle(cornerRadius: corner + 8, style: .continuous)
                             .fill(Color.white.opacity(0.07 * Double(cp)))
                             .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)
                     }
                 }
                 .overlay {
-                    // 1.23.358 展开途中封面也带清玻璃高光边，落定与播放页大封面衔接不跳
-                    if !book && !big653 {
+                    // 1.23.358 展开途中封面也带清玻璃高光边，落定与播放页大封面衔接不跳（982 有声书大海报同）
+                    if !big653 && !(book && small) {
                         RoundedRectangle(cornerRadius: corner + 8, style: .continuous)
                             .stroke(Color.white.opacity(0.55 * Double(cp)), lineWidth: 1.2)
                             .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)

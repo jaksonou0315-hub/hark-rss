@@ -1947,24 +1947,3 @@ struct RadioLogo: View {
             .frame(width: size, height: size)
     }
 }
-
-/// 长按台的菜单（选了只做这件事，不跳页）
-struct RadioStationMenu: View {
-    var station: RadioStation
-    var onRename: (() -> Void)? = nil
-    @ObservedObject private var radio = RadioStore.shared
-    var body: some View {
-        let fav: Bool = radio.isFav(station.id)
-        Button { radio.toggleFav(station.id) } label: {
-            Label(fav ? "取消收藏" : "收藏", systemImage: fav ? "heart.slash" : "heart")
-        }
-        Button { radio.setHome(radio.homeId == station.id ? nil : station.id) } label: {
-            Label(radio.homeId == station.id ? "取消首页电台" : "设为首页电台", systemImage: "house")
-        }
-        if let onRename {
-            Button(action: onRename) { Label("重命名", systemImage: "pencil") }
-        }
-        Button { UIPasteboard.general.string = station.url } label: { Label("复制地址", systemImage: "doc.on.doc") }
-        Button(role: .destructive) { RadioDelete660.shared.ask(station) } label: { Label("删除…", systemImage: "trash") }   // 660 单删先确认，与批量删除同口径
-    }
-}

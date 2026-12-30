@@ -176,12 +176,6 @@ struct RoundIcon: View {
     }
 }
 
-/// 1.23.447 兼容保留：原封面放大毛玻璃背景已撤，不加载图，只画中性海军蓝
-struct AlbumPosterBackdrop: View {
-    var cover: String
-    var body: some View { MusicNavyBackdrop() }
-}
-
 // MARK: - 专辑页
 
 struct MusicAlbumView: View {
@@ -235,7 +229,7 @@ struct MusicAlbumView: View {
         ZStack(alignment: .top) {
             // 745 背景由下方 .artworkBackground(封面字符串) 提供（不透明兜底，push/zoom 不透主页）。
         if wideAlbum, let a = album935 {
-            albumWide(a)
+            albumWide(a, heroH: heroH)   // 978 右栏滚动喂同一 scroll，阈值与窄屏同口径
         } else {
         ScrollView {
             if let a = album935 {
@@ -337,7 +331,7 @@ struct MusicAlbumView: View {
 
     // MARK: 1.23.275 抽出来的标题块 / 按钮行 / 曲目卡（手机单栏和 iPad 两栏共用）
 
-    /// 1.23.279 居中封面：厚玻璃边 + 白色柔光阴影 + 下方淡倒影（zoom 落点是整页，不受影响）
+    /// 1.23.279 居中封面：圆角 20 + 黑影（606 .cov，无玻璃框/无倒影——978 核：手机与宽屏 albumWide 同款无框，已统一，不另加框；zoom 落点是整页，不受影响）
     private func albumHero(_ a: MusicAlbum, side: CGFloat, top: CGFloat) -> some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: top)
@@ -566,9 +560,9 @@ struct MusicAlbumView: View {
     /// iPad 宽屏两栏：左 封面 + 标题 + 按钮 + 简介，右 曲目（各自滚动）；窄屏 / 手机走原来的大海报单栏
     private var wideAlbum: Bool { MusicLayout.wide(mWidth, hSize) }
 
-    private func albumWide(_ a: MusicAlbum) -> some View {
+    private func albumWide(_ a: MusicAlbum, heroH: CGFloat) -> some View {
         let lw: CGFloat = min(max(mWidth * 0.36, 300), 392)
-        let cs: CGFloat = lw - 56   // 606 宽屏封面无玻璃框，框总宽 lw-56 不撑左栏
+        let cs: CGFloat = lw - 56   // 606 宽屏封面无玻璃框（978 核与手机 albumHero 同款：圆角20+黑影、无 rim，已统一），封面宽 lw-56 不撑左栏
         return HStack(alignment: .top, spacing: 8) {
             ScrollView {
                 VStack(spacing: 0) {
@@ -597,6 +591,12 @@ struct MusicAlbumView: View {
                 .padding(.bottom, 120)
             }
             .frame(maxWidth: .infinity)
+            // 978 宽屏右栏滚动喂同一 scroll 对象：ArtistTopGlass/顶栏小标题随右栏出现（原宽屏 scroll 永不更新、顶栏恒透明无小标题）；左栏不喂，免两栏互相重置
+            .onScrollGeometryChange(for: CGFloat.self) { g in
+                (g.contentOffset.y + g.contentInsets.top).rounded()
+            } action: { _, y in
+                scroll.update(y, hero: heroH)
+            }
         }
         .frame(maxWidth: 1200)
         .frame(maxWidth: .infinity)
@@ -992,6 +992,12 @@ struct MusicArtistView: View {
                         .padding(.bottom, 140)
                 }
                 .frame(maxWidth: .infinity)
+                // 978 宽屏右栏滚动喂同一 scroll 对象：ArtistTopGlass/顶栏小标题+小播放键随右栏出现（原宽屏 scroll 永不更新）；左栏不喂，免两栏互相重置
+                .onScrollGeometryChange(for: CGFloat.self) { g in
+                    (g.contentOffset.y + g.contentInsets.top).rounded()
+                } action: { _, y in
+                    scroll.update(y, hero: heroH)
+                }
             }
             .frame(maxWidth: 1200)   // 889 歌手详情宽屏限宽居中，与专辑页 albumWide 一致（原漏限宽）
             .frame(maxWidth: .infinity)
@@ -2302,7 +2308,9 @@ struct NowPlayingView: View {
                     if isMV914 {
                         // 914 MV：海报位换 16:9 画面（无放大钮，点画面全屏），下方控件不变
                         Spacer(minLength: 28)
-                        mvSlot914(width: box.width > 0 ? box.width : Device.windowSize.width, corner: 0)
+                        // 973 矮窗高度预算封顶（手机竖屏预算恒够、整宽不变；Stage Manager 矮窗不裁底部四键）
+                        mvSlot914(width: min(box.width > 0 ? box.width : Device.windowSize.width,
+                                             coverBudget889 * 16 / 9), corner: 0)
                     } else {
                         // 732 按用户 PlayerCover：布局占正方形（边长=宽），封面高=边长+状态栏高并上推进状态栏，
                         // 歌名紧跟正方形下沿位置不变；整个 VStack 不 ignoresSafeArea，底部不压 Home 条
@@ -2312,7 +2320,8 @@ struct NowPlayingView: View {
                 } else {
                     Spacer(minLength: 12)
                     if isMV914 {
-                        mvSlot914(width: min(Device.windowSize.width - 48, singleCover889() * 16 / 9), corner: 14)
+                        mvSlot914(width: min(Device.windowSize.width - 48, singleCover889() * 16 / 9,
+                                             coverBudget889 * 16 / 9), corner: 14)   // 973 高度预算封顶同上
                     } else {
                         coverSlot(singleCover889())   // 889 按可用高分配封面，横屏不再超支裁底部四键
                     }
@@ -2396,6 +2405,41 @@ struct NowPlayingView: View {
                     .accessibilityHidden(showLyrics)
             }
         }
+        // 973 MV 全屏独立呈现锚点：恒驻 1×1 透明视图单独挂 fullScreenCover，
+        // 不与根部前往/队列 sheet 同锚点、也不随四槽切换/过渡增删（原挂槽本体竞态）；
+        // onDismiss  bump token 把表面搬回当前槽，dismiss 期槽内缩略图占位不黑闪
+        .overlay(alignment: .topLeading) {
+            Color.clear.frame(width: 1, height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .fullScreenCover(isPresented: $mvFull914, onDismiss: {
+                    // 973 释放全屏表面所有权再 bump token，内嵌槽把容器搬回海报位
+                    player.mvFullscreenClaim973 = false
+                    mvToken914 += 1
+                }) {
+                    MVFullscreen914 {
+                        // 973 退出先回竖屏再关 cover（同影视 leavePlayer 口径）：
+                        // 原先只靠 onDisappear 请求竖屏，用户视频退出后播放页仍横向挤压；
+                        // iPad 不锁方向、直关不关动画
+                        if Device.isPad {
+                            mvFull914 = false
+                        } else {
+                            OrientationLock.leavePlayer { mvFull914 = false }
+                        }
+                    }   // 914 退出回音乐页，进度不断
+                }
+        }
+        // 973 High7 歌词态 loading/error 覆盖层：歌词态 controlsBlock 被条件实例化掉，
+        // 转圈/错误行都在里面看不见；歌词态底部浮胶囊复用同一 player.loading/error+重试。
+        // 宽屏歌词右栏时左栏控件常驻，不重复叠。电台无歌词态不叠。
+        .overlay(alignment: .bottom) {
+            if showLyrics, !splitWide, let cur973 = player.current, radioStation(cur973) == nil {
+                lyricsState973
+                    .padding(.bottom, 28)
+            }
+        }
+        .onChange(of: showLyrics) { _, _ in mvToken914 += 1 }   // 973 歌词小窗⇄主槽换槽后强制表面搬家
+        .onChange(of: splitWide) { _, _ in mvToken914 += 1 }    // 973 iPad 旋转换槽同上
         .contentShape(Rectangle())
         // 1.23.252 覆盖层里：封面卡态整页往下拖收起（按钮、进度条、音量条自己的手势优先）；歌词态只在顶部那一行拖
         .gesture(collapseDrag, including: inOverlay && !showLyrics ? .all : .subviews)
@@ -2483,18 +2527,65 @@ struct NowPlayingView: View {
         .dynamicTypeSize(.large)   // 889 字号锁定补播放页根部：歌词态标题/时间/直播/错误行/歌词页/音质胶囊等语义字号恒定，不跟系统文字大小变（固定 .system(size:) 本就锁定）；.large 为默认档，默认设置下样子不变
     }
 
+    /// 973 歌词态状态胶囊：加载转圈写明、失败明说可重试（复用 controlsBlock 同一状态/动作 player.toggle）
+    @ViewBuilder private var lyricsState973: some View {
+        if player.loading || player.buffering973 {
+            HStack(spacing: 10) {
+                ProgressView().tint(.white)
+                Text(player.loading ? "正在加载…" : "正在缓冲…").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+            }
+            .padding(.horizontal, 18).frame(height: 44)
+            .background(Capsule().fill(.black.opacity(0.55)))
+            .allowsHitTesting(false)   // 加载胶囊不挡歌词点按/翻回封面
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("正在加载")
+        } else if let err973 = player.error, !player.playing {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 16)).foregroundStyle(.orange)
+                Text(err973).font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.white).lineLimit(2)
+                Button("重试播放") { player.toggle() }
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                    .padding(.horizontal, 16).frame(height: 36)
+                    .background(Color.white, in: Capsule())
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.black.opacity(0.6)))
+            .padding(.horizontal, 24)
+        }
+    }
+
     /// 914 MV 画面槽：16:9，点按自动全屏（无放大钮，用户定版）
     /// 915 暂停时画面框平滑缩小居中带圆角，播放恢复原大（spring）；
     /// 916 用户：还要再小一点，92% 改 84%，暂停圆角相应加大到至少 20（缩放后视觉约 17）。
     /// 全屏态不走此槽、不缩。布局框不变只缩放视觉，下方控件不跳动。
     private func mvSlot914(width w: CGFloat, corner: CGFloat) -> some View {
-        // 930 点画面不跳全屏修复：①透明 Button 盖在视频表面上接点按（AV layer/
+        // 930 点画面不跳全屏修复：透明 Button 盖在视频表面上接点按（AV layer/
         // MPVView/VLC drawable 都是 UIKit 表面，SwiftUI onTapGesture 挂 representable
-        // 上点按可能被表面吞；Button 恒优先于父级歌词头 flip 手势与整页拖收起）；
-        // ②fullScreenCover 挂槽本体做独立呈现锚点，不与根部三套 sheet 抢同一锚点。
-        // 无放大钮定版不变，Button 全透明无视觉；84% 暂停缩放含点按层一起缩。
-        ZStack {
-            MVSurface914(token: mvToken914)
+        // 上点按可能被表面吞；Button 恒优先于父级歌词头 flip 手势与整页拖收起）。
+        // 无放大钮定版不变，Button 全透明无视觉。
+        // 973 全屏呈现锚点搬离槽本体：四槽（大海报/单栏/歌词小窗/宽屏左栏）共用
+        // $mvFull914 绑定、过渡期两槽同存时锚点竞态，退出 dismiss 期海报位黑闪；
+        // 改挂根部独立 1×1 锚点（见 body 973 overlay），槽只负责画面与点按。
+        // 973 84% 只缩画面层、点按层保持整框：原先缩放含 Button，外圈一圈点不进全屏，
+        // 歌词态还穿透到 flip 手势。错误/加载/播完不缩（只真暂停缩，定版 84% 不变）。
+        let ended973 = player.duration > 0 && player.elapsed >= player.duration - 0.5
+        let shrink973 = !player.playing && player.error == nil && !player.loading && !ended973
+        return ZStack {
+            ZStack {
+                Color.black
+                // 973 表面搬家/加载遮挡期间缩略图占位：全屏退出 dismiss 期、换支首帧前
+                // 不再纯黑/上一支末帧；表面就绪后盖住缩略图，播放画面不变
+                if let cur973 = player.current { MVThumbView(mv: cur973) }
+                MVSurface914(token: mvToken914, trackID973: player.current?.id ?? "",
+                             conceal973: player.loading)
+            }
+            .frame(width: w, height: w * 9 / 16)
+            .clipShape(RoundedRectangle(cornerRadius: shrink973 ? max(corner, 20) : corner,
+                                        style: .continuous))
+            .scaleEffect(shrink973 ? 0.84 : 1)
+            .animation(.spring(response: 0.42, dampingFraction: 0.82), value: shrink973)
             Button { mvFull914 = true } label: {
                 Color.clear.contentShape(Rectangle())
             }
@@ -2503,13 +2594,6 @@ struct NowPlayingView: View {
             .accessibilityHint("点按全屏播放")
         }
         .frame(width: w, height: w * 9 / 16)
-        .clipShape(RoundedRectangle(cornerRadius: player.playing ? corner : max(corner, 20),
-                                    style: .continuous))
-        .scaleEffect(player.playing ? 1 : 0.84)
-        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: player.playing)
-        .fullScreenCover(isPresented: $mvFull914, onDismiss: { mvToken914 += 1 }) {
-            MVFullscreen914 { mvFull914 = false }   // 914 退出回音乐页，进度不断
-        }
     }
 
     /// 播放队列行：稳定 id（歌曲 id + 同 id 出现序）+ 当前下标（点按跳转用）
@@ -2629,8 +2713,33 @@ struct NowPlayingView: View {
     /// 音质胶囊文案：只显示真实编码规格（player.quality，来自文件头 / 引擎报告）；
     /// 还没读到显示「读取中」，读完仍没有显示「格式未知」——不拿扩展名或解码引擎名充当格式
     private var qualityText: String {
+        // 973 MV 胶囊显视频规格：无结构化分辨率数据，只认文件名里严格词界的规格词
+        // （2160P/4K/1080P/720P/480P + HEVC/H.264/AV1，parseMV 清洗标题时认的同一批词）；
+        // 文件名没写规格就只显 MV · 容器，不拿音频音质行冒充视频规格、不编造分辨率
+        if isMV914, let cur973 = player.current { return Self.mvQuality973(cur973) }
         if !player.quality.isEmpty { return player.quality }
         return player.qualityPending ? "音频 · 读取中" : "音频 · 格式未知"
+    }
+
+    private static func mvQuality973(_ t: MusicTrack) -> String {
+        let name973 = t.file.name.lowercased()
+        func has973(_ tokens: [String]) -> Bool {
+            tokens.contains { tok in
+                name973.range(of: "(?<![a-z0-9])" + tok + "(?![a-z0-9])",
+                              options: .regularExpression) != nil
+            }
+        }
+        var parts973 = ["MV"]
+        if has973(["2160p", "4k", "uhd"]) { parts973.append("4K") }
+        else if has973(["1440p", "2k"]) { parts973.append("1440P") }
+        else if has973(["1080p", "1080"]) { parts973.append("1080P") }
+        else if has973(["720p", "720"]) { parts973.append("720P") }
+        else if has973(["480p", "480"]) { parts973.append("480P") }
+        if has973(["hevc", "x265", "h265", "h\\.265"]) { parts973.append("HEVC") }
+        else if has973(["av1"]) { parts973.append("AV1") }
+        else if has973(["x264", "h264", "h\\.264", "avc"]) { parts973.append("H.264") }
+        if parts973.count == 1, !t.file.ext.isEmpty { parts973.append(t.file.ext.uppercased()) }
+        return parts973.joined(separator: " · ")
     }
 
     /// 封面卡占位（真正的封面画在 overlay 的 morphCover 里，按这里量到的位置摆放）
@@ -2693,7 +2802,7 @@ struct NowPlayingView: View {
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
                 Spacer(minLength: 12)
-                if isMV914 { mvSlot914(width: m.half - 56, corner: 14) }   // 914 iPad 横屏左栏 16:9 画面，右歌词不变
+                if isMV914 { mvSlot914(width: min(m.half - 56, coverBudget889 * 16 / 9), corner: 14) }   // 914 iPad 横屏左栏 16:9 画面，右歌词不变；973 矮窗按高预算收窄不裁底部四键
                 else { coverSlot(m.cover) }
                 Spacer(minLength: 12)
                 controlsBlock(t, width: m.half, fg: fg)

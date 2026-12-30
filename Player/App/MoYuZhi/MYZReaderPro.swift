@@ -830,6 +830,10 @@ struct ColorServiceView: View {
                 .disabled(cacheBytes == 0)
             } footer: { Text("每页处理一次后存成 JPEG，再翻到这页直接读取。模型存在缓存目录，系统空间不足时可能被清掉，届时会重新下载。") }
         }
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 AI 上色 Form 封顶800居中，手机不变
+        .frame(maxWidth: .infinity)
+        .background(MangaPaperBackground())   // 969 我的书库子页分镜纸
         .navigationTitle("AI 上色")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -966,6 +970,10 @@ struct AISettingsView: View {
                 Text("支持任何 OpenAI 兼容接口（如通义千问、DeepSeek、Kimi）。Key 只保存在本机钥匙串。")
             }
         }
+        .scrollContentBackground(.hidden)
+        .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 AI 翻译 Form 封顶800居中，手机不变
+        .frame(maxWidth: .infinity)
+        .background(MangaPaperBackground())   // 969
         .navigationTitle("AI 翻译服务")
         .onDisappear { MYZKeychain.save("aiKey", key) }
     }

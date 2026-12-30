@@ -162,11 +162,12 @@ struct PodcastShowView: View {
                 gone
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: 1100, maxHeight: .infinity)   // 978 节目详情封顶居中（量宽量封顶后；手机不变）
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
-        .background { PodDetailBackdrop(cover: store.show(id)?.artwork) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { PodDetailBackdrop(cover: store.show(id)?.artwork) }   // 978 背景挂全宽帧，仍整屏铺
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)

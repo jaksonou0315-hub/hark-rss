@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import AVKit
 
-// MARK: - 917 Apple TV 风格播放页（用户 ATVPlayer.swift 代码包数值原样，桥接真实引擎）
+// MARK: - 972 Apple TV 风格播放页（用户新 ATV 代码整换，数值照代码，桥接真实引擎）
 // 替换 900 控制层 + 908 字幕/弹幕旧面板 + 903 倍速面板 + 899 选集浮层：
 // 控件层（左上关闭+徽标胶囊、右上 AirPlay/更多、中央玻璃圆钮三钮、左下集数+片名、
 // 右下六圆钮、进度条+双侧时间、选集/下一集胶囊）+ 五个玻璃弹出菜单（弹幕/倍速/
@@ -12,34 +12,35 @@ import AVKit
 // 提前生成整集/AI 同步/双语顺序）诚实不放，不假装。字号包值锁定。
 // 音乐/MV 锁定页与直播播放器不动；更多面板（840）保留，弹幕设置入口改开本套菜单。
 
-// MARK: - 尺寸规格（包 PM：菜单标题 13 / 条目 15 / 行高 40；iPad 字号 +2，宽 280）
+// MARK: - 尺寸规格（972 包 PM 固定值）
 
 struct PM917 {
-    let pad: Bool
-    /// pad 判定：真 iPad（分屏窄窗也一致走 iPad 指标）或横竖双 regular；
-    /// 手机横屏 horizontal=regular / vertical=compact，不再误吃 iPad 指标
-    static func isPad917(h: UserInterfaceSizeClass?, v: UserInterfaceSizeClass?) -> Bool {
-        UIDevice.current.userInterfaceIdiom == .pad || (h == .regular && v == .regular)
-    }
-    var head: CGFloat   { pad ? 15 : 13 }
-    var row: CGFloat    { pad ? 17 : 15 }
-    var title: CGFloat  { pad ? 30 : 24 }
-    var menuW: CGFloat  { pad ? 280 : 240 }
+    // 972 包 PM 固定尺寸：不随设备/内核/比例/动态字体变化
+    var head: CGFloat   { 13 }
+    var row: CGFloat    { 15 }
+    var title: CGFloat  { 24 }
+    var menuW: CGFloat  { 240 }
     var rowH: CGFloat   { 40 }
     var headH: CGFloat  { 30 }
     var checkX: CGFloat { 16 }
     var textX: CGFloat  { 40 }
     var padR: CGFloat   { 16 }
     var radius: CGFloat { 22 }
-    var round: CGFloat  { pad ? 48 : 40 }
-    var icon: CGFloat   { pad ? 20 : 17 }
-    var center: CGFloat { pad ? 84 : 68 }
-    var margin: CGFloat { pad ? 40 : 28 }
-    var cardW: CGFloat  { pad ? 200 : 150 }
+    var round: CGFloat  { 44 }
+    var icon: CGFloat   { 18 }
+    var iconBox: CGFloat { 22 }
+    var playD: CGFloat  { 64 }
+    var playIcon: CGFloat { 30 }
+    var skipD: CGFloat  { 52 }
+    var skipIcon: CGFloat { 22 }
+    var margin: CGFloat { 28 }
+    var stack: CGFloat  { 14 }
+    var timeGap: CGFloat { 10 }
+    var cardW: CGFloat  { 150 }
     var cardH: CGFloat  { cardW * 9 / 16 }
 }
 
-private struct PM917Key: EnvironmentKey { static let defaultValue = PM917(pad: false) }
+private struct PM917Key: EnvironmentKey { static let defaultValue = PM917() }
 extension EnvironmentValues {
     var pm917: PM917 {
         get { self[PM917Key.self] }
@@ -84,18 +85,21 @@ struct ATVControls917: View {
     @ObservedObject var vm: CPPlayerViewModel
     let backStep: Int
     let fwdStep: Int
+    // 983 缓冲中点暂停的意图闩（CPPlayerScreen 持有）：闩住时中央钮显
+    // 播放图标不再转圈，点按走 onToggle983 真暂停/恢复，不走 vm.togglePlayback
+    //（缓冲时引擎 isPlaying=false，toggle 只会再发 play，暂停意图丢失）
+    var bufferPause983 = false
+    var onToggle983: () -> Void = {}
     let onClose: () -> Void
     let onMore: () -> Void
 
-    @Environment(\.horizontalSizeClass) private var hsc
-    @Environment(\.verticalSizeClass) private var vsc
     @State private var scrubbing = false
     @AppStorage("ctl.btnSub") private var btnSub917 = true
     @AppStorage("ctl.btnAudio") private var btnAudio917 = true
     @AppStorage("ctl.btnSpeed") private var btnSpeed917 = true
     @AppStorage("ctl.seekButtons") private var seekButtons917 = true
 
-    private var m: PM917 { PM917(pad: PM917.isPad917(h: hsc, v: vsc)) }
+    private var m: PM917 { PM917() }
 
     private var episodeLine: String {
         if vm.isSeries, let e = vm.currentEpisode {
@@ -132,7 +136,7 @@ struct ATVControls917: View {
                 VStack(spacing: 0) {
                     topBar
                     Spacer(minLength: 0)
-                    bottomBlock(portrait: geo.size.height > geo.size.width)
+                    bottomBlock(portrait: geo.size.height > geo.size.width, width983: geo.size.width)
                 }
                 .padding(.horizontal, m.margin)
                 .padding(.top, 12)
@@ -147,6 +151,7 @@ struct ATVControls917: View {
         .foregroundStyle(.white)
         .environment(\.pm917, m)
         .dynamicTypeSize(.large)   // 字号包值锁定，不跟系统文字大小
+        .environment(\.layoutDirection, .leftToRight)
         .animation(.snappy(duration: 0.25), value: vm.atvMenu917)
         .animation(.snappy(duration: 0.3), value: vm.showEpisodes917)
     }
@@ -154,70 +159,86 @@ struct ATVControls917: View {
     // 左上 X + 徽标胶囊，右上 AirPlay（原生内核）+ 更多
     private var topBar: some View {
         HStack(spacing: 10) {
-            RoundGlassButton917(symbol: "xmark", action: onClose)
+            RoundGlassButton917(symbol: "xmark", label983: "关闭", action: onClose)
             ForEach(badges917, id: \.self) { badge in
+                // 983 竖屏窄宽徽标多时缩字不截断、不把右上钮挤出屏
                 Text(badge).font(.system(size: m.head, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
                     .padding(.horizontal, 10).frame(height: 26).atvGlass917(Capsule())
             }
-            Spacer()
+            Spacer(minLength: 8)
             if vm.airPlayVideoAvailable851 {
                 AirPlayButton917().frame(width: m.round, height: m.round)
                     .atvGlass917(Circle())
             }
-            if vm.atvMenu917 == nil { RoundGlassButton917(symbol: "ellipsis", action: onMore) }
+            if vm.atvMenu917 == nil { RoundGlassButton917(symbol: "ellipsis", label983: "更多", action: onMore) }
         }
     }
 
     // 中间 ±步长 + 播放（中央三钮，912 口径无上下集；操控设置关快进快退钮时只留播放）
     private var centerTransport: some View {
-        HStack(spacing: m.pad ? 64 : 48) {
+        HStack(spacing: 48) {
             if seekButtons917 {
                 transportButton(PlayerSeekIcon913.seekIcon("gobackward", backStep),
-                                size: m.center * 0.8, icon: m.icon + 9) {
+                                size: m.skipD, icon: m.skipIcon, label983: "后退 \(backStep) 秒") {
                     vm.skip(Double(-backStep))
                 }
             }
-            transportButton(vm.isPlaying ? "pause.fill" : "play.fill",
-                            size: m.center, icon: m.icon + 15) { vm.togglePlayback() }
+            // 975 缓冲时中央播放/暂停钮变转圈小点，不再另弹「正在缓冲」卡；
+            // 983 缓冲中已点暂停（意图闩）显播放图标，错误时不转圈假忙
+            Button { onToggle983() } label: {
+                Group {
+                    if vm.isLoading && !bufferPause983 && !vm.hasError {
+                        ProgressView().tint(.white).scaleEffect(1.3)
+                    } else {
+                        Image(systemName: vm.isPlaying && !bufferPause983 ? "pause.fill" : "play.fill")
+                            .font(.system(size: m.playIcon, weight: .semibold))
+                    }
+                }
+                .frame(width: m.playD, height: m.playD).atvGlass917(Circle())
+            }.buttonStyle(.plain)
+            .accessibilityLabel(bufferPause983 ? "播放" : (vm.isLoading && !vm.hasError ? "缓冲中，点按暂停" : (vm.isPlaying ? "暂停" : "播放")))
             if seekButtons917 {
                 transportButton(PlayerSeekIcon913.seekIcon("goforward", fwdStep),
-                                size: m.center * 0.8, icon: m.icon + 9) {
+                                size: m.skipD, icon: m.skipIcon, label983: "快进 \(fwdStep) 秒") {
                     vm.skip(Double(fwdStep))
                 }
             }
         }
         .opacity(scrubbing ? 0 : 1)
+        // 983 拖进度时中央钮隐形不可点/不可被旁白读到，不留隐形钮
+        .allowsHitTesting(!scrubbing)
+        .accessibilityHidden(scrubbing)
     }
 
-    private func transportButton(_ sym: String, size: CGFloat, icon: CGFloat,
+    private func transportButton(_ sym: String, size: CGFloat, icon: CGFloat, label983: String,
                                  _ a: @escaping () -> Void) -> some View {
         Button(action: a) {
-            Image(systemName: sym).font(.system(size: icon))
+            Image(systemName: sym).font(.system(size: icon, weight: .semibold))
                 .frame(width: size, height: size).atvGlass917(Circle())
         }.buttonStyle(.plain)
+        .accessibilityLabel(label983)
     }
 
     @ViewBuilder
-    private func bottomBlock(portrait: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func bottomBlock(portrait: Bool, width983: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: m.stack) {
             if portrait {
                 // 竖屏六圆钮放不下标题行右侧：标题在上、钮行在下左对齐，尺寸不变
                 titleBlock
-                if !vm.showEpisodes917 { buttonRow }
+                if !vm.showEpisodes917 { buttonRow(width983: width983) }
             } else {
-                HStack(alignment: .bottom) {
+                HStack(alignment: .center) {
                     titleBlock
                     Spacer(minLength: 16)
-                    if !vm.showEpisodes917 { buttonRow }
+                    if !vm.showEpisodes917 { buttonRow(width983: width983) }
                 }
             }
-            ATVScrubber917(vm: vm, scrubbing: $scrubbing)
-            HStack {
-                Text(vm.currentTimeText); Spacer()
-                Text("-" + CPPlayerViewModel.timeString(max(vm.duration - vm.currentTime, 0)))
+            HStack(spacing: m.timeGap) {
+                timeLabel972(vm.currentTimeText)
+                ATVScrubber917(vm: vm, scrubbing: $scrubbing)
+                timeLabel972("-" + CPPlayerViewModel.timeString(max(vm.duration - vm.currentTime, 0)))
             }
-            .font(.system(size: m.head, weight: .semibold).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.85))
 
             if vm.showEpisodes917 {
                 ATVEpisodesTab917(vm: vm)
@@ -241,6 +262,11 @@ struct ATVControls917: View {
         }
     }
 
+    private func timeLabel972(_ t: String) -> some View {
+        Text(t).font(.system(size: m.head, weight: .medium).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.85)).fixedSize()
+    }
+
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(episodeLine).font(.system(size: m.head, weight: .medium))
@@ -249,32 +275,39 @@ struct ATVControls917: View {
         }
     }
 
-    private var buttonRow: some View {
-        HStack(spacing: 12) {
-            menuButton(.danmaku, symbol: "text.bubble", active: vm.atvMenu917 == .danmaku)
+    private func buttonRow(width983: CGFloat) -> some View {
+        // 983 六钮 44×6+间距12×5=324，竖屏 375 宽减左右 margin28 只剩 319，
+        // 原间距 PiP 钮被裁出屏；窄屏只收间距（钮尺寸 PM 值不变），宽屏仍 12
+        let count983 = 2 + (btnSpeed917 ? 1 : 0) + (btnSub917 ? 2 : 0) + (btnAudio917 ? 1 : 0)
+        let avail983 = width983 - m.margin * 2
+        let spacing983 = count983 > 1
+            ? min(12, max(4, (avail983 - CGFloat(count983) * m.round) / CGFloat(count983 - 1)))
+            : 12
+        return HStack(spacing: spacing983) {
+            menuButton(.danmaku, symbol: "", text: "弹", label983: "弹幕", active: vm.atvMenu917 == .danmaku)
             if btnSpeed917 {
-                menuButton(.speed, symbol: "gauge.with.dots.needle.33percent",
+                menuButton(.speed, symbol: "gauge.with.dots.needle.33percent", label983: "倍速",
                            active: vm.atvMenu917 == .speed)
             }
             if btnSub917 {
-                menuButton(.subtitles, symbol: "captions.bubble",
+                menuButton(.subtitles, symbol: "captions.bubble", label983: "字幕",
                            active: vm.atvMenu917 == .subtitles)
-                menuButton(.aiSubtitles, symbol: "captions.bubble", sparkle: true,
+                menuButton(.aiSubtitles, symbol: "captions.bubble", sparkle: true, label983: "AI 字幕",
                            active: vm.atvMenu917 == .aiSubtitles || vm.aiMode917 != "关闭")
             }
             if btnAudio917 {
-                menuButton(.audio, symbol: "waveform", active: vm.atvMenu917 == .audio)
+                menuButton(.audio, symbol: "waveform", label983: "音频", active: vm.atvMenu917 == .audio)
             }
-            RoundGlassButton917(symbol: "pip.enter", dimmed: !vm.pipAvailable851) {
+            RoundGlassButton917(symbol: "pip.enter", dimmed: !vm.pipAvailable851, label983: "画中画") {
                 vm.togglePiP840()
                 vm.scheduleAutoHide()
             }
         }
     }
 
-    private func menuButton(_ kind: ATVMenu917, symbol: String, sparkle: Bool = false,
-                            active: Bool) -> some View {
-        RoundGlassButton917(symbol: symbol, sparkle: sparkle, active: active) {
+    private func menuButton(_ kind: ATVMenu917, symbol: String, text: String? = nil, sparkle: Bool = false,
+                            label983: String, active: Bool) -> some View {
+        RoundGlassButton917(symbol: symbol, text: text, sparkle: sparkle, active: active, label983: label983) {
             vm.atvMenu917 = (vm.atvMenu917 == kind) ? nil : kind
             vm.controlsVisible = true
             if vm.atvMenu917 == nil { vm.scheduleAutoHide() }
@@ -328,21 +361,22 @@ struct ATVAnchorKey917: PreferenceKey {
 
 struct RoundGlassButton917: View {
     var symbol: String
+    var text: String? = nil
     var sparkle = false
     var active = false
     var dimmed = false
+    var label983: String? = nil   // 983 纯图标钮旁白名
     var action: () -> Void
     @Environment(\.pm917) private var m
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: m.icon, weight: .medium))
+            glyph972
+                .frame(width: m.iconBox, height: m.iconBox)
                 .overlay(alignment: .topTrailing) {
                     if sparkle {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: m.icon * 0.55, weight: .bold))
-                            .offset(x: m.icon * 0.35, y: -m.icon * 0.3)
+                        Image(systemName: "sparkles").font(.system(size: 9, weight: .bold))
+                            .offset(x: 6, y: -5)
                     }
                 }
                 .foregroundStyle(active ? .black : .white)
@@ -352,6 +386,17 @@ struct RoundGlassButton917: View {
                 .opacity(dimmed ? 0.4 : 1)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label983 ?? text ?? symbol)
+    }
+
+    @ViewBuilder private var glyph972: some View {
+        if let text {
+            Text(text).font(.system(size: 17, weight: .semibold))
+        } else {
+            Image(systemName: symbol)
+                .font(.system(size: m.icon, weight: .semibold))
+                .imageScale(.medium).symbolRenderingMode(.monochrome)
+        }
     }
 }
 
@@ -381,7 +426,8 @@ struct ATVScrubber917: View {
         GeometryReader { geo in
             let w = geo.size.width
             let shown = scrubbing ? scrubValue : vm.currentTime
-            let p = vm.duration > 0 ? CGFloat(shown / vm.duration) : 0
+            // 983 进度钳 0…1：当前时间偶超总时长时填充不再溢出条外
+            let p = vm.duration > 0 ? min(max(CGFloat(shown / vm.duration), 0), 1) : 0
             let h: CGFloat = scrubbing ? 10 : 5
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.3))
@@ -391,11 +437,15 @@ struct ATVScrubber917: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { v in
+                    // 983 时长还没读到（缓冲/直播式源）不进拖动态，
+                    // 原 scrubValue=0 松手 seek(0) 会把片子打回开头
+                    guard vm.duration > 0, w > 0 else { return }
                     if !scrubbing { vm.setScrubbing904(true) }
                     scrubbing = true
                     scrubValue = Double(min(max(v.location.x / w, 0), 1)) * vm.duration
                 }
                 .onEnded { _ in
+                    guard scrubbing else { return }
                     scrubbing = false
                     vm.setScrubbing904(false)
                     vm.seek(to: scrubValue)

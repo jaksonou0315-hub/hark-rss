@@ -102,16 +102,20 @@ struct JingSleepView: View {
                 }
                 Text("早上好，慢慢醒来").font(.system(size: 15)).foregroundStyle(.white.opacity(0.7))
                 Spacer()
-                Button { alarm.dismiss(); dismiss() } label: {
-                    Text("我醒了").font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color(jhex: 0xF4C38B), in: Capsule())
-                        .foregroundStyle(.black)
+                VStack(spacing: 16) {   // 978 唤醒按钮列封顶 480 居中（手机宽<480 不变）
+                    Button { alarm.dismiss(); dismiss() } label: {
+                        Text("我醒了").font(.system(size: 15, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Color(jhex: 0xF4C38B), in: Capsule())
+                            .foregroundStyle(.black)
+                    }
+                    Button { alarm.snooze() } label: {
+                        Text("再睡 9 分钟").font(.system(size: 14)).frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
                 }
-                Button { alarm.snooze() } label: {
-                    Text("再睡 9 分钟").font(.system(size: 14)).frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(.white.opacity(0.7))
-                }
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, 24)
             }
             .padding(.horizontal, 32)

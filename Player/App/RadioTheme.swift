@@ -444,25 +444,3 @@ enum RadioScene {
         "RadioScene" + String(index(name))
     }
 }
-
-/// 风景小图 + 下沿柔和压暗（左下白字看得清）
-struct RadioSceneFill: View {
-    let name: String
-    let width: CGFloat
-    let height: CGFloat
-
-    var body: some View {
-        let shade: LinearGradient = LinearGradient(
-            colors: [Color.clear, RadioPalette.night.opacity(0.10), RadioPalette.night.opacity(0.48)],
-            startPoint: .top, endPoint: .bottom)
-        return ZStack {
-            Image(RadioScene.asset(name))
-                .resizable()
-                .scaledToFill()
-                .frame(width: width, height: height)
-                .clipped()
-            Rectangle().fill(shade)
-        }
-        .frame(width: width, height: height)
-    }
-}

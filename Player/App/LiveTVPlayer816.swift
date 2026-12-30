@@ -69,6 +69,7 @@ struct LivePlayer816: View {
         .navigationTitle(channel?.name ?? "直播")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)   // 839 播放页隐藏底栏
+        .hidesPadBar979()   // 979 iPad 胶囊同藏
         // 872 退出全屏先把画面层仲裁切回竖屏页再关 cover，竖屏 host 立刻挂回
         // layer/drawable；onDismiss 兜底任何未走 onClose 的关闭路径
         .fullScreenCover(isPresented: $fullScreen839, onDismiss: { engine.setSurface872(.inline) }) {
@@ -1084,12 +1085,19 @@ struct FullScreenLive839: View {
     var onClose: () -> Void
     @State private var showUI839 = true
     var body: some View {
+        // 974 画面按当前几何尺寸显式铺满：旋转后 SwiftUI 尺寸变化必传到
+        // host bounds→layer frame/VLC 约束，画面跟横屏走（原只靠 ignoresSafeArea）
+        GeometryReader { geo974 in
         ZStack {
             Color.black.ignoresSafeArea()
             if engine.usingVLC858 {
-                LiveVLCView858(engine: engine, role872: .fullScreen).ignoresSafeArea()   // 858 全屏同走 VLC 画面
+                LiveVLCView858(engine: engine, role872: .fullScreen)
+                    .frame(width: geo974.size.width, height: geo974.size.height)
+                    .ignoresSafeArea()   // 858 全屏同走 VLC 画面
             } else {
-                LiveSurface816(engine: engine, role872: .fullScreen).ignoresSafeArea()
+                LiveSurface816(engine: engine, role872: .fullScreen)
+                    .frame(width: geo974.size.width, height: geo974.size.height)
+                    .ignoresSafeArea()
             }
             // 875 点按显隐只挂画面层，控件层钮不再被整层手势吞（点播放顺带藏 UI）
             Color.clear.contentShape(Rectangle())
@@ -1154,16 +1162,10 @@ struct FullScreenLive839: View {
         .statusBarHidden(!showUI839)
         .persistentSystemOverlays(.hidden)
         .dynamicTypeSize(.large)
-        // 851 直播全屏请求横屏（现有 OrientationLock 机制），退出恢复竖屏；iPad 跟随系统不强制
-        .onAppear {
-            if UIDevice.current.userInterfaceIdiom != .pad {
-                OrientationLock.set(.landscape, force: .landscapeRight)
-            }
-        }
-        .onDisappear {
-            if UIDevice.current.userInterfaceIdiom != .pad {
-                OrientationLock.set(.portrait, force: .portrait)
-            }
+        // 974 点全屏强制横屏（共用入口：跟握持边+重试，旧版 onAppear 单发
+        // 请求在 cover 呈现动画期被吞、转了画面也没跟上），退出恢复竖屏
+        .onAppear { OrientationLock.enterFullscreen974() }
+        .onDisappear { OrientationLock.exitFullscreen974() }
         }
     }
 }

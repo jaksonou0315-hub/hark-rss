@@ -1,3 +1,45 @@
+## 1.23.983 (1168)
+- 逐字歌词平滑化（本地攒批不出包，叠982，用户「你做的咔咔的」想换 Coda 那种；照效果自实现，未复制 Coda/MeloX AGPL 代码）。根因：TimelineView 锁 30fps、每帧重拆字逐字拼 Text 整行重排版、叠整页 blur/mask 合成。改 KaraokeLine 双层扫光：底字恒定淡色、亮字整行只排版一次，渐变遮罩按已唱权重比例连续扫过（字内连续、边缘羽化 0.04），每帧只改遮罩停点；刷新放开 60fps，961 双驱动保留防 MV 停摆；换行滚动 spring response 0.5→0.65 damping 1.0 不跳。音乐播放页锁定版式/字号/颜色不动。改动 MusicView/project.yml/VERSIONS.md。未编译未真机验。验收：逐字连续扫光不跳字、换行平滑、MV 同屏歌词跟亮、暂停停表。
+
+## 1.23.982 (1167)
+- 有声书播放页恢复第一次用 Muse 时的旧版式（666 整换之前，本地攒批不出包，叠981，用户「恢复到第一次」）。依据 VERSIONS 267/369/449/495：海报封面居中方形+每边多8玻璃框（AudiobookCoverGlass corner6/inset8，手机封顶340/iPad封顶430/矮屏横屏按屏高预算收，内容封顶640）、背景 NowPlayingBackdrop book 分支 legacy449 海报背景不动、顶栏清玻璃圆钮（收起/推送/收藏/三点）、书名+分类居中、当前章节大数字40+正在收听行、红点+1pt细线全书进度（370 实时口径随播放走、不可拖）、本章 Slider 拖动 seek+时间行、上一章/下一章48与快退15/快进30清玻璃圆钮56、播放键72清玻璃封面色 tint+辉光、语速/定时/书签/目录/文字稿清玻璃胶囊（语速现行 Menu 档位、睡眠/目录弹窗、书签 toast 撤销、收藏/推送/三点/错误提示全保留真接）、点封面切文字稿缩左上小封面66玻璃框（267/542）点小封面/书名回大图、横滑换章与展开收起保留（MusicExpand 飞行落点同步旧海报位+玻璃框、文稿态小图落点）。顶部按键被状态栏压一并修：顶栏内距改安全区顶+6（旧 max(0,56-insets.top) 刘海屏算出0是根因）。666 的390渐隐海报/标题压渐隐/章号白牌/白圆播放/工具行删；文字稿无稿/生成中换回清玻璃胶囊、字号锁定。改动 Audiobook/MusicExpand/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.981 (1166)
+- iPad 漫画背景换用户新素材（不要随意拉伸）：竖/横黑白分镜纸两图原字节 b64 入 Player/Resources（manga_bg_ipad_portrait981/landscape981.b64.txt，2064×2752/2752×2064，BgImages467 运行时加载，解码 SHA256 与 zip 原图一致）。仅 iPad regular：MangaPaperBackground/MangaDetailBackground533 按窗口方向切竖/横素材，scaledToFill 原比例居中裁切铺满、绝不拉伸变形（素材即 iPad 比例基本不裁），详情弱化18%口径不变；全部漫画调用点（主页/收藏/详情/选卷/匹配/编辑/我的书库/WebDAV/扫描详情）同步。手机 compact 旧分镜纸+927封顶口径一行不动。玻璃/卡片/字号锁定不变。未编译未真机验。
+
+## 1.23.980 (1165)
+- iPad 电子书主页换用户新素材背景（按预览）：竖/横头图（阳光书房橘猫）+竖/横奶油窗影背景四图原字节 b64 入 Player/Resources（ebook_*_ipad_*980.b64.txt，BgImages467 运行时加载）。仅 iPad regular：主页背景窗影图铺底、头图占屏高约42%下限S750(320)、裁切竖版原图16%起横版24%起显猫（超可裁量贴底）、渐隐带落头图底部64透背景；竖横按窗口方向切换素材。手机 compact 暖纸底+旧头图一行不动；书架/搜索头图未换。字号锁定/StudyChrome/胶囊不变。未编译未真机验。
+
+## 1.23.979 (1164)
+- 只换 iPad 底栏（用户 RootTabs 代码数值，手机不动）：iPad regular 藏系统标签栏（顶部浮动条），底部中间玻璃胶囊高56、四文字标签16 semibold横padding20、选中22%胶囊底 matchedGeometry、未选opacity0.7，右侧独立搜索圆56间距12底距16；桥接现有根 tab 状态与搜索归属（lastTab 不变），阅读/漫画/Jing 846 壳同款胶囊（媒体库选中、搜索走频道内）。详情/直播播放/电台整理/电子书详情作者书架选择登记 PadBarHide979 计数器藏胶囊同现行无底栏页；迷你条 iPad 改浮胶囊上方居中560不重叠。846 对策玻璃 interactive:false 只作背景、按钮 contentShape 完整。手机 compact 系统 TabView+870 下滑收回+附件迷你条一行口径不变。未编译未真机验。
+
+## 1.23.978 (1163)
+- 全应用 iPad 同步现行设计（用户「都要同步啊」）：逐频道审计无分叉旧页（NavigationSplitView 全仓仅注释），没同步全是封顶/残留并全修。电台主页封顶1100居中删死wide；播客主页/详情/查看全部1100、播放竖屏560、源管理760、宽屏封面与窄屏统一；有声书主页900、作者hero限720正文900；Jing唤醒钮480；影视详情内容+前景1120、类型桶iPad adaptive多列；直播搜索/全部/节目单背景统一LiveBG816；专辑/歌手宽屏右栏滚动喂顶栏；设置壳+主页800全线、下载800返回44；电子书作者页去海军蓝改暖纸640+StudyChrome+字号统一手机档、详情底条640、阅读器工具条680、奶油图封顶、声音640、WiFi奶油底；漫画详情/我的/收藏单列800、作者按宽列数1120、WebDAV/AI纸面800、文案iPad分流；收藏搜索800、全局搜索阅读分区1120。删死代码列名：MusicFrostedVeil/MusicHomeBackdropLayer/MusicCoverBackdrop/AlbumPosterBackdrop/RadioStationMenu/RadioSceneFill/ComicSearch790/SourceManagerView/ReadingAddSheet。锁定音乐/MV播放外观未动（iPad M3胶囊为定版）。未编译未真机验。
+
+## 1.23.977 (1162)
+- iPad 电子书同步现行设计：根因 iPad 走旧 NavigationSplitView 侧栏书架（系统 searchable/旧网格），手机走 750 主页+StudyChrome+753 书架+752 搜索，两套分叉。977 iPad/iPhone 同走现行栈（750 主页暖纸/753 书架/751 详情/752 搜索），内容封顶640居中、书架搜索宽容器自适应列，胶囊去侧栏偏移；删旧侧栏/旧书架死代码。功能数据收藏进度不动，漫画不动。未编译未真机验。
+
+## 1.23.973 (1158)
+- MV全修（审计High8/Medium15/Low约12）：PiP暂停同步不被看门狗推翻、引擎兜底reseek就绪门槛、MPV/VLC后台只出声保音频、后台PiP切歌保小窗、有声无画转引擎明说、中途缓冲可见不误杀、歌词态loading/error覆盖层、删MV清库/收藏/歌单/最近、重扫同名歌词封面更新、全屏锚点独立/退出不黑闪、表面搬家/末帧残留、菜单适配MV、iPad高预算、其他假筛选删、缩略图指纹键/暗帧退避、离线缓存MV可列可删、动态封面排除补漏收紧、改名remap、去重、mkv时长探、录像格式不入MV、MV身份标记。并入用户视频：点全屏旋转后黑屏控件竖（海报槽旋转重渲染抢回唯一表面容器）修全屏表面所有权claim、内嵌槽claim期不抢、搬家强制layout，退出先回竖屏再关cover（leavePlayer口径，iPad直关）。锁定设计不动。未编译未真机验。
+
+## 1.23.972 (1157)
+- 影视播放页按用户新ATV代码整换固定尺寸（iPad同值），功能接真保留。未真机验。
+
+## 1.23.971 (1156)
+- 更多面板按预览统一917：regular玻璃、圆角22、标题15/iPad17、格子玻璃底。功能不变，未真机验。
+
+## 1.23.970 (1155)
+- 顶部胶囊顺滑全修：动画收敛、去GlassGroup、背景clipped。未真机验。
+
+## 1.23.969 (1154)
+- 扫描详情分频道分镜纸/暖纸、我的书库分镜纸、删ReadingSeries死文件585行。未真机验。
+
+## 1.23.968 (1153)
+- 全修攒批不出包：EPUB 章界滑动滑不回上一章（pan began 同步记原生 offset、ended 位移>60 换章，swipe 同步判定，不走异步 JS）；EPUB+TXT 工具栏书名 lineLimit1 截断+顶部 theme.bg 渐隐衬底，章节名 lineLimit1。未真机验。
+
+## 1.23.967 (1152)
+- 只修打包：恢复 -Osize + ENABLE_DEBUG_DYLIB: NO。Codemagic 构建成功交付，GitHub run 52543164683 attempt4 亦成功。
+
 ## 1.23.966 (1151)
 - 只修编译：965 error YUEEditBookInfoView:552 onlineSearch958 opaque 无 return（两并列顶层表达式胶囊+副标题）。包 VStack(spacing:0)（原在 spacing:0 VStack 内布局不变）。全工程扫 some View/AnyView 计算属性与函数多顶层表达式同类，仅此一处真阳性（其余三元续行+return、guard+return 合法）。功能设计不变。
 
@@ -1947,3 +1989,13 @@
 - 1.23.962 (1147): 961 frontend仍崩改编译设置避WMO/batch崩（Release -Onone、关batch mode，incremental不变；诊断轮，功能设计不变）。
 
 - 1.23.967 (1152): 966 Build succeeded, Package missing debug.dylib; restore -Osize + ENABLE_DEBUG_DYLIB=NO.
+
+- 1.23.969 (1154): 漫画扫描详情+我的书库分镜纸（本地攒批不出包，叠968，用户连我的书库一起改）。扫描详情按频道分背景：漫画MangaPaperBackground分镜纸、电子书暖纸#F6EDE0，浅底钉light深墨字，行卡glassRows浅灰口径；调用方ReadingChannel790传mode、本地导入传kind。我的书库MeView海军蓝改分镜纸：标题/行墨字、副题muted、分隔Ink.line、组卡MangaSoftGlass533弱玻璃、头像墨圆纸字、清除红恢复Ink.seal、darkBar659改false底栏深字；子页AI上色/AI翻译Form加分镜纸底（WebDAV本就纸色）。删ReadingSeries.swift死文件585行（ReadingSeriesView/ChapterList/MatchSheet/ReadShelfBadge/ReadVolume/ReadSections/unread全仓零引用已扫）；删AmbientBackground死结构体。未编译未真机验。
+
+- 1.23.970 (1155): 顶部通道胶囊切换顺滑全修（本地攒批不出包，叠968/969）。动画收敛：删胶囊行.animation、onChange pulse拉长+scrollTo spring、Pager reselect动画，点胶囊与页面滚动共用一个spring；删底块drift offset双驱动（matchedGeometry独占位置）；去GlassGroup合并折射残影；四层通道背景加clipped防重叠溢出。胶囊选中显字设计不变。未编译未真机验。
+
+- 1.23.972 (1157): 影视播放页按用户新ATV代码整换（本地攒批不出包，叠968-971）。PM固定尺寸不随设备变：head13/row15/title24/menu240/rowH40/headH30/check16/text40/radius22/round44/icon18/iconBox22/play64/playIcon30/skip52/skipIcon22/margin28/stack14/timeGap10/card150（iPad不再+2/280/48/84/200，更多面板/下一集卡同口径）；中央spacing48；底部标题+按钮/进度/选集间距14，时间与进度条同行fixedSize；弹幕钮改「弹」字17，字形统一22框sparkle9；layoutDirection锁定。功能接真保留：AirPlay、自定义步长、操控设置钮开关、1.75x、副字幕、弹幕源/搜索、字幕搜索导入、AI真实引擎/设置、顺序播放、无下一集变暗、PiP可用性；包内无真实功能行（对白增强/降低响亮/提前生成/AI同步/双语顺序/章节假页）不放。未编译未真机验。
+
+- 1.23.974 (1159): 直播/MV/影视点全屏强制横屏、退出恢复竖屏（本地攒批不出包，叠968-973，用户选三处都强制）。共用 OrientationLock.enter/exitFullscreen974：跟握持边转（竖握默认右横）、cover呈现动画吞geometry请求时0.4/1.0秒仍竖屏重试、代次防退出后旧重试拽回横屏、leavePlayer作废重试；iPad不强制跟随系统。直播全屏画面按GeometryReader尺寸显式铺满，旋转后host bounds→layer/VLC约束跟上（视频里转了画面没跟上）。MV onAppear/onDisappear换共用入口（关闭仍leavePlayer先回竖屏）。影视landscape态mask恒.landscape锁定（跟随旋转设置不再放行竖屏），手动转屏钮/竖版视频跟随置竖后走原分支，退出exitFullscreen974恢复。未编译未真机验。
+- 1.23.975 (1160): 影视播放页缓冲提示改中央播放/暂停钮转圈（删「正在缓冲…」玻璃卡，控件隐藏时只留同尺寸中央转圈钮保忙碌可见，点按仍可暂停/播放）；「已从…继续播放/网络中断，已从…」提示改放顶部（top64避顶栏），其余提示仍底部。直播/MV缓冲卡未动。本地攒批不出包，叠968-974。未编译未真机验。
+- 1.23.976 (1161): 影视首页底部只改媒体库三统计（电影/电视剧/其他）为胶囊（用户明说其他不改）：居中名12/数20粗、高64、清玻璃Capsule、无图标，大数缩字不截断；类型大卡、总数/来源/上次更新小字、重新扫描胶囊、底栏全不动，未加「媒体库」标题。本地攒批不出包，叠968-975。968-975自查全修（原976计划）用户喊停未做，Critical1/High6/Medium23仍在。未编译未真机验。

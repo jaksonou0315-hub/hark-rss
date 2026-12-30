@@ -136,7 +136,7 @@ struct BookPersonView: View {
     @Environment(\.horizontalSizeClass) private var hSize442
     /// 1.23.442 列数按窗口宽算：手机 3 列原样，regular 宽屏多列，分屏窄回 3 列（原按 isPad 定死 6 列）
     private var cols: [GridItem] {
-        let w = Device.windowSize.width - 32
+        let w = min(Device.windowSize.width, 900) - 32   // 978 正文封顶 900，列数按封顶宽算
         let n = (hSize442 == .regular && w >= 560) ? max(3, Int((w + 12) / 162)) : 3
         return Array(repeating: GridItem(.flexible(), spacing: 10), count: n)
     }
@@ -145,7 +145,7 @@ struct BookPersonView: View {
         let w = BookPeople.works(for: name)
         let title = w.names.first ?? name
         let heroCover = w.books.first { $0.cover != nil }?.cover ?? w.shows.first { $0.artwork != nil }?.artwork
-        let width = Device.windowSize.width
+        let width = min(Device.windowSize.width, 720)   // 978 hero 限宽 720 居中（背景全宽；手机不变）
         let heroH = min(width * 0.96, 520)
         ZStack(alignment: .top) {
             ArtistParallaxBackdrop(scroll: scroll) {
@@ -158,6 +158,7 @@ struct BookPersonView: View {
                         .clipped()
                         .mask(LinearGradient(stops: [.init(color: .white, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
                         .modifier(ArtistParallaxHero(height: heroH))
+                        .frame(maxWidth: .infinity)   // 978 hero 在正文内居中
                     VStack(spacing: 8) {
                         Text(title).font(.system(size: 29, weight: .heavy)).lineLimit(2).minimumScaleFactor(0.6)
                             .multilineTextAlignment(.center).shadow(color: .black.opacity(0.35), radius: 8, y: 2)
@@ -212,6 +213,8 @@ struct BookPersonView: View {
                     }
                 }
                 .padding(.bottom, 120)
+                .frame(maxWidth: 900)   // 978 正文封顶居中（背景全宽；手机不变）
+                .frame(maxWidth: .infinity)
             }
             .ignoresSafeArea(edges: .top)
             .onScrollGeometryChange(for: CGFloat.self) { g in

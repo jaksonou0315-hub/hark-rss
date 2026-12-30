@@ -149,27 +149,6 @@ struct MusicNavyBackdrop: View {
     }
 }
 
-/// 1.23.361 毛玻璃雾面层，1.23.386 减轻：白雾收一档让封面轮廓透出来，
-/// 中段补一层淡淡深压保白字 / 浅灰次要字对比，顶部 / 底部压深保状态栏与底部文字。
-/// 静态渐变不跑 Material 逐帧采样，滚动不掉帧。音乐页统一背景 / 专辑 / 歌手共用同一层
-struct MusicFrostedVeil: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(stops: [.init(color: .white.opacity(0.08), location: 0),
-                                   .init(color: .white.opacity(0.04), location: 0.45),
-                                   .init(color: .white.opacity(0.01), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-            LinearGradient(stops: [.init(color: MusicHomePalette.baseDeep.opacity(0.20), location: 0),
-                                   .init(color: MusicHomePalette.baseDeep.opacity(0.12), location: 0.25),
-                                   .init(color: MusicHomePalette.baseDeep.opacity(0.14), location: 0.72),
-                                   .init(color: MusicHomePalette.baseDeep.opacity(0.34), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 /// 1.23.497 音乐主页背景：CinematicArtworkBackgroundEngine，只跟 Cover Flow
 /// 中心专辑（MusicHomeV2 防抖后喂图）；继续听/收藏/排行榜共用当前首页背景，
 /// 不各自触发切换。顶部柔和渐变与上下遮罩在引擎视图内。
@@ -188,28 +167,6 @@ struct MusicHomeRandomBackdrop: View {
         Color.clear.frame(width: width, height: height)
             .allowsHitTesting(false).accessibilityHidden(true)
     }
-}
-
-/// 1.23.447 兼容保留：原放大封面模糊层已撤，传入的图不再显示，只画中性海军蓝
-struct MusicHomeBackdropLayer: View {
-    var image: UIImage
-    var width: CGFloat
-    var height: CGFloat
-    var mainScale: CGFloat = 1.12
-    var mainBlur: CGFloat = 12
-    var bleedScale: CGFloat = 1.45
-    var bleedBlur: CGFloat = 32
-    var body: some View {
-        MusicNavyBackdrop().frame(width: width, height: height).clipped()
-    }
-}
-
-/// 1.23.447 指定封面版背景已撤：cover/playerStyle 只为 API 兼容保留，不加载封面，
-/// 收藏专辑/歌手等调用页统一中性深海军蓝（封面本体在内容层原样显示）
-struct MusicCoverBackdrop: View {
-    var cover: String?
-    var playerStyle = false
-    var body: some View { BackgroundCrossfade(key: cover ?? "").ignoresSafeArea() }
 }
 
 /// 1.23.361 音乐页统一背景：与主页同一张放大专辑封面（386 轻模糊 + 晕开，主页子页一致）。
@@ -598,8 +555,10 @@ struct MusicHomeV2: View {
         // 旧版 699 是 2 列大卡、700 突变 3 列，且宽屏卡宽可达 350 稀疏）
         let cols: Int = max(2, min(4, Int((contentW + 7) / 177)))
         // 935 继续听走缓存（原 body 每次 resolve 全最近列表+逐首判类型）
+        // 973 缓存键含 MV 指纹：原只有最近 id+音频计数，MV 新增/改名/换封面继续听不刷新
         let list = continueCache935.get(MusicLibKey.mix([MusicLibKey.ids(user.recent),
-            store.musicTracks.count, MusicStore.books.tracks.count, cols])) {
+            store.musicTracks.count, MusicStore.books.tracks.count, cols,
+            MusicLibKey.tracks(store.mvs), MusicLibKey.tracks(MusicStore.books.mvs)])) {
             Array(user.resolve(user.recent).filter { store.kind(of: $0) == .music }.prefix(cols * 2))
         }
         if !list.isEmpty {

@@ -533,6 +533,8 @@ struct PodcastSourcesPage: View {
         .scrollContentBackground(.hidden)
         .refreshable { await store.refreshAll(announce933: true) }
         .contentMargins(.bottom, 110, for: .scrollContent)
+        .frame(maxWidth: 760)   // 978 播客源管理 List 封顶居中（背景 podPage 全宽；手机不变）
+        .frame(maxWidth: .infinity)
         .podPage("播客源管理")
         .navigationDestination(item: $openShow939) { id in MusicRouteView(route: .podcast(id)) }
         .toolbar {

@@ -185,6 +185,7 @@ struct YUEPDFReaderView: View {
                 .glass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .shadow(color: .black.opacity(0.15), radius: 16, y: 6)
                 .padding(.horizontal, 12).padding(.bottom, 8)
+                .frame(maxWidth: 680)   // 978 阅读器底部工具条封顶680居中，手机不变
             }
         }
     }

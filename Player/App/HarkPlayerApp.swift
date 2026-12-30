@@ -179,6 +179,7 @@ struct RootView: View {
     /// 593 漫画/电子书底栏点搜索是明确进搜索
     @State private var forceSearch593 = false
     @ObservedObject private var sourceHub816 = SourceHubState816.shared   // 816 来源子页白底信号
+    @Environment(\.horizontalSizeClass) private var hSize979   // 979 iPad 底栏分流
 
     var body: some View {
         tabView569
@@ -198,7 +199,7 @@ struct RootView: View {
             }
             .task { syncMusicStack935() }   // 935 启动先报归属，MusicNav 不任取登记栈
             .modifier(RootOverlays569(engine: artworkEngine, request: $router.request,
-                                      miniLight785: miniLight785))
+                                      miniLight785: miniLight785, tab979: $tab))
     }
 
     /// 935 当前正显示的音乐导航栈报给 MusicNav：媒体库 tab = home，
@@ -238,10 +239,11 @@ struct RootView: View {
     private var tabView569: some View {
         TabView(selection: $tab) {
             // 816 底栏四项：媒体库/直播/来源/设置 + 独立搜索圆钮（文件源/服务器收进来源页）
-            Tab("媒体库", systemImage: "play.rectangle.fill", value: 0) { HomeView() }
-            Tab("直播", systemImage: "antenna.radiowaves.left.and.right", value: 1) { LiveTVHome816() }
-            Tab("来源", systemImage: "externaldrive.fill", value: 2) { SourceHub816() }
-            Tab("设置", systemImage: "gearshape", value: 3) { SettingsView() }
+            // 979 iPad 藏系统标签栏换底部胶囊（RootOverlays569）；手机 compact 不藏
+            Tab("媒体库", systemImage: "play.rectangle.fill", value: 0) { HomeView().hideSystemTabBar979(Device.isPad && hSize979 == .regular) }
+            Tab("直播", systemImage: "antenna.radiowaves.left.and.right", value: 1) { LiveTVHome816().hideSystemTabBar979(Device.isPad && hSize979 == .regular) }
+            Tab("来源", systemImage: "externaldrive.fill", value: 2) { SourceHub816().hideSystemTabBar979(Device.isPad && hSize979 == .regular) }
+            Tab("设置", systemImage: "gearshape", value: 3) { SettingsView().hideSystemTabBar979(Device.isPad && hSize979 == .regular) }
             searchTab569
         }
         .environmentObject(artworkEngine)
@@ -252,7 +254,7 @@ struct RootView: View {
     private var searchTab569: some TabContent<Int> {
         // 816 搜索圆钮恒为搜索（原文件源 tab 的「添加」口径随文件源收进来源页取消，
         // 添加入口在来源页文件源卡内原样保留）
-        Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { searchContent593 }
+        Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { searchContent593.hideSystemTabBar979(Device.isPad && hSize979 == .regular) }
     }
 
     /// 593 当前搜索归属（明确点搜索=媒体库搜索；文件源文件夹内=收藏文件搜索）
@@ -409,6 +411,8 @@ private struct RootOverlays569: ViewModifier {
     let engine: CinematicArtworkBackgroundEngine
     @Binding var request: PlayRequest?
     var miniLight785 = false   // 785 迷你条浅底深字信号（RootView 算）
+    @Binding var tab979: Int   // 979 iPad 胶囊桥接现有根 tab 状态
+    @ObservedObject private var padHide979 = PadBarHide979.shared
     @ObservedObject private var music = MusicPresence.shared
     @ObservedObject private var swipeStore818 = SwipeBack813Store.shared
     /// 935 根部多呈现仲裁观察：单曲菜单/有声书菜单/编辑弹窗/删除确认
@@ -426,11 +430,25 @@ private struct RootOverlays569: ViewModifier {
             // TabView 一并生效；regular 才套 tabBarOnly，手机不变。
             // 870 下滑收回与迷你条附件位口径不变（附件位随底栏回底部，
             // 收回时 inline 紧凑版同手机）。
-            .modifier(BottomBarPad928(enabled: hSize929 == .regular))
-            .minimizingTabBar870() // 870 恢复底栏下滑收回（684 曾改始终展开）
+            // 979 iPad 不再走系统底栏（928/870 只留手机）：系统栏已藏，
+            // 底部换手绘胶囊；手机 compact 两行口径原样
+            .modifier(BottomBarPad928(enabled: Device.isPad && hSize929 == .regular))   // 928 tabBarOnly 防 iPad 侧边栏形态，979 系统栏本身已藏；983 手机横屏不套
+            .modifier(MinimizingPhone979(pad: Device.isPad && hSize929 == .regular))
             // 818 根搜索右滑拖动中藏真实迷你条（底栏在 SwipeBack 内藏），
             // 只留快照里的迷你条/底栏，消双影；滑出切 tab/回弹落定后恢复
-            .modifier(MusicAccessory(active: music.active && !music.hideMini672 && !swipeStore818.dragging818, light785: miniLight785))   // 672 整理电台时操作栏替换迷你条；785 浅底翻深字
+            .modifier(MusicAccessory(active: music.active && !music.hideMini672 && !swipeStore818.dragging818, light785: miniLight785, pad979: Device.isPad && hSize929 == .regular, padBarHidden979: padHide979.hidden))   // 672 整理电台时操作栏替换迷你条；785 浅底翻深字；979 iPad 迷你条浮胶囊上方
+            // 979 iPad 底部玻璃胶囊：safeAreaInset 占高内容不被压，
+            // 详情/播放/阅读器页登记隐藏时整条撤下不留空高
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if Device.isPad, hSize929 == .regular, !padHide979.rootHidden979 {   // 983 壳/详情登记任一在场根胶囊让位
+                    PadBottomBar979(selection: tab979,
+                                    fg: miniLight785 ? Color(red: 0.16, green: 0.13, blue: 0.11) : .white) { t in
+                        tab979 = t   // 搜索同系统圆口径：lastTab 不变，搜索归属按来路分流
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: padHide979.rootHidden979)
             .overlay { MusicExpandHost().environmentObject(engine) }
             .overlay { TrackMenu550Host().environmentObject(engine) }
             .overlay { BookSheet555Host() }
@@ -502,6 +520,41 @@ enum OrientationLock {
             if let f = force { scene.requestGeometryUpdate(.iOS(interfaceOrientations: f)) { _ in } }
         }
     }
+    /// 974 强制横屏全屏（直播/MV/影视共用）：点全屏自动横屏、退出恢复竖屏。
+    /// 跟握持边转（横握哪边转哪边，竖握默认右横）；cover 呈现动画期间
+    /// requestGeometryUpdate 会被系统吞掉，故 0.4/1.0 秒后仍竖屏就重试，
+    /// 代次防退出后旧重试把页面又拽回横屏。iPad 不强制、跟随系统。
+    @MainActor private static var forceGen974 = 0
+    @MainActor static func enterFullscreen974() {
+        if UIDevice.current.userInterfaceIdiom == .pad { return }
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        forceGen974 += 1
+        let gen = forceGen974
+        let side: UIInterfaceOrientationMask
+        switch UIDevice.current.orientation {
+        case .landscapeLeft: side = .landscapeRight
+        case .landscapeRight: side = .landscapeLeft
+        default: side = .landscapeRight
+        }
+        set(.landscape, force: side)
+        for delay in [0.4, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard gen == forceGen974, mask == .landscape, !isLandscape else { return }
+                set(.landscape, force: side)
+            }
+        }
+    }
+    /// 974 退出全屏恢复竖屏（原样子）；重试同理，代次作废进全屏的重试
+    @MainActor static func exitFullscreen974() {
+        if UIDevice.current.userInterfaceIdiom == .pad { return }
+        forceGen974 += 1
+        let gen = forceGen974
+        set(.portrait, force: .portrait)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            guard gen == forceGen974, mask == .portrait, isLandscape else { return }
+            set(.portrait, force: .portrait)
+        }
+    }
     @MainActor static var isLandscape: Bool {
         (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation.isLandscape ?? false
     }
@@ -511,6 +564,7 @@ enum OrientationLock {
     /// 不提前把动画开关打开（旧版无代次，两个延迟都跑）
     @MainActor private static var leaveGen935 = 0
     @MainActor static func leavePlayer(_ then: @escaping () -> Void) {
+        forceGen974 += 1   // 974 作废进全屏的横屏重试，退出不被拽回
         leaveGen935 += 1
         let gen = leaveGen935
         let wasLand = isLandscape

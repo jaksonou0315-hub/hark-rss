@@ -71,6 +71,8 @@ struct YUEWiFiTransferView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(EbookCreamBackground())   // 978 Wi-Fi 传书换奶油底（原系统 grouped 灰）
             .navigationTitle("Wi‑Fi 传书")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

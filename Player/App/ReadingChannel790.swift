@@ -5,7 +5,7 @@ import UIKit
 // 只共用入口和顶部切换：两边页面、书架、收藏、搜索、阅读器、数据全分开，不合并。
 // 两频道原样挂载（YUEEbookChannel / MYZComicChannel 一行功能不动），
 // 首次切到才挂载、之后保活，切回来各自导航栈/滚动位置不丢。
-// 底栏搜索按当前态：电子书态走电子书内搜索（752），漫画态走漫画内搜索（790 新增，只搜漫画）。
+// 底栏搜索按当前态：电子书态走电子书内搜索（752），漫画态走漫画内搜索（940，只搜漫画；978 删790死分叉）。
 
 enum ReadingMode790: String {
     case ebook, comic
@@ -80,7 +80,7 @@ struct ReadingChannel790: View {
             // 795 iPad 胶囊不遮内容：regular 宽时主页顶部预留 56 条给胶囊，
             // 内容整体下移（原顶54悬浮压详情栏一条）；推子页胶囊藏、预留同步收回。
             // 手机胶囊照旧顶8悬浮在主页顶部，不预留、不改设计。
-            .padding(.top, hSize791 == .regular && capsuleVisible ? 56 : 0)   // 928 iPad 媒体库菜单已回底部，顶部只预留切换胶囊一条（44+12）
+            .padding(.top, Device.isPad && hSize791 == .regular && capsuleVisible && mode == .comic ? 56 : 0)   // 983 手机横屏 regular 不预留   // 977 电子书 iPad 已同步手机主页，胶囊同手机悬浮不预留；漫画口径不变
         }
         .overlay(alignment: .top) {
             if capsuleVisible {
@@ -90,9 +90,8 @@ struct ReadingChannel790: View {
                 GlassSegmented(items: [(.ebook, "电子书"), (.comic, "漫画")],
                                selection: $mode,
                                onSelect: { m in select798(m) })
-                    // 电子书态 iPad 右移半个侧栏宽（约160）居中于详情栏，不压侧栏分界
-                    .padding(.top, StudyMetrics.topBarTop)   // 928 iPad 顶部无媒体库菜单，切换胶囊回顶8同手机
-                    .offset(x: hSize791 == .regular && mode == .ebook ? 130 : 0,   // 927 侧栏定宽260，右移半栏130居中详情栏
+                    .padding(.top, StudyMetrics.topBarTop)   // 977 电子书无侧栏，胶囊居中同手机
+                    .offset(x: 0,
                             y: -min(scrollY797, 60))   // 797 随滚动同速上移出屏（798 高44+顶8=52 出屏，cap 56→60）
                     .allowsHitTesting(scrollY797 < 26)   // 798 停触摸阈值随出屏距 48→52 同比 24→26
                     // 797 只动画胶囊子树（选中底滑移/字色/iPad 横移），页面树同帧互换不动画；
@@ -105,7 +104,7 @@ struct ReadingChannel790: View {
         // 点开扫描详情看失败原因与重试；不串到影视等其他页面
         .overlay(alignment: .bottom) { backgroundPill933 }
         .sheet(isPresented: $showImportSheet933) {
-            ReadingImportSheet().dynamicTypeSize(.large)
+            ReadingImportSheet(kind969: mode == .comic ? .comic : .ebook).dynamicTypeSize(.large)
         }
         .onChange(of: ebook933.metadataSeq933) { _, _ in showResult933(ebook933.metadataResult933) }
         .onChange(of: comic933.autoMatchSeq933) { _, _ in showResult933(comic933.autoMatchResult933) }
@@ -130,7 +129,7 @@ struct ReadingChannel790: View {
         // 846 系统 TabView 壳，iPad 两条 tab 胶囊叠两层。929 根层与频道层
         // 都回底部，仍只留频道自己一套（搜索按电子书/漫画分开），根层藏掉
         // 防底部双栏；手机口径不动（compact 不藏）。
-        .toolbar(hSize791 == .regular ? .hidden : .automatic, for: .tabBar)
+        .toolbar(Device.isPad && hSize791 == .regular ? .hidden : .automatic, for: .tabBar)   // 979 根栏让位由频道内 846 壳登记；983 手机横屏不藏系统栏
         .animation(.easeInOut(duration: 0.2), value: capsuleVisible)
         // 797 切换重影根因：原 .animation(value: mode) 把两棵保活树的 opacity 1↔0
         // 做 0.2s 交叉淡化，真机上整页半透明叠影约 1 秒（胶囊/标题/卡片/底栏全双层）。
@@ -258,131 +257,5 @@ struct ReadingChannel790: View {
         }
         // 818 已访问保活态不重置：其主页滚动位置还在，偏移与胶囊保持一致
         savedMode790 = m.rawValue
-    }
-}
-
-// MARK: - 漫画内搜索（790：底栏搜索按当前态，漫画态只搜漫画，不进全局搜索）
-
-struct ComicSearch790: View {
-    @Environment(Library.self) private var library
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @FocusState private var focused: Bool
-
-    private var results: [Book] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        let base = library.books
-        guard !q.isEmpty else { return base }
-        // 795 与电子书搜索同折叠口径（YUEZhFold 简繁/全半角/标点空格不敏感），
-        // 繁体漫画名搜简体能中；只改匹配，不改显示文字
-        return base.filter { YUEZhFold.contains([$0.title, $0.author ?? ""], query: q) }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    searchField790
-                    if results.isEmpty {
-                        Text(query.isEmpty ? "书架里还没有漫画" : "没有找到「\(query)」")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Ink.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 60)
-                    } else {
-                        Text(query.isEmpty ? "全部漫画 · \(results.count)" : "找到 \(results.count) 部")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Ink.ink)
-                        // 791 iPad 不三列撑满（封面过大）：自适应列封顶 150，手机仍约三列
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 16, alignment: .top)],
-                                  alignment: .leading, spacing: 20) {
-                            ForEach(results) { b in
-                                NavigationLink { BookDetailView(bookID: b.id) } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        Cover(book: b, radius: 12)
-                                        Text(b.title)
-                                            .font(.system(size: 13, weight: .medium))
-                                            .foregroundStyle(Ink.ink)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.leading)
-                                        if let a = b.author, !a.isEmpty {
-                                            Text(a)
-                                                .font(.system(size: 12))
-                                                .foregroundStyle(Ink.muted)
-                                                .lineLimit(1)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 64)
-                .padding(.bottom, 40)
-                .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 921 iPad 漫画搜索内容封顶居中，搜索框不再拉满整屏（网格已 adaptive 多列）
-                .frame(maxWidth: .infinity)
-            }
-            .background(MangaPaperBackground())
-            .scrollDismissesKeyboard(.interactively)   // 801 滚动收键盘
-            .tapBlankDismissKeyboard801()   // 801 点空白收键盘
-            .overlay(alignment: .top) {
-                HStack {
-                    // 791 顶钮规格与漫画各页统一：MangaTopCircle580（40白圆/1.2描边/硬影）+顶距6左16
-                    Button { dismiss() } label: {
-                        MangaTopCircle580 { MangaTopBack580() }
-                    }
-                    .buttonStyle(.plain)
-                    .hit44(2)
-                    .accessibilityLabel("返回")
-                    Spacer()
-                    Text("搜索漫画")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Ink.ink)
-                    Spacer()
-                    Color.clear.frame(width: 40, height: 40)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-            }
-            .toolbar(.hidden, for: .navigationBar)
-            .searchSwipeBackCover813 { dismiss() }   // 813 原只有返回钮，补右滑跟手退出
-            // 791 详情作者死钮修：本搜索是独立 NavigationStack，原没注册作者/书籍
-            // value 路由，详情页作者行（MYZPersonRoute）点了无响应；栈根单份注册同漫画主页
-            .navigationDestination(for: MYZPersonRoute.self) { r in MYZPersonView(name: r.name) }
-            .navigationDestination(for: MYZBookRoute.self) { r in BookDetailView(bookID: r.id) }
-        }
-        .preferredColorScheme(.light)
-        .dynamicTypeSize(.large)   // 字号锁定
-        .task {
-            try? await Task.sleep(for: .seconds(0.35))
-            focused = true
-        }
-    }
-
-    private var searchField790: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Ink.muted)
-            TextField("搜索漫画名 / 作者", text: $query).tint(.textSelection833)
-                .font(.system(size: 15))
-                .foregroundStyle(Ink.ink)
-                .focused($focused)
-                .submitLabel(.search)
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Ink.muted)
-                }
-                .buttonStyle(.plain)
-                .hit44(12)   // 818 清除钮命中区扩至约 44（视觉不变，同电子书搜索）
-                .accessibilityLabel("清空")
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 44)
-        .background(Color.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

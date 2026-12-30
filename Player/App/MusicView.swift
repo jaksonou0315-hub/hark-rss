@@ -1219,15 +1219,15 @@ struct MusicHomeView: View {
             if abs(w - barW) > 0.5 { barW = w }
         }
         // 1.23.273 有声书背景只铺在有声书这一页后面，跟着页面左右滑（整屏，含顶部胶囊 / 导航栏后面）
-        .background { MusicChannelBookBackdrop(index: bookIndex) }
+        .background { MusicChannelBookBackdrop(index: bookIndex).clipped() }
         // 1.23.279 电台：蓝湖整屏铺在电台这一页后面（含顶部胶囊 / 导航栏），跟着页面滑，和下面内容是同一张图
-        .background { RadioChannelBackdrop(index: radioIndex) }
+        .background { RadioChannelBackdrop(index: radioIndex).clipped() }
         // 1.23.401 播客奶油背景整屏铺到顶部，去掉顶部深色颜色块（通道按钮结构不变）
-        .background { PodcastChannelBackdrop(index: podcastIndex) }
+        .background { PodcastChannelBackdrop(index: podcastIndex).clipped() }
         // 1.23.361 音乐通道全部标签与主页统一毛玻璃放大专辑背景，跟着分页滑
         // 1.23.390 歌手页背景换歌手图 + 播放页标准（放大轻中度模糊 + 晕开），其他标签主页随机封面照旧
         .background { MusicHomeChannelBackdrop(index: musicIndex, on: true,
-                                               artistCover: kind == .music && tab == 1 && q.isEmpty ? artistBgCover : nil) }
+                                               artistCover: kind == .music && tab == 1 && q.isEmpty ? artistBgCover : nil).clipped() }
         .onAppear {
             if pageID == nil {
                 pageGuard.begin(cur)        // 首次布局时 scrollPosition 可能先报第一页，不能把选中改过去
@@ -2007,11 +2007,31 @@ struct MusicHomeView: View {
         return VStack(alignment: .leading, spacing: 0) {
             if !all.isEmpty {
                 // 640 筛选标签 .mv-chips 未选平淡底白10%无亮边（flat637）、选中白底 #111，下距16
-                MusicSubChips597(items: ["全部", "按歌手", "最近添加", "其他"],
+                // 973 删「其他」假筛选：原先与「全部」同结果（computeMVList 无此分支），
+                // 无真实分类数据不编造过滤口径；剩下三项都是真排序
+                MusicSubChips597(items: ["全部", "按歌手", "最近添加"],
                                  selected: mvSort, flat637: true) { mvSort = $0 }
                     .padding(.bottom, 16)
             }
-            MusicMVGrid(list: list, sub597: true)
+            // 973 MV 格子补长按菜单（同歌曲行 TrackMenu：下一首/队列/收藏/歌单/缓存/前往歌手/标签/删除；
+            // MV 适配在 TrackMenu 内隐藏前往专辑与移到有声书）。网格口径与 MusicMVGrid 一致：
+            // mvColumns 列数、行距 18、sub597 格子；空态与来源已删提示仍走 MusicMVGrid 原件
+            if list.isEmpty {
+                MusicMVGrid(list: list, sub597: true)
+            } else {
+                if let r973 = store.lastResult, r973.contains("文件源已删除") {
+                    Text(r973).font(.system(size: 13)).foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 10)
+                        .onTapGesture { store.lastResult = nil }
+                }
+                LazyVGrid(columns: MusicAdaptive889.mvColumns(contentW), alignment: .leading, spacing: 18) {
+                    ForEach(list) { mv973 in
+                        MusicMVTile(mv: mv973, showArtist: true, sub597: true, queue914: list)
+                            .lockedContextMenu { TrackMenu(tracks: [mv973]) }
+                    }
+                }
+            }
         }
     }
 
@@ -2307,7 +2327,10 @@ struct TrackMenu: View {
                         if !t.albumArtistName.isEmpty {
                             Button { onGoto(.artist(MusicEntity.artistID(t.albumArtistName))) } label: { Label("前往艺术家", systemImage: "music.mic") }
                         }
-                        Button { onGoto(.album(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
+                        // 973 MV 无专辑页，前往专辑落空白页，隐藏（前往艺术家保留）
+                        if !t.isMV914 {
+                            Button { onGoto(.album(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
+                        }
                     } else {
                         Button { onGoto(.book(t.albumKey)) } label: { Label("前往专辑", systemImage: "square.stack") }
                     }
@@ -2384,7 +2407,8 @@ struct TrackMenu: View {
                 Button(action: onSelect) { Label("多选删除源文件…", systemImage: "checkmark.circle") }
             }
             // 整张专辑换到有声书 / 音乐（单曲长按也是整张一起移）
-            if let t = tracks.first, !isRadio, Set(tracks.map(\.albumKey)).count == 1 {
+            // 973 MV 不能移到有声书（albumKey 是整组 MV 假专辑，一移全组错位），隐藏
+            if let t = tracks.first, !isRadio, !t.isMV914, Set(tracks.map(\.albumKey)).count == 1 {
                 KindMarkButton(track: t)
             }
         }
@@ -2646,7 +2670,8 @@ struct MusicListView: View {
                                    favSortRecent ? 1 : 0])
         return listCache.get(key) {
             let raw: [MusicTrack] = route == .offline
-                ? MusicLibKey.dedup(store.tracks.filter { offline.cachedIds.contains($0.id) })
+                // 973 已缓存页含 MV（原只列音频，缓存的 MV 看不见也删不掉占空间）
+                ? MusicLibKey.dedup((store.tracks + store.mvs).filter { offline.cachedIds.contains($0.id) })
                 : MusicLibKey.resolve(ids)
             return (route == .favorites || route == .favoriteTracks) && !favSortRecent
                 ? raw.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } : raw
@@ -3042,7 +3067,15 @@ struct MiniPlayerBar: View {
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 0)
-                if player.loading && !compact { ProgressView().controlSize(.small) }
+                // 973 compact 也显状态：加载转圈、失败红叹号（原 compact 全藏，卡住/失败像没反应）
+                if player.loading {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel("正在加载")
+                } else if compact, player.error != nil, !player.playing {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.body).foregroundStyle(.red)
+                        .accessibilityLabel("播放失败，点按打开播放页重试")
+                }
                 Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(compact ? .body : .title3).frame(width: compact ? 30 : 40, height: compact ? 30 : 40) }
                     .accessibilityLabel(player.playing ? "暂停" : "播放").hit44(compact ? 7 : 2)
                 if !compact {
@@ -3200,7 +3233,7 @@ struct LyricsPane: View {
                     // 只保留 scrollTo 一条滚动动画，行内透明度/模糊各自过渡。
                     .onChange(of: cur) { _, v in
                         guard let v, Date().timeIntervalSince(touchedAt) > 3 else { return }
-                        withAnimation(full654 ? .spring(response: 0.5, dampingFraction: 0.9) : .easeInOut(duration: 0.45)) { proxy.scrollTo(v, anchor: full654 ? .center : (big ? UnitPoint(x: 0.5, y: 0.42) : .center)) }
+                        withAnimation(full654 ? .spring(response: 0.65, dampingFraction: 1.0) : .easeInOut(duration: 0.45)) { proxy.scrollTo(v, anchor: full654 ? .center : (big ? UnitPoint(x: 0.5, y: 0.42) : .center)) }
                     }
                     .onAppear { if let cur { proxy.scrollTo(cur, anchor: full654 ? .center : (big ? UnitPoint(x: 0.5, y: 0.42) : .center)) } }
                 }
@@ -3238,7 +3271,14 @@ struct KaraokeLine: View {
     /// 单字时间片：(开始, 结束, 字)
     private var chars: [(Double, Double, String)] {
         let start = line.time ?? 0
-        let lineEnd = max(start + 0.6, min(end ?? (start + 6), start + 12))
+        var lineEnd = max(start + 0.6, min(end ?? (start + 6), start + 12))
+        // 973 长间奏不提前全亮：下一行在 12 秒外时原先把整行摊到 12 秒、唱完早已全亮干等；
+        // 按字数估唱完时长封顶（约 0.45 秒/字、上限 12 秒），间奏段保持唱完状态不假装还在唱。
+        // 正常行距（≤12 秒）口径不变，逐字设计不动。
+        if let end, end - start > 12 {
+            let sung973 = min(12, max(1.2, Double(line.text.count) * 0.45))
+            lineEnd = max(start + 0.6, min(lineEnd, start + sung973))
+        }
         var segs: [(Double, Double, String)] = []
         if let ws = line.words, !ws.isEmpty {
             for (i, w) in ws.enumerated() {
@@ -3250,33 +3290,84 @@ struct KaraokeLine: View {
         }
         var out: [(Double, Double, String)] = []
         for (a, b, text) in segs {
-            let cs = Array(text)
-            guard !cs.isEmpty else { continue }
-            let step = (b - a) / Double(cs.count)
-            for (i, c) in cs.enumerated() {
-                out.append((a + step * Double(i), a + step * Double(i + 1), String(c)))
+            // 973 英文词整词成片：原先逐字母拆 Text 拼接，换行可在词中间断开；
+            // 现拉丁词整词一个时间片（时长按字母数占比，逐字节奏不变），
+            // 词内平滑渐亮、换行只在词界；中文仍逐字
+            let units973 = Self.units973(text)
+            let total973 = units973.reduce(0) { $0 + $1.1 }
+            guard total973 > 0 else { continue }
+            var t973 = a
+            for (unit973, weight973) in units973 {
+                let dur973 = (b - a) * weight973 / total973
+                out.append((t973, t973 + dur973, unit973))
+                t973 += dur973
             }
         }
         return out
     }
 
+    /// 973 分片：拉丁词（ASCII 字母/数字/撇号连写）整词一片，空格并入前一片，
+    /// 其余字符（中文/标点）逐字一片；权重 = 字符数（空格 0.3），总时长分配与逐字版一致
+    private static func units973(_ text: String) -> [(String, Double)] {
+        var out: [(String, Double)] = []
+        var word = ""
+        func flush973() {
+            if !word.isEmpty { out.append((word, Double(word.count))); word = "" }
+        }
+        for c in text {
+            if c.isASCII, c.isLetter || c.isNumber || c == "'" {
+                word.append(c)
+            } else if c == " " {
+                flush973()
+                if out.isEmpty { out.append((" ", 0.3)) }
+                else { out[out.count - 1].0 += " "; out[out.count - 1].1 += 0.3 }
+            } else {
+                flush973()
+                out.append((String(c), 1))
+            }
+        }
+        flush973()
+        return out
+    }
+
     var body: some View {
+        // 983 平滑逐字（照 Coda/Apple Music 效果自实现，未用其代码）：旧版 30fps 上限 +
+        // 每帧重拆字、逐字拼 Text 整行重排版，叠整页 blur/mask 合成 → 咔咔的。
+        // 新版双层扫光：底字恒定淡色、亮字整行只排版一次，上层用渐变遮罩按已唱
+        // 权重比例连续扫过（字内进度连续、边缘羽化），每帧只改遮罩停点不重排文字；
+        // TimelineView 放开到屏幕刷新率。961 双驱动保留防 MV 同屏停摆。
         let cs = chars
-        // 961 逐字歌词视频只亮首字修复：MV 同屏视频表面时 TimelineView 动画调度可能停摆，
-        // 行内只剩首帧（换行靠 MusicClock 本体发布所以行能切、字不跟亮）。
-        // 双驱动兜底：MusicClockView 观察 progress.elapsed（0.25s 必达）包住 TimelineView，
-        // 取两者较大值——停摆时至少 4fps 跟亮，正常时仍 30fps 平滑；字号颜色布局不动。
         MusicClockView { clockElapsed961 in
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !playing)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !playing)) { ctx in
             let t = max(MusicPlayer.shared.liveTime(ctx.date), clockElapsed961)
-            cs.reduce(Text("")) { acc, c in
-                // 每字在自己时长内 smoothstep 渐亮，唱完保持全亮，未唱 0.32
-                let p = min(1, max(0, (t - c.0) / max(0.05, c.1 - c.0)))
-                let eased = p * p * (3 - 2 * p)
-                return acc + Text(c.2).foregroundColor(Color.primary.opacity(base654 + (1 - base654) * eased))
+            let f983 = Self.sungFraction983(cs, t: t)
+            ZStack(alignment: .topLeading) {
+                Text(line.text).opacity(base654)
+                Text(line.text)
+                    .mask {
+                        LinearGradient(stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: max(0, f983 - 0.04)),
+                            .init(color: .clear, location: min(1, f983 + 0.04)),
+                            .init(color: .clear, location: 1),
+                        ], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
             }
         }
         }
+    }
+
+    /// 983 已唱比例：按字片权重（时长占比）累计，当前字内连续推进
+    private static func sungFraction983(_ cs: [(Double, Double, String)], t: Double) -> Double {
+        guard let first = cs.first, let last = cs.last, last.1 > first.0 else { return 0 }
+        var sung = 0.0, total = 0.0
+        for c in cs {
+            let w = max(0.01, c.1 - c.0)
+            total += w
+            let p = min(1, max(0, (t - c.0) / max(0.05, c.1 - c.0)))
+            sung += w * (p * p * (3 - 2 * p))
+        }
+        return total > 0 ? min(1, sung / total) : 0
     }
 }
 

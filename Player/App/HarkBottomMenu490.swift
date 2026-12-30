@@ -125,6 +125,9 @@ struct HarkRootTabShell846<Content: View>: View {
     var onSearch: () -> Void
     var onSelectRoot: (Int) -> Void
     @ViewBuilder var content: () -> Content
+    @ObservedObject private var padHide979 = PadBarHide979.shared   // 979 壳内详情登记时壳胶囊也藏（983 与壳登记分开计）
+    /// 983 iPad 闸门 = 设备 + regular（手机横屏 regular 不走 iPad 胶囊，手机口径不变）
+    private var pad979: Bool { Device.isPad && hSize928 == .regular }
     @State private var selection846 = -1   // -1 当前频道（媒体库父级选中）；1/2/3/4 只拦截不真选中
 
     var body: some View {
@@ -146,10 +149,24 @@ struct HarkRootTabShell846<Content: View>: View {
             Tab("设置", systemImage: "gearshape", value: 3) { Color.clear }
             Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear }
         }
-        .modifier(BottomBarPad928(enabled: bottomBarOnPad928 && hSize928 == .regular))
-        .minimizingTabBar870()   // 与影视 RootView 同：下滑收回 + 搜索独立圆
+        .modifier(BottomBarPad928(enabled: bottomBarOnPad928 && pad979))
+        .modifier(MinimizingPhone979(pad: pad979))   // 979 870 只留手机，iPad 胶囊常驻
         .noBars669()           // 与影视 RootView 同：去顶底色块/滚动边缘模糊
-        .toolbar(hidden ? .hidden : .visible, for: .tabBar)
+        // 979 iPad 藏系统栏换同款底部胶囊（媒体库选中，点其余退出切根 tab，
+        // 搜索走频道内 onSearch 不串频道）；手机 compact 原系统栏口径不变
+        .toolbar(pad979 || hidden ? .hidden : .visible, for: .tabBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            // 983 壳胶囊只被详情登记藏；两壳保活同挂（阅读切电子书/漫画）不再互藏丢底栏
+            if pad979, !hidden, !padHide979.detailHidden979 {
+                PadBottomBar979(selection: 0, fg: tint) { t in
+                    if t == 4 { onSearch() } else { onSelectRoot(t) }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: hidden)
+        .animation(.snappy(duration: 0.25), value: padHide979.detailHidden979)
+        .hidesPadBar979(shell: true)   // 979 壳登记只让根层胶囊让位，壳胶囊照显（983 分计数）
         .tint(tint)
         .dynamicTypeSize(.large)   // 字号锁定
     }

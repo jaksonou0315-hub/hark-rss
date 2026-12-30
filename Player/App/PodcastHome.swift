@@ -43,11 +43,12 @@ struct MusicPodcastSection: View {
             PodRecentUpdates(m: m, openPlayer: { showPlayer = true })
             PodShelf(m: m)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: 1100)   // 978 iPad 内容封顶居中（量宽量封顶后，列数/继续卡按封顶宽算；手机不变）
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - width) > 0.5 { width = w }
         }
-        .background(alignment: .top) {
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {   // 978 背景挂全宽帧，仍整屏铺
             PodAddBackground()
                 .padding(.horizontal, -16)
                 .padding(.top, -8)
@@ -707,17 +708,21 @@ struct PodcastShelfAllPage: View {
         PodMeasure { m in
             let layout677 = cols677(m)
             ScrollView {
-                if filtered.isEmpty {
-                    Text("这里还没有节目，点下方添加。")
-                        .font(.footnote).foregroundStyle(PodAddTheme.ink2)
-                        .frame(maxWidth: .infinity).padding(.top, 30)
+                VStack(spacing: 0) {
+                    if filtered.isEmpty {
+                        Text("这里还没有节目，点下方添加。")
+                            .font(.footnote).foregroundStyle(PodAddTheme.ink2)
+                            .frame(maxWidth: .infinity).padding(.top, 30)
+                    }
+                    LazyVGrid(columns: layout677.cols, alignment: .leading, spacing: 18) {
+                        ForEach(filtered) { show in tile677(show, side: layout677.side) }
+                        addTile677(side: layout677.side)
+                    }
+                    .foregroundStyle(Color(red: 0.17, green: 0.11, blue: 0.07))
+                    .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 110)
                 }
-                LazyVGrid(columns: layout677.cols, alignment: .leading, spacing: 18) {
-                    ForEach(filtered) { show in tile677(show, side: layout677.side) }
-                    addTile677(side: layout677.side)
-                }
-                .foregroundStyle(Color(red: 0.17, green: 0.11, blue: 0.07))
-                .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 110)
+                .frame(maxWidth: 1100)   // 978 订阅查看全部封顶居中（背景 podPage 全宽；手机不变）
+                .frame(maxWidth: .infinity)
             }
         }
         .podPage(sel == "全部" ? "订阅播客" : sel)
@@ -744,7 +749,7 @@ struct PodcastShelfAllPage: View {
     }
 
     private func cols677(_ m: PodMetrics) -> (cols: [GridItem], side: CGFloat) {
-        let avail: CGFloat = max(280, (m.width > 0 ? m.width : 390) - 36)
+        let avail: CGFloat = max(280, min(m.width > 0 ? m.width : 390, 1100) - 36)   // 978 按封顶宽算列数/格宽
         let n: Int = m.regular ? min(6, max(3, Int((avail + 14) / 164))) : 3
         let side: CGFloat = floor((avail - 14 * CGFloat(n - 1)) / CGFloat(n))
         return (Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: n), side)

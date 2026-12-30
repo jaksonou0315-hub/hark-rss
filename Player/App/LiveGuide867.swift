@@ -5,7 +5,7 @@ import SwiftUI
 // 同一 .guide 路由）；旧功能全保留：今天/明天/后天、刷新节目单、EPG 错误提示、
 // 无节目单去直播源管理、点频道进播放页。新增：分类胶囊（全部/收藏/真实分组）、
 // 红色现在线、回到现在、点未来节目设开播提醒（复用 839 LiveReminder839）。
-// 数值按预览图 440 基准：深底 #070B16、左列固定 92、2.6pt/分钟、块高 56 圆角 12、
+// 数值按预览图 440 基准：深底（978 起走 LiveBG816 同直播主页渐变，原 #070B16 纯色）、左列固定 92、2.6pt/分钟、块高 56 圆角 12、
 // 行高 75、字号锁定。性能：LazyVStack 行 + 横滑可见时间窗（390pt 分桶+缓冲）
 // 只渲染窗口内节目块，偏移每帧只更新左列/刻度位置，不全表重算（850 教训）。
 
@@ -59,7 +59,6 @@ struct LiveGuide816: View {
     private var totalW867: CGFloat { leftW867 + CGFloat(totalHours867 * 60) * perMin867 }
     private var rowsH867: CGFloat { CGFloat(rows867.count) * rowH867 }
 
-    private let bg867 = Color(red: 7 / 255, green: 11 / 255, blue: 22 / 255)        // #070B16
     private let future867 = Color(red: 30 / 255, green: 38 / 255, blue: 58 / 255)    // #1E263A
     private let past867 = Color(red: 20 / 255, green: 26 / 255, blue: 40 / 255)      // 已播完变暗
     private let nowBase867 = Color(red: 52 / 255, green: 64 / 255, blue: 92 / 255)   // #34405C
@@ -85,7 +84,7 @@ struct LiveGuide816: View {
     // 878 编译修复：body 拆命名子视图/中间变量，表达式过长 type-check 超时（CI 443）
     var body: some View {
         page867
-            .background(bg867.ignoresSafeArea())
+            .background(LiveBG816().ignoresSafeArea())   // 978 节目单与直播主页同渐变（原 #070B16 纯色）
             .foregroundStyle(.white)
             .toolbar(.hidden, for: .navigationBar)
             .dynamicTypeSize(.large)   // 字号锁定

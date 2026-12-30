@@ -208,6 +208,8 @@ struct DetailView: View {
                             }
                             .padding(.top, 18)
                             .padding(.bottom, 50)
+                            .frame(maxWidth: 1120)   // 978 iPad 内容列封顶居中（hero 全宽不变，手机宽<1120 原样）
+                            .frame(maxWidth: .infinity)
                         }
                     }
                     .scrollIndicators(.hidden)
@@ -267,6 +269,7 @@ struct DetailView: View {
         .toolbarVisibility(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .tabBar)
+        .hidesPadBar979()   // 979 iPad 胶囊同藏
         .foregroundStyle(.white)
         .task(id: "enrich|" + itemId) { await library.enrichOnDetail(itemId) }
         .onAppear {
@@ -403,6 +406,7 @@ struct DetailView: View {
                 }
             }
             .padding(.bottom, 4)
+            .frame(maxWidth: 1120)   // 978 hero 图全宽不变，标题/播放钮列封顶 1120 居中（iPad 播放钮不再拉满 ~1300）
             }
         }
         .frame(width: width, height: height)

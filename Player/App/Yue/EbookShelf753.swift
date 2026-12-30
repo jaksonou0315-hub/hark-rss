@@ -211,6 +211,7 @@ struct EbookShelfView753: View {
                         .accessibilityLabel("更多")))
         .preferredColorScheme(.light)
         .toolbar(selecting ? .hidden : .visible, for: .tabBar)   // 799 选择模式藏系统底栏（734 计数器口径不变）
+        .hidesPadBar979(selecting)   // 979 选择模式 iPad 胶囊同藏
         .overlay(alignment: .bottom) { selectionBar }
         .sheet(isPresented: $showMenu) {
             // 三点菜单走 623 fit（高度贴内容），不再手写 400 定高

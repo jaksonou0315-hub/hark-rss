@@ -113,6 +113,7 @@ struct EbookDetailView751: View {
                             .accessibilityLabel("更多")))
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .tabBar)   // 799 详情页藏系统底栏（同影视 DetailView；734 计数器口径不变）
+        .hidesPadBar979()   // 979 iPad 胶囊同藏
         .preferredColorScheme(.light)
         .onAppear {
             if !heldBottomHide { YUEBottomHide734.shared.acquire(); heldBottomHide = true }
@@ -507,6 +508,8 @@ struct EbookDetailView751: View {
         .padding(.horizontal, EbookSize750.margin)
         .padding(.top, S750(12))
         .padding(.bottom, S750(8))
+        .frame(maxWidth: 640)   // 978 详情底条封顶640居中与内容同宽（渐变衬底仍整宽），手机不变
+        .frame(maxWidth: .infinity)
         .background(
             LinearGradient(colors: [EbookInk750.bg.opacity(0), EbookInk750.bg.opacity(0.95), EbookInk750.bg],
                            startPoint: .top, endPoint: .bottom)

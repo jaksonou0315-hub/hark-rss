@@ -1246,9 +1246,9 @@ struct HomeView: View {
         let movies = shelves.nMovies, shows = shelves.nShows, other = shelves.nOther
         return VStack(spacing: 14) {
             HStack(spacing: 10) {
-                LibraryStatCard(title: "电影", count: movies, symbol: "film")
-                LibraryStatCard(title: "电视剧", count: shows, symbol: "tv")
-                LibraryStatCard(title: "其他", count: other, symbol: "square.grid.2x2")
+                LibraryStatCard(title: "电影", count: movies)
+                LibraryStatCard(title: "电视剧", count: shows)
+                LibraryStatCard(title: "其他", count: other)
             }
             .padding(.horizontal, 16)
             Text("共 \(library.items.count) 部影片 · \(library.items.reduce(0) { $0 + $1.files.count }) 个视频文件")
@@ -1761,34 +1761,29 @@ struct GenreCard: View {
     }
 }
 
-// 1.23.782 电影 / 电视剧 / 其他 统计卡：玻璃（走全应用 glass() 清玻璃，旧系统回退）
+// 976 电影 / 电视剧 / 其他 统计改胶囊（用户只改这三个，其余底部内容不动）：
+// 居中名12/数20粗、高64、清玻璃胶囊，无图标（按预览图）
 struct LibraryStatCard: View {
     let title: String
     let count: Int
-    let symbol: String            // "film" / "tv" / "square.grid.2x2"
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 12))
-                    .opacity(0.7)
-                Text(count.formatted())
-                    .font(.system(size: 20, weight: .bold))
-                    .monospacedDigit()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Image(systemName: symbol)
-                .font(.system(size: 26, weight: .regular))
-                .opacity(0.18)
-                .offset(y: 4)
+        VStack(spacing: 2) {
+            Text(title)
+                .font(.system(size: 12))
+                .opacity(0.7)
+            Text(count.formatted())
+                .font(.system(size: 20, weight: .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
+        .frame(maxWidth: .infinity)
         .foregroundStyle(.white)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .frame(height: 62)
-        .glass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(height: 64)
+        .glass(in: Capsule())
     }
 }
 
@@ -2194,7 +2189,7 @@ struct BucketListView: View {
         ZStack {
             VideoPosterBackdrop566(url: bgURL566)   // 1.23.566 类型等桶列表页背景按代表海报取色
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 11), GridItem(.flexible())], spacing: 11) {
+                LazyVGrid(columns: Device.isPad ? [GridItem(.adaptive(minimum: 198, maximum: 260), spacing: 11)] : [GridItem(.flexible(), spacing: 11), GridItem(.flexible())], spacing: 11) {   // 978 iPad 自适应多列不巨卡；手机恒 2 列原样（440 宽 adaptive min198 本也 2 列，小屏 flexible 保 2 列不塌 1 列）
                     ForEach(buckets) { b in
                         NavigationLink(value: ShelfRoute.items(b.name, b.items.map(\.id))) {
                             GenreCard(bucket: b)

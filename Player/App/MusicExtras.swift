@@ -518,7 +518,11 @@ final class MusicOffline: ObservableObject {
     /// 两个库读完 / 迁移挪过文件后重新索引
     func reindex() { index = Self.scan(); refreshIds() }
     /// 这首该缓存到哪个目录（有声书库里的 → 有声书缓存）
-    private func folder(for t: MusicTrack) -> URL { MusicStore.store(ofTrack: t.id) === MusicStore.books ? Self.bookDir : Self.dir }
+    private func folder(for t: MusicTrack) -> URL {
+        // 973 MV 不在 tracks 里 store(ofTrack:) 查不到：按 MV 所在库判目录，搬库后对得上
+        if MusicStore.books.mvs.contains(where: { $0.id == t.id }) { return Self.bookDir }
+        return MusicStore.store(ofTrack: t.id) === MusicStore.books ? Self.bookDir : Self.dir
+    }
     /// 文件夹换了库：已缓存的文件挪到那个库的缓存目录
     func relocate(_ ts: [MusicTrack]) {
         let fm = FileManager.default
@@ -541,7 +545,8 @@ final class MusicOffline: ObservableObject {
     func refreshIds() {
         let keys = Set(index.keys)
         guard !keys.isEmpty else { cachedIds = []; return }
-        cachedIds = Set(MusicStore.allTracks.filter { keys.contains(key($0)) }.map(\.id))
+        // 973 含 MV：原只扫音频，MV 离线缓存重启后标记丢失（文件在、界面说没缓存）
+        cachedIds = Set(MusicStore.allTracksWithMVs914.filter { keys.contains(key($0)) }.map(\.id))
     }
 
     func localURL(_ t: MusicTrack) -> URL? {
@@ -551,7 +556,8 @@ final class MusicOffline: ObservableObject {
     func isCached(_ t: MusicTrack) -> Bool { index[key(t)] != nil }
     /// 音乐库里已缓存的（音乐页的「本机缓存」只算音乐）
     var musicCachedIds: Set<String> {
-        let ids935 = MusicStore.shared.idIndex   // 935 原每次整库 map 建 Set
+        // 973 含音乐库 MV：原只认曲目 id，已缓存 MV 不计数、清空钮按不到、占空间删不掉
+        let ids935 = MusicStore.shared.idIndex.union(MusicStore.shared.mvs.map(\.id))
         return cachedIds.filter { ids935.contains($0) }
     }
 
@@ -669,7 +675,8 @@ final class MusicOffline: ObservableObject {
     /// 音乐页「全部删除」：只删音乐的缓存（有声书的在设置 › 存储与缓存里单独清）
     func removeAll() {
         // 933 全部删除同时取消音乐的排队/下载中（原删完队列照样下回来）
-        let musicIds933 = MusicStore.shared.idIndex
+        // 973 含 MV：清空本机缓存时排队/下载中的 MV 一并取消，不然删完又下回来
+        let musicIds933 = MusicStore.shared.idIndex.union(MusicStore.shared.mvs.map(\.id))
         let queuedIds933 = Set(queue[queueHead935...].filter { musicIds933.contains($0.id) }.map(\.id))
         queue = Array(queue[queueHead935...].filter { !musicIds933.contains($0.id) }); queueHead935 = 0
         downloading.subtract(queuedIds933)
@@ -807,9 +814,24 @@ struct MusicAccessory: ViewModifier {
     var active: Bool
     /// 785 当前页浅底（根层 tab/搜索归属 + MusicPresence 标记栈算出）：迷你条翻深字
     var light785 = false
+    /// 979 iPad 系统栏已藏、底部是手绘胶囊：迷你条不用系统附件位，
+    /// 浮在胶囊上方居中（胶囊藏起的详情页落回底部 16），不与胶囊重叠
+    var pad979 = false
+    var padBarHidden979 = false
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.1, *) {
+        if pad979 {
+            content.overlay(alignment: .bottom) {
+                if active {
+                    MiniPlayerBar(light785: light785) { MusicPresence.shared.showNowPlaying = true }
+                        .dynamicTypeSize(.large)
+                        .frame(maxWidth: 560)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, padBarHidden979 ? 16 : 80)   // 胶囊高56+底距16+间隔8
+                        .animation(.snappy(duration: 0.25), value: padBarHidden979)
+                }
+            }
+        } else if #available(iOS 26.1, *) {
             content.tabViewBottomAccessory(isEnabled: active) {
                 MusicAccessoryBar(light785: light785)
                     .dynamicTypeSize(.large)   // 822 迷你条字号锁定，条高不随系统大字号涨

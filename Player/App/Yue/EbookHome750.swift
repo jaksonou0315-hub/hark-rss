@@ -131,6 +131,8 @@ struct EbookCategory750: Identifiable, Hashable {
 /// 750 首页本体（原 EbookHomeView）：数据由宿主 YUEPhoneHome 真实映射传入
 struct EbookHomeView750: View {
     @EnvironmentObject var library: YUELibrary
+    @Environment(\.horizontalSizeClass) private var hSize980
+    @State private var paneW980: CGFloat = 0   // 983 窗格实宽，头图竖横素材按窗格判
     var recent: [YUEBook]
     /// 我的收藏：真实收藏书（无收藏整区隐藏，不拿书架书冒充）
     var favorites: [YUEBook]
@@ -148,7 +150,9 @@ struct EbookHomeView750: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: EbookSize750.sectionGap) {
-                EbookHeroHeader750(shelfCount: library.shelfBookCount, onShelf: onShelf)   // 示例书不计入书架数
+                EbookHeroHeader750(shelfCount: library.shelfBookCount,
+                                   paneW980: paneW980 > 0 ? paneW980 : Device.windowSize.width,
+                                   onShelf: onShelf)   // 示例书不计入书架数
                 if !recent.isEmpty {
                     RecentSection750(books: recent, onRead: onRead, onSeeAll: onSeeAllRecent,
                                      onToggleFavorite: onToggleFavorite, onRemove: onRemove)
@@ -164,8 +168,33 @@ struct EbookHomeView750: View {
             .frame(maxWidth: 640, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
-        .background(EbookHomeInk769.bg.ignoresSafeArea())
+        .background {
+            // 980 iPad（regular）奶油窗影背景铺底，竖横按本页实际尺寸方向切换素材；
+            // 手机（含横屏 regular，983 闸门加设备）保持暖纸纯底不动。图缺失回退暖纸色。
+            // 983 量本页 GeometryReader 尺寸不用整窗：iPad 分屏时背景不溢出窗格、
+            // 竖横按窗格方向选素材（原整窗宽高在分屏会盖到邻窗/选错竖横图）。
+            GeometryReader { g980 in
+                ZStack {
+                    EbookHomeInk769.bg
+                    if Device.isPad, hSize980 == .regular {
+                        let bg980 = g980.size.width > g980.size.height
+                            ? BgImages467.ebookPadBgLandscape980
+                            : BgImages467.ebookPadBgPortrait980
+                        if let bg980 {
+                            Image(uiImage: bg980).resizable().scaledToFill()
+                                .frame(width: g980.size.width, height: g980.size.height)
+                                .clipped()
+                        }
+                    }
+                }
+                .frame(width: g980.size.width, height: g980.size.height)
+            }
+            .ignoresSafeArea()
+        }
         .ignoresSafeArea(edges: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+            if abs(w - paneW980) > 0.5 { paneW980 = w }   // 983 分屏/旋转窗格宽跟随
+        }
         .onScrollGeometryChange(for: CGFloat.self) { g in
             min(max((g.contentOffset.y + g.contentInsets.top).rounded(), 0), 64)
         } action: { _, y in
@@ -179,31 +208,60 @@ struct EbookHomeView750: View {
 
 struct EbookHeroHeader750: View {
     var shelfCount: Int
+    /// 983 本页窗格实宽（主页量 ScrollView 传入，分屏判竖横素材；0=未量到按整窗）
+    var paneW980: CGFloat = 0
     var onShelf: () -> Void = {}
+    @Environment(\.horizontalSizeClass) private var hSize980
+
+    /// 980 iPad 头图高：占屏高约 42%（预览口径），下限保标题+书架卡不挤。
+    private var padHeroH980: CGFloat { max(Device.windowSize.height * 0.42, S750(320)) }
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
+            let pad980 = Device.isPad && hSize980 == .regular   // 983 手机横屏 regular 不换 iPad 头图
+            // 983 竖横按窗格宽判（paneW980 由主页量 ScrollView 实宽传入）：
+            // 分屏窄窗格用竖版素材，不按整窗方向选横版把猫裁掉
+            let landscape980 = paneW980 > Device.windowSize.height
             ZStack(alignment: .topLeading) {
                 Group {
-                    if let img = BgImages467.ebookHero750 {
+                    if pad980, let img = landscape980
+                        ? BgImages467.ebookPadHeaderLandscape980
+                        : BgImages467.ebookPadHeaderPortrait980 {
+                        // 980 裁切显猫：显示高按宽等比，竖版从原图 16% 起、横版 24% 起
+                        // （预览口径），超出可裁量时贴底，橘猫完整露出。
+                        let dispH980 = w * img.size.height / max(img.size.width, 1)
+                        let start980 = dispH980 * (landscape980 ? 0.24 : 0.16)
+                        let off980 = -min(start980, max(dispH980 - padHeroH980, 0))
+                        Image(uiImage: img)
+                            .resizable()
+                            .frame(width: w, height: dispH980)
+                            .offset(y: off980)
+                            .frame(width: w, height: padHeroH980, alignment: .top)
+                            .clipped()
+                    } else if let img = BgImages467.ebookHero750 {
                         Image(uiImage: img)
                             .resizable()
                             .scaledToFill()
+                            .frame(width: w, height: w * HeroMetrics750.imageAspect, alignment: .top)
+                            .clipped()
+                            .offset(y: -HeroMetrics750.imageShift)
                     } else {
                         EbookHomeInk769.tile
+                            .frame(width: w, height: w * HeroMetrics750.imageAspect, alignment: .top)
+                            .clipped()
+                            .offset(y: -HeroMetrics750.imageShift)
                     }
                 }
-                .frame(width: w, height: w * HeroMetrics750.imageAspect, alignment: .top)
-                .clipped()
-                .offset(y: -HeroMetrics750.imageShift)
                 .overlay(alignment: .top) {
                     VStack(spacing: 0) {
-                        Color.clear.frame(height: S750(208))   // 767 首页 fade 本地值（HeroMetrics750 书架/搜索共用不动）
+                        // 767 首页 fade 本地值（HeroMetrics750 书架/搜索共用不动）；
+                        // 980 iPad 头图高 42% 屏高，渐隐带落头图底部 64，底下透窗影背景不盖实色。
+                        Color.clear.frame(height: pad980 ? max(padHeroH980 - S750(64), 0) : S750(208))
                         LinearGradient(colors: [EbookHomeInk769.bg.opacity(0), EbookHomeInk769.bg],
                                        startPoint: .top, endPoint: .bottom)
                             .frame(height: S750(64))
-                        EbookHomeInk769.bg
+                        if pad980 { Color.clear } else { EbookHomeInk769.bg }
                     }
                 }
                 // 标题后面一层左浓右淡的奶油光晕，文字在任何背景上都清楚（两页一致）
@@ -239,8 +297,9 @@ struct EbookHeroHeader750: View {
             }
             .frame(width: w, alignment: .topLeading)
         }
-        // 841 hero 固定高按用户代码加 24：卡片下沿仍落在大图渐隐带里
-        .frame(height: S750(182) + S750(60) + S750(24))
+        // 841 hero 固定高按用户代码加 24：卡片下沿仍落在大图渐隐带里；
+        // 980 iPad hero 高改屏高 42%（padHeroH980），手机口径不变。
+        .frame(height: Device.isPad && hSize980 == .regular ? padHeroH980 : S750(182) + S750(60) + S750(24))
     }
 }
 

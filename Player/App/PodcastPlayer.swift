@@ -149,6 +149,7 @@ struct PodcastPlayerView: View {
             PodPlayerOptions(m: m, show: x.show, onQueue: { showQueue = true })
                 .padding(.horizontal, 28).padding(.bottom, 8)
         }
+        .frame(maxWidth: 560)   // 978 iPad 竖屏窄版封顶居中（背景全宽；手机宽<560 不变）
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -160,7 +161,7 @@ struct PodcastPlayerView: View {
 
     private func wideBody(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
         HStack(alignment: .center, spacing: m.f(44)) {
-            cover(x, side: min(size.width * 0.36, size.height - 170, 540))
+            cover678(x, side: min(size.width * 0.36, size.height - 170, 540))   // 978 宽屏封面与窄屏共用同一外观（去玻璃底/描边/内边距）
             ScrollView {
                 VStack(spacing: m.f(18)) {
                     titles(m, x)
@@ -175,23 +176,6 @@ struct PodcastPlayerView: View {
         .padding(.horizontal, m.f(40))
         .frame(maxHeight: .infinity)
     }
-
-    private func cover(_ x: (show: PodcastShow, episode: PodcastEpisode), side: CGFloat) -> some View {
-        let s: CGFloat = max(150, side)
-        return MusicCover(cover: x.episode.image ?? x.show.artwork, size: s, corner: max(18, s * 0.07),
-                          gen: (x.show.title, x.show.author))
-            .padding(mPad(s))
-            .background { PodPlayerGlassBG(shape: RoundedRectangle(cornerRadius: max(24, s * 0.09), style: .continuous)) }
-            .overlay {
-                RoundedRectangle(cornerRadius: max(24, s * 0.09), style: .continuous)
-                    .stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.3),
-                                                    PodAddTheme.acc.opacity(0.20)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.4)
-                    .allowsHitTesting(false)
-            }
-    }
-
-    private func mPad(_ s: CGFloat) -> CGFloat { max(6, s * 0.025) }
 
     private func titles(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
         // 678 标题居中：title3 heavy 一行 + 节目·日期 footnote

@@ -750,7 +750,7 @@ struct LiveSearch816: View {
                 }
                 .scrollDismissesKeyboard(.immediately)   // 869 同其他搜索页口径
                 .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar869(wide864: wide864) }
-                .background(Color(red: 0.04, green: 0.05, blue: 0.10).ignoresSafeArea())
+                .background(LiveBG816().ignoresSafeArea())   // 978 与直播主页/管理同渐变（原硬编码纯色）
                 .foregroundStyle(.white)
                 .toolbar(.hidden, for: .navigationBar)
                 .tapBlankDismissKeyboard801()   // 801 点空白收键盘不吞点按
@@ -1197,8 +1197,8 @@ struct LiveSearch816: View {
         .frame(maxWidth: .infinity)
         .background {
             // 胶囊背后渐隐底，滚动内容从胶囊下穿过时文字不打架（玻璃只作背景）
-            LinearGradient(colors: [Color(red: 0.04, green: 0.05, blue: 0.10).opacity(0),
-                                    Color(red: 0.04, green: 0.05, blue: 0.10).opacity(0.92)],
+            LinearGradient(colors: [Color(red: 0.03, green: 0.03, blue: 0.06).opacity(0),
+                                    Color(red: 0.03, green: 0.03, blue: 0.06).opacity(0.92)],   // 978 渐隐色随 LiveBG816 底色
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .bottom)
         }
@@ -1660,7 +1660,7 @@ struct LiveSearch816: View {
                 .listRowBackground(Color.white.opacity(0.06))
             }
             .scrollContentBackground(.hidden)
-            .background(Color(red: 0.04, green: 0.05, blue: 0.10).ignoresSafeArea())
+            .background(LiveBG816().ignoresSafeArea())   // 978 与直播主页/管理同渐变（原硬编码纯色）
             .foregroundStyle(.white)
             .navigationTitle("全部频道")
             .navigationBarTitleDisplayMode(.inline)

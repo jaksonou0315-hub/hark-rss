@@ -335,7 +335,7 @@ struct DownloadsView: View {
     private func fmt702(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: .top) {   // 978 封顶列居中，返回钮随列左对齐
             List {
                 Text("下载管理")
                     .font(.system(size: SettingsMetrics.pageTitleSize, weight: .semibold))
@@ -475,6 +475,8 @@ struct DownloadsView: View {
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
             .environment(\.defaultMinListRowHeight, 56)
+            .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 iPad 下载管理封顶800居中，手机不变
+            .frame(maxWidth: .infinity)
             .mask(
                 VStack(spacing: 0) {
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
@@ -483,17 +485,22 @@ struct DownloadsView: View {
                 }
             )
 
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 56, height: 56)
-                    .glass(in: Circle(), interactive: true)
-                    .contentShape(Circle())
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 17, weight: .semibold))   // 978 返回钮统一44（同 SettingsPage 壳，原56）
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .glass(in: Circle(), interactive: true)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("返回")
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
             .padding(.leading, 16)
             .padding(.top, 8)
+            .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 返回钮随800列左对齐
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)

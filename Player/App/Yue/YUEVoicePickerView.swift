@@ -181,12 +181,16 @@ struct YUEVoicePickerView: View {
                     Divider().overlay(ink.opacity(0.12))
                     content
                 }
+                .frame(maxWidth: Device.isPad ? 640 : .infinity)   // 978 声音页封顶640居中，手机不变
+                .frame(maxWidth: .infinity)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     bgmStatus881   // 881 背景音乐导入中/成功/失败明说（ReadingBGM.shared）
                     footer
                 }
+                .frame(maxWidth: Device.isPad ? 640 : .infinity)   // 978 底行与内容同宽640居中
+                .frame(maxWidth: .infinity)
             }
             .navigationTitle("声音")
             .navigationBarTitleDisplayMode(.inline)

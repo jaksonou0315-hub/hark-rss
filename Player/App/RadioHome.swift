@@ -11,16 +11,12 @@ import SwiftUI
 struct MusicRadioSection: View {
     @ObservedObject private var radio = RadioStore.shared
     @ObservedObject private var player = MusicPlayer.shared
-    @Environment(\.horizontalSizeClass) private var hSize
-    @State private var width: CGFloat = 0
     @ObservedObject private var presence = MusicPresence.shared   // 1.23.408 ⋯ 按钮在导航栏右上，开关走这里
     @State private var showPlayer = false
     @State private var showImport = false
     @State private var showSort = false
     @State private var askClearRecents938 = false   // 938 最近清除先确认
     @State private var cat = "全部"
-
-    private var wide: Bool { hSize == .regular && width >= 600 }
 
     /// 分类胶囊筛过的台（全部 = 全部）
     private var filtered: [RadioStation] {
@@ -35,6 +31,7 @@ struct MusicRadioSection: View {
             } else {
                 RadioNowCard(openPlayer: { showPlayer = true })
                     .frame(maxWidth: 640, alignment: .leading)
+                    .frame(maxWidth: .infinity)   // 978 640 块居中（原左贴）
                 categoryRow
                 hotSection
                 recentSection671
@@ -42,10 +39,8 @@ struct MusicRadioSection: View {
             }
         }
         .padding(.bottom, 20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-            if abs(w - width) > 0.5 { width = w }
-        }
+        .frame(maxWidth: 1100)   // 978 iPad 内容封顶居中（背景在分页层全宽；手机宽<1100 不变）
+        .frame(maxWidth: .infinity)
         .radioToastHost()
         .fullScreenCover(isPresented: $showImport) { RadioImportSheet(onOpen: openFromImport) }
         .sheet(isPresented: $showSort) { RadioSortSheet() }
@@ -235,6 +230,7 @@ struct MusicRadioSection: View {
                 }
             }
             .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity)   // 978 640 块居中（原左贴）
         }
     }
 
@@ -262,6 +258,7 @@ struct MusicRadioSection: View {
             RadioFavCircle(size: h)
         }
         .frame(maxWidth: 640, alignment: .leading)
+        .frame(maxWidth: .infinity)   // 978 640 块居中（原左贴）
     }
 }
 

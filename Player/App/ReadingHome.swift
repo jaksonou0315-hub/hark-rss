@@ -167,6 +167,8 @@ struct ReadingSearchSection: View {
             }
         }
         .padding(.horizontal, 16).padding(.bottom, 16)
+        .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 978 全局搜索阅读分区封顶1120居中（同影视结果区 926），手机不变
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -183,13 +185,25 @@ struct EbookCreamBackground: View {
             ZStack {
                 Color(red: 0.945, green: 0.914, blue: 0.863)
                 if let ui = BgImages467.ebook {
+                    // 978 iPad 宽屏不按整宽放大原图（同漫画纸 927）：图宽封顶
+                    // 高×0.52 居中，两侧奶油兜底+边缘渐隐，图案保持手机同等
+                    // 比例；手机竖屏图宽=屏宽不变
+                    let w978 = min(g.size.width, g.size.height * 0.52)
                     Image(uiImage: ui)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height)
+                        .frame(width: w978, height: g.size.height)
                         .clipped()
+                        .mask {
+                            LinearGradient(stops: [.init(color: .clear, location: 0),
+                                                   .init(color: .black, location: w978 >= g.size.width ? 0 : 0.06),
+                                                   .init(color: .black, location: w978 >= g.size.width ? 1 : 0.94),
+                                                   .init(color: .clear, location: 1)],
+                                           startPoint: .leading, endPoint: .trailing)
+                        }
                 }
             }
+            .frame(width: g.size.width, height: g.size.height)
         }
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }

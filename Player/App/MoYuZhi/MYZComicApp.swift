@@ -90,16 +90,6 @@ struct MYZSheetGlassBackground: View {
     }
 }
 
-/// 1.23.447 「我的」/ 作者页背景：封面晕染全清，统一中性深海军蓝渐变。
-/// book / strength 参数保留兼容调用点，不再读封面；漫画分镜纸底（MangaPaperBackground）不动，封面本体保留。
-struct AmbientBackground: View {
-    var book: Book?
-    var strength: Double = 0.55
-    var body: some View {
-        NeutralNavyBackdrop()
-    }
-}
-
 enum ReadMode: String, CaseIterable, Identifiable {
     case manga = "日漫", comic = "美漫", webtoon = "条漫"
     var id: String { rawValue }
@@ -294,7 +284,7 @@ struct MYZRootView: View {
 
 // MARK: - 底栏漫画搜索（940 与主页同口径）
 // 书名+作者简繁折叠、同一排序、同一「隐藏已读完」口径；
-// 原 ComicSearch790 不吃排序/隐藏已读，与主页结果对不上。
+// 原790版搜索不吃排序/隐藏已读，与主页结果对不上（978 死分叉已删）。
 struct ComicSearch940: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -582,11 +572,23 @@ enum ImportPicker { case files }   // 882 folder 改走 UIKit 原地选（fileIm
 /// 用在主页/收藏/详情/选卷/联网匹配/编辑信息/更换封面（原 MangaPaperBackground 全部调用点）；
 /// 「我的」/作者页 447 海军蓝底未动，漫画阅读器不改。
 struct MangaPaperBackground: View {
+    @Environment(\.horizontalSizeClass) private var hSize981
     var body: some View {
         GeometryReader { g in
             ZStack {
                 Color(red: 0.985, green: 0.980, blue: 0.965)
-                if let ui = BgImages467.manga {
+                if Device.isPad, hSize981 == .regular,   // 983 手机横屏 regular 不换 iPad 素材，手机分镜纸不动
+                   let ui981 = g.size.width > g.size.height
+                       ? BgImages467.mangaPadBgLandscape981
+                       : BgImages467.mangaPadBgPortrait981 {
+                    // 981 iPad 换用户竖/横分镜纸素材：原比例 scaledToFill 居中
+                    // 裁切铺满，绝不拉伸变形；素材本身即 iPad 比例，基本不裁。
+                    Image(uiImage: ui981)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped()
+                } else if let ui = BgImages467.manga {
                     // 927 iPad 宽屏不按整宽放大原图（线条粗大错位）：图宽封顶
                     // 高×0.52（原图比0.461，略宽裁边）居中，两侧纸色兜底+边缘渐隐，
                     // 图案保持手机同等比例；手机窄屏仍整屏 scaledToFill 不变。
@@ -614,11 +616,21 @@ struct MangaPaperBackground: View {
 
 /// 533 漫画详情背景：线稿降到18%只留右上/左下氛围，文字区浅纸遮罩
 struct MangaDetailBackground533: View {
+    @Environment(\.horizontalSizeClass) private var hSize981
     var body: some View {
         GeometryReader { g in
             ZStack {
                 Color(red: 0.985, green: 0.980, blue: 0.965)
-                if let ui = BgImages467.manga {
+                if Device.isPad, hSize981 == .regular,   // 983 手机横屏 regular 不换 iPad 素材，手机分镜纸不动
+                   let ui981 = g.size.width > g.size.height
+                       ? BgImages467.mangaPadBgLandscape981
+                       : BgImages467.mangaPadBgPortrait981 {
+                    // 981 iPad 详情同步新分镜纸素材，原比例居中裁切不拉伸，
+                    // 弱化 18% 口径不变。
+                    Image(uiImage: ui981).resizable().scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height)
+                        .clipped().opacity(0.18)
+                } else if let ui = BgImages467.manga {
                     // 927 同 MangaPaperBackground：iPad 图宽封顶高×0.52居中不放大
                     Image(uiImage: ui).resizable().scaledToFill()
                         .frame(width: min(g.size.width, g.size.height * 0.52), height: g.size.height)
@@ -1352,6 +1364,8 @@ struct ShelfView: View {
         }
         .padding(.horizontal, 13).frame(height: 38)
         .background { MangaSoftGlass533(shape: Capsule()) }
+        .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 主页/更多搜索条封顶800居中，手机不变
+        .frame(maxWidth: .infinity)
     }
 
     // 1.23.469 大卡缩小：原竖大卡 232 宽 × 约 364 高占掉大半屏，底部话数/书名白字
@@ -2177,14 +2191,15 @@ struct MangaFavoritesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 13) {
-                header
-                statsCard
-                filterRow
-                sortRow
+                // 978 收藏单列容器（页头/统计/筛选/排序/空态/竖排列表）封顶800居中；网格多列保留不封
+                cap800978(header)
+                cap800978(statsCard)
+                cap800978(filterRow)
+                cap800978(sortRow)
                 if shown.isEmpty {
-                    emptyCard
+                    cap800978(emptyCard)
                 } else if listLayout {
-                    favList
+                    cap800978(favList)
                 } else {
                     LazyVGrid(columns: MangaGridLayout.columns(width: favWidth442, regular: hSize442 == .regular, phone: 4, target: 118, spacing: 10), spacing: 15) {
                         ForEach(shown) { b in favGridCell(b) }
@@ -2202,6 +2217,8 @@ struct MangaFavoritesView: View {
                     MangaSoftGlass533(shape: Capsule())
                 }
                 .overlay { Capsule().strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
+                .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 底部玻璃条同单列封顶800居中
+                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 16).padding(.top, 59).padding(.bottom, 22)   // 626 固定顶钮底46+13间距
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
@@ -2237,6 +2254,11 @@ struct MangaFavoritesView: View {
             selected.formIntersection(Set(ids))   // 940 选中只留还存在的书
         }
         .onAppear { MangaPopup579.shared.darkBar659 = false }   // 659 收藏纸面深字
+    }
+
+    /// 978 单列容器封顶800居中（iPad）；手机 infinity 不变
+    private func cap800978<V: View>(_ v: V) -> some View {
+        v.frame(maxWidth: Device.isPad ? 800 : .infinity).frame(maxWidth: .infinity)
     }
 
     private func toggleSelect(_ b: Book) {
@@ -2286,6 +2308,8 @@ struct MangaFavoritesView: View {
         }
         .overlay { Capsule().strokeBorder(Ink.ink.opacity(0.08), lineWidth: 0.8) }
         .padding(.horizontal, compact446 ? 14 : 16).padding(.bottom, 10)
+        .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 管理条封顶800居中，手机不变
+        .frame(maxWidth: .infinity)
     }
 
     /// 红色计数圆（446：三位数时字可缩，不撑破圆）
@@ -2901,6 +2925,8 @@ struct BookDetailView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 100) // 533 列表底100不被Tab压
+            .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 漫画详情单列封顶800居中，手机不变
+            .frame(maxWidth: .infinity)
         }
         .background(MangaDetailBackground533())
         // 669 顶部磨砂渐隐删除，纸面背景透到顶
@@ -4395,13 +4421,13 @@ struct MeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
-                    // 1.23.447 海军蓝底：头像纸色圆 + 墨字，标题白、副题白 62%
-                    Text("读").font(.system(size: 22, weight: .semibold)).foregroundStyle(Ink.ink)
-                        .frame(width: 56, height: 56).background(Ink.paper, in: Circle())
+                    // 969 分镜纸底：头像墨圆 + 纸字，标题墨、副题 muted
+                    Text("读").font(.system(size: 22, weight: .semibold)).foregroundStyle(Ink.paper)
+                        .frame(width: 56, height: 56).background(Ink.ink, in: Circle())
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("我的书库").font(Ink.title).foregroundStyle(.white)
+                        Text("我的书库").font(Ink.title).foregroundStyle(Ink.ink)
                         Text("\(library.books.count) 本 · 在读 \(library.reading.count) · 收藏 \(library.favorited.count)")
-                            .font(Ink.body).foregroundStyle(.white.opacity(0.62))
+                            .font(Ink.body).foregroundStyle(Ink.muted)
                     }
                 }
                 .padding(.top, 2)   // 575 上方加了返回钮行，原 14 收掉
@@ -4413,33 +4439,35 @@ struct MeView: View {
                         }
                         .pickerStyle(.segmented).frame(width: 152)
                     }
-                    Divider().overlay(Color.white.opacity(0.14))
+                    Divider().overlay(Ink.line)
                     link("AI 上色", value: MYZModels.shared.state(.colorize) == .ready ? "模型已就绪" : "未下载模型") { ColorServiceView() }
-                    Divider().overlay(Color.white.opacity(0.14))
+                    Divider().overlay(Ink.line)
                     link("AI 翻译服务", value: "") { AISettingsView() }
-                    Divider().overlay(Color.white.opacity(0.14))
+                    Divider().overlay(Ink.line)
                     row("导入时联网匹配封面简介") { Toggle("", isOn: $autoMatch).labelsHidden().tint(Ink.seal) }
                 }
 
                 group {
                     link("WebDAV 服务器", value: "\(DAVServers.shared.list.count) 个") { WebDAVServersView() }
-                    Divider().overlay(Color.white.opacity(0.14))
-                    row("书库占用") { Text(library.totalBytes.fileSizeText).foregroundStyle(.white.opacity(0.62)) }
-                    Divider().overlay(Color.white.opacity(0.14))
+                    Divider().overlay(Ink.line)
+                    row("书库占用") { Text(library.totalBytes.fileSizeText).foregroundStyle(Ink.muted) }
+                    Divider().overlay(Ink.line)
                     Button { confirmClear = true } label: {
                         // 语义红保留，深底上提亮一点保证看得清
-                        row("清除阅读记录") { Image(systemName: "trash").foregroundStyle(Ink.seal.mix(with: .white, by: 0.30)) }
-                            .foregroundStyle(Ink.seal.mix(with: .white, by: 0.30))
+                        row("清除阅读记录") { Image(systemName: "trash").foregroundStyle(Ink.seal) }
+                            .foregroundStyle(Ink.seal)
                     }
                     .buttonStyle(.plain)
                 }
 
-                Text("支持 ZIP / CBZ · RAR / CBR · EPUB · PDF · 图片文件夹\n共享文件夹：文件 › 我的 iPhone › 漫画")
-                    .font(Ink.caption).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center)
+                Text("支持 ZIP / CBZ · RAR / CBR · EPUB · PDF · 图片文件夹\n共享文件夹：文件 › 我的 \(Device.isPad ? "iPad" : "iPhone") › 漫画")   // 978 iPad 文案不写 iPhone
+                    .font(Ink.caption).foregroundStyle(Ink.muted).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                Text("墨与纸 · 漫画导入阅读 · 版本 2.0").font(Ink.caption).foregroundStyle(.white.opacity(0.55)).frame(maxWidth: .infinity)
+                Text("墨与纸 · 漫画导入阅读 · 版本 2.0").font(Ink.caption).foregroundStyle(Ink.muted).frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 16).padding(.top, 64).padding(.bottom, 16)   // 626 固定顶钮底46+18
+            .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 我的书库封顶800居中，手机不变
+            .frame(maxWidth: .infinity)
         }
         .overlay(alignment: .topLeading) {   // 626 我的返回钮固定安全区顶+6、左16（原容器16+8叠加+24）
             Button { onBack589?() } label: {
@@ -4450,8 +4478,8 @@ struct MeView: View {
             .hit44(2)
             .padding(.leading, 16).padding(.top, 6)
         }
-        .background(AmbientBackground(book: library.lastRead))
-        .onAppear { MangaPopup579.shared.darkBar659 = true }   // 659 我的海军蓝深底，底栏白字
+        .background(MangaPaperBackground())   // 969 我的书库分镜纸（原海军蓝）
+        .onAppear { MangaPopup579.shared.darkBar659 = false }   // 969 分镜纸浅底，底栏深字
         .onDisappear { MangaPopup579.shared.darkBar659 = false }   // 推入纸面子页/回主页切回深字
         .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("确定清除所有阅读记录？", isPresented: $confirmClear, titleVisibility: .visible) {
@@ -4461,21 +4489,22 @@ struct MeView: View {
     }
 
     private func group<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        // 969 分镜纸上弱玻璃：88%白衬+清玻璃同 MangaSoftGlass533 口径，墨色细边
         VStack(spacing: 0) { c() }
-            .background { Color.clear.glass(in: RoundedRectangle(cornerRadius: 15, style: .continuous)) }
-            .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8) }
+            .background { MangaSoftGlass533(shape: RoundedRectangle(cornerRadius: 15, style: .continuous)) }
+            .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Ink.line, lineWidth: 0.8) }
     }
 
     private func row<T: View>(_ title: String, @ViewBuilder trailing: () -> T) -> some View {
-        HStack { Text(title).foregroundStyle(.white); Spacer(); trailing() }
+        HStack { Text(title).foregroundStyle(Ink.ink); Spacer(); trailing() }
             .padding(.horizontal, 14).frame(minHeight: 48)
     }
 
     private func link<D: View>(_ title: String, value: String, @ViewBuilder destination: @escaping () -> D) -> some View {
         NavigationLink(destination: destination) {
             row(title) {
-                Text(value).foregroundStyle(.white.opacity(0.62))
-                Image(systemName: "chevron.right").font(Ink.sub).foregroundStyle(.white.opacity(0.40))
+                Text(value).foregroundStyle(Ink.muted)
+                Image(systemName: "chevron.right").font(Ink.sub).foregroundStyle(Ink.muted.opacity(0.6))
             }
             .contentShape(Rectangle())
         }
