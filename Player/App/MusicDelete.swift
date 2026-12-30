@@ -34,11 +34,16 @@ extension MusicStore {
 
     static func deleteMessage(_ gs: [MusicDeleteGroup]) -> String {
         // 1.23.547 确认弹窗先写清总共选了几首；永久删除的源在下面逐行注明无法恢复
-        var lines = ["共选 \(gs.reduce(0) { $0 + $1.tracks.count }) 首，删除的是源文件，不是只从列表移除。"]
-        lines += gs.map { "\($0.name)：\($0.tracks.count) 首，\($0.kind.note)" }
+        // 973 含 MV 时按「项」计并明说 MV 一并清（原只说歌，实际 MV 条目不清、文案与实际不一致）
+        let hasMV973 = gs.contains { $0.tracks.contains(where: \.isMV914) }
+        let unit973 = hasMV973 ? "项" : "首"
+        var lines = ["共选 \(gs.reduce(0) { $0 + $1.tracks.count }) \(unit973)，删除的是源文件，不是只从列表移除。"]
+        lines += gs.map { "\($0.name)：\($0.tracks.count) \(unit973)，\($0.kind.note)" }
         if gs.contains(where: { $0.kind != .unsupported }) {
             lines.append("")
-            lines.append("删除成功的歌会从音乐库、收藏和歌单里移除，并清掉本机缓存、封面和歌词缓存。网盘上的同名 .lrc 不会删。")
+            lines.append(hasMV973
+                ? "删除成功的歌曲和 MV 会从音乐库、MV 库、收藏、歌单和最近播放里移除，并清掉本机缓存、缩略图、封面和歌词缓存。网盘上的同名 .lrc 不会删。"
+                : "删除成功的歌会从音乐库、收藏和歌单里移除，并清掉本机缓存、封面和歌词缓存。网盘上的同名 .lrc 不会删。")
         }
         if gs.contains(where: { $0.tracks.contains(where: \.isCue) }) {
             lines.append("CUE 分轨删除的是整轨文件，同一文件的其他分轨也会一起移除（.cue 文件本身不删）。")
@@ -52,8 +57,6 @@ extension MusicStore {
     /// 返回失败的（歌名，原因）
     func deleteSourceFiles(_ ts: [MusicTrack]) async -> [(title: String, why: String)] {
         let gs = deleteGroups(ts)
-        // 正在播放 / 排在队列里的先拿掉
-        MusicPlayer.shared.drop(Set(gs.filter { $0.kind != .unsupported }.flatMap(\.tracks).map(\.id)))
         var failed: [(title: String, why: String)] = []
         var gone = Set<String>()
         for g in gs {
@@ -67,26 +70,36 @@ extension MusicStore {
             for t in g.tracks {
                 if let w = fail[t.file.id] { failed.append((t.title, w)) } else { gone.insert(t.id) }
             }
+            // 973 删成功才从队列拿掉：原先删之前就 drop，删除失败也停播/丢队列，
+            // 文件还在库里却像被删了
+            MusicPlayer.shared.drop(gone)
             for st in MusicStore.stores { st.purgeDeleted(gone) }          // 每个来源删完就更新，别的来源失败也不影响（1.23.188：音乐 / 有声书各自的库）
         }
         return failed
     }
 
     /// 源文件已删：移出曲库，清本机缓存、歌词缓存和没人再用的封面，收藏 / 歌单同步去掉
+    /// 973 MV 同口径：原只查 tracks，删 MV 源文件/移文件夹/清孤儿时 MV 条目留库、
+    /// 收藏/歌单/最近留孤儿 id、缩略图缓存不清。现在 tracks+mvs 一并清。
     func purgeDeleted(_ ids: Set<String>) {
         let removed = tracks.filter { ids.contains($0.id) }
-        guard !removed.isEmpty else { return }
+        let removedMV973 = mvs.filter { ids.contains($0.id) }
+        guard !removed.isEmpty || !removedMV973.isEmpty else { return }
         let kept = tracks.filter { !ids.contains($0.id) }
-        let stillUsed = Set(kept.compactMap(\.cover) + mvs.compactMap(\.cover))   // A20 MV 还在用的封面不删
-        for t in removed {
+        let keptMV973 = mvs.filter { !ids.contains($0.id) }
+        let stillUsed = Set(kept.compactMap(\.cover) + keptMV973.compactMap(\.cover))   // A20 还在用的封面不删
+        for t in removed + removedMV973 {
             MusicOffline.shared.remove(t)
-            try? FileManager.default.removeItem(at: Lyrics.cacheURL(t.id))
+            Self.clearLyricCache973(t.id)   // 973 连 TTML 失败标记一起清，同 id 加回不被旧标记挡 24 小时
             if let c = t.cover, !c.hasPrefix("http"), !stillUsed.contains(c) {
                 try? FileManager.default.removeItem(at: coversDir.appendingPathComponent(c))
             }
         }
+        for t in removedMV973 { MVThumbs.clear973(t) }   // 973 缩略图+负缓存一并清
         tracks = kept
+        if !removedMV973.isEmpty { mvs = keptMV973 }
         MusicUserData.shared.forget(ids)
+        MusicResume.shared.reset(Array(ids))   // 973 续播位置一并清（留墓碑防同步复活）
         save()
     }
 }
@@ -191,7 +204,10 @@ final class MusicDeleteCenter: ObservableObject {
 
     var title: String {
         let n = groups.filter { $0.kind != .unsupported }.reduce(0) { $0 + $1.tracks.count }
-        return n == 0 ? "选中的歌都不能删除" : "删除 \(n) 首歌的源文件？"
+        if n == 0 { return "选中的都不能删除" }   // 973 含 MV 时不说歌
+        // 973 含 MV 时标题按项计，不再只说歌
+        return groups.contains { $0.tracks.contains(where: \.isMV914) }
+            ? "删除 \(n) 项源文件？" : "删除 \(n) 首歌的源文件？"
     }
     var canDelete: Bool { groups.contains { $0.kind != .unsupported } }
 
@@ -207,9 +223,10 @@ final class MusicDeleteCenter: ObservableObject {
         Task {
             let failed = await MusicStore.shared.deleteSourceFiles(ts) + skipped
             let ok = ts.count - failed.count + skipped.count
-            var lines = ["已删除 \(ok) 首" + (failed.isEmpty ? "。" : "，失败 \(failed.count) 首：")]
+            let unit973 = ts.contains(where: \.isMV914) ? "项" : "首"   // 973 含 MV 按项计
+            var lines = ["已删除 \(ok) \(unit973)" + (failed.isEmpty ? "。" : "，失败 \(failed.count) \(unit973)：")]
             lines += failed.prefix(30).map { "\($0.0)：\($0.1)" }
-            if failed.count > 30 { lines.append("……还有 \(failed.count - 30) 首") }
+            if failed.count > 30 { lines.append("……还有 \(failed.count - 30) \(unit973)") }
             busy = false
             done?(); done = nil
             result = lines.joined(separator: "\n")

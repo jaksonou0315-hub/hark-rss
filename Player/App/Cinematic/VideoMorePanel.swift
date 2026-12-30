@@ -71,6 +71,8 @@ struct VideoMorePanel: View {
     var onDisplay840: () -> Void = {}
     var onPiP840: () -> Void = {}
 
+    private var m971: PM917 { PM917() }
+
     var body: some View {
         ZStack(alignment: isLandscape ? .trailing : .bottom) {
             if isPresented {
@@ -82,6 +84,11 @@ struct VideoMorePanel: View {
                     .frame(width: isLandscape ? landscapeWidth840 : nil)
                     .frame(maxWidth: isLandscape ? nil : .infinity)
                     .frame(maxHeight: isLandscape ? .infinity : portraitMaxHeight840)
+                    // 971 内容按面板形状裁：原只玻璃底有圆角，滚动文字能滑进
+                    // 圆角外压到视频上
+                    .clipShape(UnevenRoundedRectangle(
+                        topLeadingRadius: isLandscape ? 0 : 22,
+                        topTrailingRadius: isLandscape ? 0 : 22))
                     .background(panelBackground)
                     .transition(.move(edge: isLandscape ? .trailing : .bottom).combined(with: .opacity))
             }
@@ -94,11 +101,11 @@ struct VideoMorePanel: View {
         // 942 液态玻璃 2.0：iOS 26 真 Glass.clear 深 tint（同 ATV 菜单 regular 玻璃口径），
         // 旧系统才回退 ultraThinMaterial + 深罩；圆角 28 为 840 面板原值保留
         let shape942 = UnevenRoundedRectangle(
-            topLeadingRadius: isLandscape ? 0 : 28,
-            topTrailingRadius: isLandscape ? 0 : 28)
+            topLeadingRadius: isLandscape ? 0 : 22,
+            topTrailingRadius: isLandscape ? 0 : 22)   // 971 圆角22同917菜单
         return Group {
             if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(Glass.clear.tint(Color.black.opacity(0.35)), in: shape942)
+                Color.clear.glassEffect(Glass.regular.tint(Color.black.opacity(0.35)), in: shape942)   // 971 regular玻璃同917
             } else {
                 Rectangle()
                     .fill(.ultraThinMaterial)
@@ -116,14 +123,14 @@ struct VideoMorePanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("更多").font(.system(size: 17, weight: .bold))   // 942 字阶收敛同选集标题 17
+                    Text("更多").font(.system(size: m971.row, weight: .bold))   // 971 标题15同917（972 固定尺寸 iPad 同值）
                     Spacer()
                     Button(action: close) {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .bold))
                             .frame(width: 32, height: 32)
                             .hit44(6)   // C路Low 关闭钮命中区扩到44，视觉32不变
-                            .background(Circle().fill(.white.opacity(0.12)))
+                            .background(closeBg971)   // 971 关闭钮同917圆钮 regular 玻璃（原白12%平底漏统一）
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("关闭更多面板")
@@ -166,7 +173,7 @@ struct VideoMorePanel: View {
                     sectionTitle("跳过片头片尾")
                     Spacer()
                     Text("自动跳过").font(.system(size: 13)).foregroundStyle(.white.opacity(0.78))   // C路Low 深底小字对比
-                    Toggle("", isOn: $state.autoSkip).labelsHidden().scaleEffect(0.8)
+                    Toggle("", isOn: $state.autoSkip).labelsHidden().scaleEffect(0.8).hit44(7)   // 971 缩小后命中高不足44，扩命中视觉不变
                         .tint(Color(red: 0.20, green: 0.78, blue: 0.35))
                 }
                 .padding(.top, 14)
@@ -185,7 +192,7 @@ struct VideoMorePanel: View {
                     segment("⟳ 旋转", on: state.rotation != 0) { state.rotation = (state.rotation + 90) % 360 }
                 }
                 .padding(3)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.08)))   // 971 同心圆角：内段9+padding3=12（原22与内段不对心）
 
                 // 弹幕
                 Button(action: { onDanmakuSettings() }) {
@@ -198,7 +205,7 @@ struct VideoMorePanel: View {
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 44)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.08)))
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 8)
@@ -220,13 +227,12 @@ struct VideoMorePanel: View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: icon).font(.system(size: 17))
-                Text(title).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.system(size: 12)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)   // 971 窄面板格宽约69，「画中画不可用」原单行缩到9.6pt，改可折两行
             }
             .foregroundStyle(on ? .black : .white)
             .frame(maxWidth: .infinity)
             .frame(height: 62)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(on ? Color.white : Color.white.opacity(0.08)))
+            .background(tileBg971(on: on))
         }
         .buttonStyle(.plain)
     }
@@ -242,13 +248,12 @@ struct VideoMorePanel: View {
             let on = state.sleepTimer != .off
             VStack(spacing: 5) {
                 Image(systemName: "timer").font(.system(size: 17))
-                Text(state.sleepTimer.label).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(state.sleepTimer.label).font(.system(size: 12)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)   // 971 同 tile
             }
             .foregroundStyle(on ? .black : .white)
             .frame(maxWidth: .infinity)
             .frame(height: 62)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(on ? Color.white : Color.white.opacity(0.08)))
+            .background(tileBg971(on: on))
         }
     }
 
@@ -269,7 +274,7 @@ struct VideoMorePanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .frame(height: 52)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.08)))
+            .background(tileBg971(on: false))
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -303,6 +308,26 @@ struct VideoMorePanel: View {
         let s = Int(t)
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
                          : String(format: "%02d:%02d", s / 60, s % 60)
+    }
+
+    @ViewBuilder private func tileBg971(on: Bool) -> some View {
+        if on {
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white)
+        } else if #available(iOS 26.0, *) {
+            // 971 格子玻璃带黑 tint：原无色 regular 叠面板玻璃，亮场面白字12pt洗白；
+            // tint 后仍是玻璃、比面板略深，文字对比回到917行口径
+            Color.clear.glassEffect(Glass.regular.tint(Color.black.opacity(0.18)).interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        } else {
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.08))
+        }
+    }
+
+    @ViewBuilder private var closeBg971: some View {
+        if #available(iOS 26.0, *) {
+            Color.clear.glassEffect(Glass.regular.tint(Color.black.opacity(0.18)).interactive(), in: Circle())
+        } else {
+            Circle().fill(.white.opacity(0.12))
+        }
     }
 
     private func close() { isPresented = false }

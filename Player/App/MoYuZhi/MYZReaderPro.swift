@@ -834,6 +834,9 @@ struct ColorServiceView: View {
         .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 AI 上色 Form 封顶800居中，手机不变
         .frame(maxWidth: .infinity)
         .background(MangaPaperBackground())   // 969 我的书库子页分镜纸
+        .environment(\.colorScheme, .light)   // 969 Form 行字按浅纸（从深色环境进不白压纸）
+        .toolbarColorScheme(.light, for: .navigationBar)   // 969 标题/返回深字
+        .tint(Ink.seal)   // 969 下载钮不吃呈现方白 tint
         .navigationTitle("AI 上色")
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -974,6 +977,9 @@ struct AISettingsView: View {
         .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 AI 翻译 Form 封顶800居中，手机不变
         .frame(maxWidth: .infinity)
         .background(MangaPaperBackground())   // 969
+        .environment(\.colorScheme, .light)   // 969 从阅读器深色弹窗进也按浅纸（原白字压纸看不见）
+        .toolbarColorScheme(.light, for: .navigationBar)   // 969 标题/返回深字
+        .tint(Ink.seal)
         .navigationTitle("AI 翻译服务")
         .onDisappear { MYZKeychain.save("aiKey", key) }
     }

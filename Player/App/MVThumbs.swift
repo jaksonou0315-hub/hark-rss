@@ -437,6 +437,7 @@ struct MVThumbView: View {
     /// 640 MV 页没封面占位 .mv-thumb.empty：平的白8%深底 + 小播放图标白35%，不用渐变/玻璃；其他入口原样
     var flat640 = false
     @State private var img: UIImage?
+    @State private var imgKey973: String = ""   // 973 当前图属于哪支 MV，格子复用换支先清旧图/兜底态
     @State private var fallbackCover898: String?
     @State private var extractFailed922 = false   // 922 抽帧真失败后才许兜底封面
 
@@ -457,9 +458,11 @@ struct MVThumbView: View {
             }
         }
         .task(id: MVThumbs.key973(mv)) {   // 973 文件换内容（指纹变）重取缩略图，不顶旧图
-            if let c = MVThumbs.shared.cached(MVThumbs.key973(mv)) { img = c; return }
+            let k973 = MVThumbs.key973(mv)
+            if imgKey973 != k973 { imgKey973 = k973; img = nil; fallbackCover898 = nil; extractFailed922 = false }
+            if let c = MVThumbs.shared.cached(k973) { img = c; return }
             // 935 磁盘缓存后台读（原主线程读盘解码），命中直接显示不等防滑延迟
-            if let c = await MVThumbs.shared.cachedDisk935(MVThumbs.key973(mv)) {
+            if let c = await MVThumbs.shared.cachedDisk935(k973) {
                 if !Task.isCancelled { img = c }
                 return
             }

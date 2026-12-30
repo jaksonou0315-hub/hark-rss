@@ -71,6 +71,9 @@ struct YUEAuthorView: View {
         let title = w.names.first ?? name
         let hero = w.items.first { $0.coverURL != nil } ?? w.items.first
         let isPad = sizeClass == .regular
+        // 983 前景随背景分流：iPad 暖纸深字（978），手机海军蓝白字（原样）
+        let ink978: Color = Device.isPad ? EbookInk750.primary : .white
+        let ink978s: Color = Device.isPad ? EbookInk750.secondary : Color.white.opacity(0.62)
         let heroH = min(Device.windowSize.width * 0.92, 520)   // 1.23.460 收一档
         ZStack(alignment: .top) {
             YUEBackdrop(books: library.books)
@@ -84,22 +87,22 @@ struct YUEAuthorView: View {
                                              startPoint: .top, endPoint: .bottom))
                         .modifier(ArtistParallaxHero(height: heroH))
                     VStack(spacing: 8) {
-                        Text(title).font(.system(size: 29, weight: .bold, design: .serif)).foregroundStyle(EbookInk750.primary).lineLimit(2).minimumScaleFactor(0.6)
+                        Text(title).font(.system(size: 29, weight: .bold, design: .serif)).foregroundStyle(ink978).lineLimit(2).minimumScaleFactor(0.6)
                             .multilineTextAlignment(.center)
                             .modifier(MusicHeaderTitle())
                             .musicStagger(shown, 0, reduceMotion)
-                        Text("\(w.items.count) 本书").font(.subheadline).foregroundStyle(EbookInk750.secondary)
+                        Text("\(w.items.count) 本书").font(.subheadline).foregroundStyle(ink978s)
                             .musicStagger(shown, 1, reduceMotion)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16).padding(.top, -72)
 
                     if w.items.isEmpty {
-                        Text("没有找到这位作者的其它书").font(.footnote).foregroundStyle(EbookInk750.secondary)
+                        Text("没有找到这位作者的其它书").font(.footnote).foregroundStyle(ink978s)
                             .frame(maxWidth: .infinity).padding(.top, 40)
                     } else {
                         Group {
-                            Text("书籍").font(.system(.title3, design: .serif).weight(.bold)).foregroundStyle(EbookInk750.primary)
+                            Text("书籍").font(.system(.title3, design: .serif).weight(.bold)).foregroundStyle(ink978)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.top, 24).padding(.bottom, 10)
                             grid(w.items, isPad: isPad)
@@ -109,10 +112,10 @@ struct YUEAuthorView: View {
                     }
                     if w.names.count > 1 {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("名字写法").font(.headline).foregroundStyle(EbookInk750.primary)
-                            Text(w.names.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(EbookInk750.secondary)
+                            Text("名字写法").font(.headline).foregroundStyle(ink978)
+                            Text(w.names.joined(separator: "  ·  ")).font(.subheadline).foregroundStyle(ink978s)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Text("书库署名里这些写法都归到这一页。").font(.caption).foregroundStyle(EbookInk750.secondary)
+                            Text("书库署名里这些写法都归到这一页。").font(.caption).foregroundStyle(ink978s)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16).padding(.top, 24)   // 978 边距统一手机档16
@@ -134,13 +137,33 @@ struct YUEAuthorView: View {
         // 同详情页口径）；不用 studyChrome() 整修饰，避免其 contentMargins 底110
         // 给藏底栏的作者页添死留白。系统导航栏隐藏、右滑返回同详情页。
         .overlay(alignment: .top) {
-            StudyTopBar(onBack: { dismiss978() }, showsMenu: false,
-                        center: { ReadingPersonTitle(scroll: scroll, name: title, color: EbookInk750.primary) },
-                        menu: { EmptyView() })
+            if Device.isPad {
+                StudyTopBar(onBack: { dismiss978() }, showsMenu: false,
+                            center: { ReadingPersonTitle(scroll: scroll, name: title, color: EbookInk750.primary) },
+                            menu: { EmptyView() })
+            } else {
+                // 983 手机海军蓝原样：白字玻璃返回钮+白小标题（StudyChrome 深字钮在深底看不清）
+                ZStack {
+                    HStack {
+                        Button { dismiss978() } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                                .frame(width: StudyMetrics.buttonSize, height: StudyMetrics.buttonSize)
+                                .contentShape(Circle()).glass(in: Circle(), interactive: true)
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("返回")
+                        Spacer()
+                    }
+                    ReadingPersonTitle(scroll: scroll, name: title, color: .white)
+                }
+                .frame(height: StudyMetrics.buttonSize)
+                .padding(.horizontal, StudyMetrics.sideMargin)
+                .padding(.top, StudyMetrics.topBarTop)
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
-        .preferredColorScheme(.light)   // 978 暖纸浅底，状态栏深字（原海军蓝强制 dark 退役）
+        .preferredColorScheme(Device.isPad ? .light : .dark)   // 978 iPad 暖纸浅底深字；983 手机海军蓝恢复 dark 白字
         .dynamicTypeSize(.large)   // 字号锁定，不跟系统文字大小
         .toolbar(.hidden, for: .tabBar)   // 937 作者页同详情藏系统底栏
         .hidesPadBar979()   // 979 iPad 胶囊同藏
@@ -169,10 +192,10 @@ struct YUEAuthorView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         YUECover(book: b).aspectRatio(0.69, contentMode: .fit)
                             .bookZoomSource(YUEZoom.src(b.id, row), corner: 8)
-                        Text(b.title).font(.footnote.weight(.medium)).foregroundStyle(EbookInk750.primary)
+                        Text(b.title).font(.footnote.weight(.medium)).foregroundStyle(Device.isPad ? EbookInk750.primary : .white)   // 983 手机海军蓝白字
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(percentText(b)).font(.caption2).foregroundStyle(EbookInk750.secondary)
+                        Text(percentText(b)).font(.caption2).foregroundStyle(Device.isPad ? EbookInk750.secondary : Color.white.opacity(0.55))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }

@@ -34,6 +34,16 @@ struct FileTags {
     var legacyEnc: String?
     var legacyRaw: [String: Data] = [:]
     var isEmpty: Bool { title == nil && artist == nil && album == nil && art == nil && track == nil && rgTrack == nil && rgAlbum == nil }
+    /// 986 真读到了东西（含只有时长/年份/流派/歌词/专辑艺人）：不再算失败
+    var hasAny986: Bool { !isEmpty || albumArtist != nil || disc != nil || year != nil || duration != nil || genre != nil || lyrics != nil }
+}
+
+/// 986 标签读取结果分类：失败只留真取不到的；没内嵌标签/格式不支持/本地文件没了
+/// 是终局（按文件名显示、标已读），不再进失败名单无限重试同一批。
+enum TagOutcome986 {
+    case tags(FileTags)
+    case terminal986(String)   // 原因：文件里没有内嵌标签 / 格式不支持内嵌标签 / 文件已不存在
+    case failed986(String)     // 原因：云盘或文件源取不到
 }
 
 enum MusicTagReader {
@@ -47,6 +57,24 @@ enum MusicTagReader {
         if !wantArt { tags?.art = nil }
         if let a = tags?.art { tags?.art = autoreleasepool { MusicStore.shrinkArt(a) } }
         return tags
+    }
+
+    /// 986 带原因的读取（tagPass 用）：区分取不到 / 没标签 / 不支持 / 文件没了
+    static let noTagExt986: Set<String> = ["tak", "ec3", "eac3", "ac3", "mka", "dts", "thd", "mlp"]
+    static func readOutcome986(_ p: SourceProvider, _ f: RemoteFile, wantArt: Bool = true) async -> TagOutcome986 {
+        if noTagExt986.contains(f.ext) { return .terminal986("格式不支持内嵌标签") }
+        guard let m = try? await p.playable(f) else {
+            return .failed986("云盘或文件源取不到文件")
+        }
+        if m.url.isFileURL, !FileManager.default.fileExists(atPath: m.url.path) {
+            return .terminal986("文件已不存在")
+        }
+        var tags = await read(m, ext: f.ext, size: f.size, wantArt: wantArt)
+        if !wantArt { tags?.art = nil }
+        if let a = tags?.art { tags?.art = autoreleasepool { MusicStore.shrinkArt(a) } }
+        if let tags, tags.hasAny986 { return .tags(tags) }
+        if tags != nil { return .terminal986("文件里没有内嵌标签") }
+        return .failed986("读不到文件内容（云盘或网络失败）")
     }
 
     static func read(_ p: SourceProvider, _ f: RemoteFile) async -> FileTags? {

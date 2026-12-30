@@ -4479,6 +4479,8 @@ struct MeView: View {
             .padding(.leading, 16).padding(.top, 6)
         }
         .background(MangaPaperBackground())   // 969 我的书库分镜纸（原海军蓝）
+        .environment(\.colorScheme, .light)   // 969 分段控件/开关/确认框按浅纸渲染（原深色环境白字压纸）
+        .toolbarColorScheme(.light, for: .navigationBar)   // 969 推入子页标题/返回深字
         .onAppear { MangaPopup579.shared.darkBar659 = false }   // 969 分镜纸浅底，底栏深字
         .onDisappear { MangaPopup579.shared.darkBar659 = false }   // 推入纸面子页/回主页切回深字
         .toolbar(.hidden, for: .navigationBar)
@@ -4501,7 +4503,8 @@ struct MeView: View {
     }
 
     private func link<D: View>(_ title: String, value: String, @ViewBuilder destination: @escaping () -> D) -> some View {
-        NavigationLink(destination: destination) {
+        // 969 子页全是分镜纸浅底：导航栏标题/返回钉深字（含 WebDAV，不逐页改）
+        NavigationLink(destination: { destination().toolbarColorScheme(.light, for: .navigationBar) }) {
             row(title) {
                 Text(value).foregroundStyle(Ink.muted)
                 Image(systemName: "chevron.right").font(Ink.sub).foregroundStyle(Ink.muted.opacity(0.6))

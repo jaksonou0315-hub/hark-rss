@@ -750,7 +750,7 @@ struct LiveSearch816: View {
                 }
                 .scrollDismissesKeyboard(.immediately)   // 869 同其他搜索页口径
                 .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar869(wide864: wide864) }
-                .background(LiveBG816().ignoresSafeArea())   // 978 与直播主页/管理同渐变（原硬编码纯色）
+                .background { if Device.isPad { LiveBG816().ignoresSafeArea() } else { Color(red: 0.03, green: 0.03, blue: 0.06).ignoresSafeArea() } }   // 978 iPad 同主页渐变；983 手机恢复原纯色
                 .foregroundStyle(.white)
                 .toolbar(.hidden, for: .navigationBar)
                 .tapBlankDismissKeyboard801()   // 801 点空白收键盘不吞点按
@@ -1660,7 +1660,7 @@ struct LiveSearch816: View {
                 .listRowBackground(Color.white.opacity(0.06))
             }
             .scrollContentBackground(.hidden)
-            .background(LiveBG816().ignoresSafeArea())   // 978 与直播主页/管理同渐变（原硬编码纯色）
+            .background { if Device.isPad { LiveBG816().ignoresSafeArea() } else { Color(red: 0.03, green: 0.03, blue: 0.06).ignoresSafeArea() } }   // 978 iPad 同主页渐变；983 手机恢复原纯色
             .foregroundStyle(.white)
             .navigationTitle("全部频道")
             .navigationBarTitleDisplayMode(.inline)

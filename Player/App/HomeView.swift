@@ -1772,6 +1772,7 @@ struct LibraryStatCard: View {
             Text(title)
                 .font(.system(size: 12))
                 .opacity(0.7)
+                .lineLimit(1).minimumScaleFactor(0.8)   // 983 窄屏缩字不截断
             Text(count.formatted())
                 .font(.system(size: 20, weight: .bold))
                 .monospacedDigit()
@@ -1784,6 +1785,10 @@ struct LibraryStatCard: View {
         .padding(.vertical, 10)
         .frame(height: 64)
         .glass(in: Capsule())
+        // 983 旁白合并读「电影 123」，不分两段；字号锁定靠主页
+        // dynamicTypeSize(.large) 覆盖（942），此处数值不变
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title) \(count.formatted())")
     }
 }
 
@@ -2176,6 +2181,7 @@ struct ItemGridView: View {
 struct BucketListView: View {
     let title: String
     let buckets: [Bucket]
+    @Environment(\.horizontalSizeClass) private var hSize978
     /// 1.23.566 代表海报：第一个分类桶里第一张有图的海报（同 ItemGridView 口径）
     private var bgURL566: URL? {
         for b in buckets {
@@ -2189,7 +2195,7 @@ struct BucketListView: View {
         ZStack {
             VideoPosterBackdrop566(url: bgURL566)   // 1.23.566 类型等桶列表页背景按代表海报取色
             ScrollView {
-                LazyVGrid(columns: Device.isPad ? [GridItem(.adaptive(minimum: 198, maximum: 260), spacing: 11)] : [GridItem(.flexible(), spacing: 11), GridItem(.flexible())], spacing: 11) {   // 978 iPad 自适应多列不巨卡；手机恒 2 列原样（440 宽 adaptive min198 本也 2 列，小屏 flexible 保 2 列不塌 1 列）
+                LazyVGrid(columns: Device.isPad && hSize978 == .regular ? [GridItem(.adaptive(minimum: 198, maximum: 260), spacing: 11)] : [GridItem(.flexible(), spacing: 11), GridItem(.flexible())], spacing: 11) {   // 978 iPad 自适应多列不巨卡；983 iPad 分屏窄窗回2列不塌1列巨卡，手机恒2列原样
                     ForEach(buckets) { b in
                         NavigationLink(value: ShelfRoute.items(b.name, b.items.map(\.id))) {
                             GenreCard(bucket: b)

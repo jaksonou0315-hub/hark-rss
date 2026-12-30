@@ -490,7 +490,7 @@ struct DownloadsView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 17, weight: .semibold))   // 978 返回钮统一44（同 SettingsPage 壳，原56）
                         .foregroundStyle(.primary)
-                        .frame(width: 44, height: 44)
+                        .frame(width: Device.isPad ? 44 : 56, height: Device.isPad ? 44 : 56)   // 978 iPad 统一44；983 手机恢复原56
                         .glass(in: Circle(), interactive: true)
                         .contentShape(Circle())
                 }

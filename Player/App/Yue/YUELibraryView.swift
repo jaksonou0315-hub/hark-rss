@@ -136,11 +136,17 @@ struct YUECover: View {
 
 // MARK: - 阅 背景：978 作者页同步现行暖纸（原 1.23.447 中性深海军蓝退役）
 
-/// 作者页背景：978 暖纸 #F6EDE0 同电子书主页/详情（books 参数保留兼容，不读封面）
+/// 作者页背景：978 iPad 暖纸 #F6EDE0 同电子书主页/详情；
+/// 983 手机恢复原 447 中性深海军蓝渐变（978 本意只同步 iPad，
+/// 手机背景被连带改掉恢复原样；books 参数保留兼容，不读封面）
 struct YUEBackdrop: View {
     let books: [YUEBook]
     var body: some View {
-        Color(hex: 0xF6EDE0).ignoresSafeArea()
+        if Device.isPad {
+            Color(hex: 0xF6EDE0).ignoresSafeArea()
+        } else {
+            NeutralNavy447.gradient.ignoresSafeArea()
+        }
     }
 }
 

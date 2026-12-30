@@ -22,8 +22,6 @@ struct MusicKindChips: View {
     @State private var showJing = false
     /// 1.23.273 选中底块只有一个，用 matchedGeometryEffect 在胶囊之间滑动
     @Namespace private var sliderNS
-    /// 1.23.273 切换瞬间底块横向拉长，随后弹回 1
-    @State private var stretch: CGFloat = 1
     /// 1.23.273 横向分页拖动进度（底块跟手偏一点）
     @ObservedObject private var drift = MusicChannelDrift.shared
 
@@ -54,14 +52,12 @@ struct MusicKindChips: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 chipRow(ks)
                     .padding(.vertical, 2)
-                    .animation(MusicChannel.spring, value: sel)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                         onRowWidth?(w)
                     }
             }
             .onChange(of: sel) { _, new in
-                pulse()
-                withAnimation(MusicChannel.spring) { proxy.scrollTo(new) }
+                proxy.scrollTo(new, anchor: .center)   // 970 动画只留点胶囊一处；居中定位免选中胶囊贴边辉光被裁
             }
         }
         .fullScreenCover(isPresented: $showJing) { JingAmbientRoot() }
@@ -78,8 +74,7 @@ struct MusicKindChips: View {
     }
 
     private func chipRow(_ ks: [String]) -> some View {
-        // 1.23.304 相邻玻璃胶囊用 GlassEffectContainer 合并折射
-        GlassGroup(spacing: 10) {
+        // 970 去 GlassEffectContainer 合并：底块移动+变宽时合并折射出残影（797 同类）
         HStack(spacing: 10) {
             ForEach(ks, id: \.self) { key in
                 chipFor(key)
@@ -92,7 +87,6 @@ struct MusicKindChips: View {
                     .onDrop(of: [.text], delegate: ChipDrop(key: key, keys: ks, dragging: $dragging) { orderRaw = $0.joined(separator: ",") })
                     .id(key)
             }
-        }
         }
     }
 
@@ -134,7 +128,9 @@ struct MusicKindChips: View {
             MusicGlassSurface(shape: Capsule(), tint: Color.white.opacity(0.85), glow: true, interactive: true)
                 .matchedGeometryEffect(id: "musicChannelSlider", in: sliderNS)
                 .scaleEffect(x: sliderScale, y: 1)
-                .offset(x: drift.frac * 16)
+                // 970 点胶囊瞬间 frac 跳 ±1，拉长原同帧蹦到 1.08；给拉长本身
+                // 一个短弹簧收掉跳变（拖动中连续重定向，只略滞后不抢分页弹簧）
+                .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.85), value: sliderScale)
         } else {
             MusicGlassSurface(shape: Capsule(), interactive: true)
         }
@@ -142,17 +138,9 @@ struct MusicKindChips: View {
 
     private var sliderScale: CGFloat {
         let dragged: CGFloat = 1 + min(abs(drift.frac), 1) * (MusicChannel.maxStretch - 1)
-        return max(stretch, dragged)
+        return dragged   // 970 pulse 拉长动画删，底块只跟拖动
     }
 
-    /// 切换时底块先拉长一点，再带回弹落回原比例
-    private func pulse() {
-        withAnimation(.easeOut(duration: 0.12)) { stretch = MusicChannel.maxStretch }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 150_000_000)
-            withAnimation(MusicChannel.settle) { stretch = 1 }
-        }
-    }
 }
 
 /// 拖到别的标签上时就地换位置
@@ -166,7 +154,7 @@ private struct ChipDrop: DropDelegate {
         guard let d = dragging, d != key, let from = keys.firstIndex(of: d), let to = keys.firstIndex(of: key) else { return }
         var k = keys
         k.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
-        withAnimation(.snappy) { save(k) }
+        withAnimation(MusicChannel.spring) { save(k) }   // 970 拖拽换位与胶囊同一弹簧，不再另起 snappy
     }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func performDrop(info: DropInfo) -> Bool { dragging = nil; return true }

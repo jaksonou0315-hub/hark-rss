@@ -881,11 +881,16 @@ final class LiveEngine816: NSObject, ObservableObject, AVPictureInPictureControl
         // 820 失败 item 的 player 还在但已死：toggle 只会假死，走重播当前频道（同页内播放键口径）
         if isFailed820 { onResumeRequest818?(); return }
         if usingVLC858, let v = vlc858 {   // 858 VLC 兜底时播放键真控 VLC
-            if v.isPlaying { v.pause(); state = .paused }
-            else {
+            // 983 按意图态判（同 AV 路径 waiting 也算在播）：缓冲中
+            // v.isPlaying=false，原走 play 分支暂停不了、缓冲完照样播，
+            // 且 state 乐观置 .playing 假播。暂停走 state，恢复置
+            // .loading 等轮询真出画再转 .playing。
+            if state == .playing || state == .loading {
+                v.pause(); state = .paused
+            } else {
                 PlaybackFocus.shared.claimLive(self)
                 try? AVAudioSession.sharedInstance().setActive(true)
-                v.play(); state = .playing
+                v.play(); state = .loading
             }
             updateNowPlaying818(); return
         }
@@ -1084,19 +1089,25 @@ struct FullScreenLive839: View {
     var onRetry933: () -> Void = {}
     var onClose: () -> Void
     @State private var showUI839 = true
+    private var isFailed983: Bool { if case .failed = engine.state { return true }; return false }
     var body: some View {
         // 974 画面按当前几何尺寸显式铺满：旋转后 SwiftUI 尺寸变化必传到
         // host bounds→layer frame/VLC 约束，画面跟横屏走（原只靠 ignoresSafeArea）
+        // 983 GeometryReader 尺寸是安全区内尺寸，横屏左右安全区（灵动岛侧）
+        // 原 frame 只给安全区宽，画面两侧留黑柱；补上四边安全区才是真铺满，
+        // 控件层仍在安全区内不被岛压。
         GeometryReader { geo974 in
+        let fullW983 = geo974.size.width + geo974.safeAreaInsets.leading + geo974.safeAreaInsets.trailing
+        let fullH983 = geo974.size.height + geo974.safeAreaInsets.top + geo974.safeAreaInsets.bottom
         ZStack {
             Color.black.ignoresSafeArea()
             if engine.usingVLC858 {
                 LiveVLCView858(engine: engine, role872: .fullScreen)
-                    .frame(width: geo974.size.width, height: geo974.size.height)
+                    .frame(width: fullW983, height: fullH983)
                     .ignoresSafeArea()   // 858 全屏同走 VLC 画面
             } else {
                 LiveSurface816(engine: engine, role872: .fullScreen)
-                    .frame(width: geo974.size.width, height: geo974.size.height)
+                    .frame(width: fullW983, height: fullH983)
                     .ignoresSafeArea()
             }
             // 875 点按显隐只挂画面层，控件层钮不再被整层手势吞（点播放顺带藏 UI）
@@ -1104,13 +1115,18 @@ struct FullScreenLive839: View {
                 .onTapGesture { withAnimation { showUI839.toggle() } }
             // 933 全屏黑屏有状态：缓冲写明，失败明说可重试/退出
             if engine.state == .loading {
-                VStack(spacing: 10) {
-                    ProgressView().tint(.white).scaleEffect(1.3)
-                    Text("正在缓冲…").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                // 983 缓冲卡可点暂停（原 allowsHitTesting(false) 且正压在
+                // 中央暂停钮上，缓冲时点哪都暂停不了）；视觉不变
+                Button { engine.toggle() } label: {
+                    VStack(spacing: 10) {
+                        ProgressView().tint(.white).scaleEffect(1.3)
+                        Text("正在缓冲…").font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 24).padding(.vertical, 18)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.55)))
                 }
-                .padding(.horizontal, 24).padding(.vertical, 18)
-                .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.55)))
-                .allowsHitTesting(false)
+                .buttonStyle(.plain)
+                .accessibilityLabel("缓冲中，点按暂停")
             } else if case .failed(let msg933) = engine.state {
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle")
@@ -1140,6 +1156,7 @@ struct FullScreenLive839: View {
                                 .font(.system(size: 16, weight: .semibold))
                                 .frame(width: 44, height: 44)
                         }
+                        .accessibilityLabel("退出全屏")
                         Text(title).font(.system(size: 17, weight: .bold)).lineLimit(1)
                         Spacer()
                         if !engine.usingVLC858 {
@@ -1147,10 +1164,14 @@ struct FullScreenLive839: View {
                         }
                     }
                     Spacer()
-                    Button { engine.toggle() } label: {
-                        Image(systemName: engine.isPlaying || engine.state == .loading ? "pause.fill" : "play.fill")
-                            .font(.system(size: 34, weight: .bold))
-                            .frame(width: 64, height: 64).contentShape(Rectangle())
+                    // 983 缓冲/失败时中央位是状态卡（可点暂停/重试），不再叠钮
+                    if engine.state != .loading && !isFailed983 {
+                        Button { engine.toggle() } label: {
+                            Image(systemName: engine.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 34, weight: .bold))
+                                .frame(width: 64, height: 64).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(engine.isPlaying ? "暂停" : "播放")
                     }
                     Spacer()
                 }

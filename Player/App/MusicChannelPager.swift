@@ -10,8 +10,7 @@ import SwiftUI
 enum MusicChannel {
     /// 胶囊底块和页面共用的弹簧
     static let spring: Animation = .interactiveSpring(response: 0.38, dampingFraction: 0.86, blendDuration: 0.25)
-    /// 底块停下时的回弹（只作用在拉长比例上）
-    static let settle: Animation = .interactiveSpring(response: 0.38, dampingFraction: 0.7, blendDuration: 0.2)
+    // 970 pulse/settle 拉长动画已删，常量一并清（死代码）
     /// 底块移动时最大横向拉长
     static let maxStretch: CGFloat = 1.08
 }
@@ -32,7 +31,10 @@ final class MusicChannelDrift: ObservableObject {
 
     func update(position p: CGFloat, width w: CGFloat, selected s: Int) {
         selected = s
-        if abs(p - position) > 0.0005 { position = p }
+        // 970 位置量化到 1pt 步：原 0.0005 页阈值每帧发布，胶囊行+四层背景
+        // 全跟着重绘；1pt 步背景偏移仍逐点跟手，发布次数大减
+        let qp: CGFloat = w > 0 ? (p * w).rounded() / w : p
+        if qp != position { position = qp }
         if w > 0, abs(w - width) > 0.5 { width = w }
         refreshFrac()
     }
@@ -94,13 +96,18 @@ struct MusicChannelPager<Page: View>: View {
     let keys: [String]
     let current: String
     @Binding var pageID: String?
+    /// 970 用户手指接手横滑（程序滚动途中抓回）：通知外层撤程序滚动守卫，
+    /// 否则守卫 0.7 秒内把用户滑回的页吞掉，选中与实际页脱同步
+    var onUserDrag970: () -> Void = {}
     let page: (String) -> Page
     @ObservedObject private var gate = MusicPagerGate.shared
 
-    init(keys: [String], current: String, pageID: Binding<String?>, @ViewBuilder page: @escaping (String) -> Page) {
+    init(keys: [String], current: String, pageID: Binding<String?>, onUserDrag970: @escaping () -> Void = {},
+         @ViewBuilder page: @escaping (String) -> Page) {
         self.keys = keys
         self.current = current
         self._pageID = pageID
+        self.onUserDrag970 = onUserDrag970
         self.page = page
     }
 
@@ -125,6 +132,9 @@ struct MusicChannelPager<Page: View>: View {
             .scrollTargetLayout()
         }
         .scrollTargetBehavior(.paging)
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { onUserDrag970() }   // 970
+        }
         .scrollPosition(id: $pageID)
         .scrollDisabled(gate.holding)
         .onScrollGeometryChange(for: CGSize.self) { g in
@@ -134,7 +144,7 @@ struct MusicChannelPager<Page: View>: View {
             MusicChannelDrift.shared.update(position: v.width / w, width: v.height, selected: idx)
         }
         .onChange(of: idx) { _, i in
-            withAnimation(MusicChannel.spring) { MusicChannelDrift.shared.reselect(i) }
+            MusicChannelDrift.shared.reselect(i)   // 970 不再叠动画，drift 跟滚动同帧
         }
         .onAppear { MusicChannelDrift.shared.reset(index: idx) }
     }

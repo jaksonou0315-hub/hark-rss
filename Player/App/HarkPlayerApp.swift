@@ -525,22 +525,41 @@ enum OrientationLock {
     /// requestGeometryUpdate 会被系统吞掉，故 0.4/1.0 秒后仍竖屏就重试，
     /// 代次防退出后旧重试把页面又拽回横屏。iPad 不强制、跟随系统。
     @MainActor private static var forceGen974 = 0
+    /// 983 当前窗口场景：原 connectedScenes.first 可能不是窗口场景
+    ///（外接屏等），isLandscape 恒 false 会让重试/leavePlayer 判定全错
+    @MainActor private static var windowScene983: UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first { $0.activationState == .foregroundActive && $0.keyWindow != nil }
+            ?? scenes.first { $0.keyWindow != nil } ?? scenes.first
+    }
+    /// 983 跟握持边：横握哪边转哪边，竖握/平放默认右横
+    @MainActor private static var gripSide983: UIInterfaceOrientationMask {
+        switch UIDevice.current.orientation {
+        case .landscapeLeft: return .landscapeRight
+        case .landscapeRight: return .landscapeLeft
+        default: return .landscapeRight
+        }
+    }
     @MainActor static func enterFullscreen974() {
         if UIDevice.current.userInterfaceIdiom == .pad { return }
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         forceGen974 += 1
         let gen = forceGen974
+        // 983 已经横屏（如 PiP 回全屏/切集新页）保持当前横边，
+        // 原竖握默认右横会把画面 180° 翻到另一边
         let side: UIInterfaceOrientationMask
-        switch UIDevice.current.orientation {
-        case .landscapeLeft: side = .landscapeRight
-        case .landscapeRight: side = .landscapeLeft
-        default: side = .landscapeRight
+        switch windowScene983?.interfaceOrientation {
+        case .landscapeLeft: side = .landscapeLeft
+        case .landscapeRight: side = .landscapeRight
+        default: side = gripSide983
         }
         set(.landscape, force: side)
-        for delay in [0.4, 1.0] {
+        // 983 重试延到 1.8 秒且每次按当前握持边重算（原固定进场那一边，
+        // 用户中途换握持边会被旧方向拽回去）；代次/mask 守卫不变
+        for delay in [0.4, 1.0, 1.8] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 guard gen == forceGen974, mask == .landscape, !isLandscape else { return }
-                set(.landscape, force: side)
+                set(.landscape, force: gripSide983)
             }
         }
     }
@@ -550,13 +569,17 @@ enum OrientationLock {
         forceGen974 += 1
         let gen = forceGen974
         set(.portrait, force: .portrait)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            guard gen == forceGen974, mask == .portrait, isLandscape else { return }
-            set(.portrait, force: .portrait)
+        // 983 退出重试补 1.0 秒一档（原只有 0.4，cover 关闭动画期请求
+        // 被吞后无后手，库页会横着回不来）
+        for delay in [0.4, 1.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard gen == forceGen974, mask == .portrait, isLandscape else { return }
+                set(.portrait, force: .portrait)
+            }
         }
     }
     @MainActor static var isLandscape: Bool {
-        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.interfaceOrientation.isLandscape ?? false
+        windowScene983?.interfaceOrientation.isLandscape ?? false
     }
     /// Snap back to portrait without the rotation animation, then close the player without its slide,
     /// so the library reappears already upright (like Infuse/VidHub).
@@ -578,6 +601,12 @@ enum OrientationLock {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     if gen == leaveGen935 { UIView.setAnimationsEnabled(true) }
                 }
+            }
+            // 983 leavePlayer 的竖屏请求被关闭动画吞掉时补一发：
+            // mask 已被新播放器改回横屏则守卫拦下，不拽新页
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                guard gen == leaveGen935, mask == .portrait, isLandscape else { return }
+                set(.portrait, force: .portrait)
             }
         }
     }

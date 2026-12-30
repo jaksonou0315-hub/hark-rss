@@ -327,6 +327,7 @@ enum MusicLibKey {
             h.combine(t.id); h.combine(t.title); h.combine(t.artist); h.combine(t.album)
             h.combine(t.albumKey); h.combine(t.albumArtistName); h.combine(t.cover)
             h.combine(t.year); h.combine(t.added?.timeIntervalSince1970); h.combine(t.genre)
+            h.combine(t.duration)   // 973 MV 时长探到后列表缓存要失效，时长牌不 stale
             h.combine(t.folderId)
         }
         return h.finalize()
@@ -810,6 +811,24 @@ struct MusicHomeView: View {
     // 重新扫描有声书文件夹/继续读取标签（副说明）；播放组默认播放
     // 速度、默认跳过片头片尾（展开选，没单独设过的书用默认）；
     // 封面来源。功能与原系统菜单一致，一项不丢。
+    // 985 有声书读取标签行标题/副题（同音乐 953 拆命名属性降推断负载）
+    private var bookTagRowTitle985: String {
+        guard let job = bookStore.tagJob949 else { return "读取标签" }
+        return job.failed.isEmpty ? "继续读取标签" : "重试失败标签"
+    }
+    private var bookTagRowSubtitle985: String {
+        if bookStore.folders.isEmpty { return "还没有有声书文件夹，先在文件源添加" }
+        if let scanning = bookStore.scanning {
+            return "正在扫描 \(scanning)，点后排队，扫完自动继续读取"
+        }
+        guard let job = bookStore.tagJob949 else { return "读取全部有声书标签，断点续读" }
+        if job.failed.isEmpty {
+            return "已读 \(job.done.count)/\(job.total) 集，点后接着读"
+        }
+        let why986 = bookStore.tagFailureSummary986.map { "（\($0)）" } ?? ""
+        return "有 \(job.failed.count) 集读取失败\(why986)，点后重试"
+    }
+
     private var bookHomeSheet555: some View {
         let books = bookStore.books(.audiobook)
         let recent = books.filter {
@@ -838,9 +857,11 @@ struct MusicHomeView: View {
                     runBookHome555 { Task { await bookStore.rescan(kind: .audiobook) } }
                 }
                 MusicSheetSep552()
-                MusicSheetRow552(title: "继续读取标签", icon: "tag",
-                                 subtitle: bookStore.scanning.map { "正在扫描 \($0)，完成后可用" } ?? "接着上次没读完的继续",
-                                 disabled: bookStore.scanning != nil) {
+                // 985 同音乐 951：常显读取标签，未完成显继续 x/y，失败显重试；
+                // 扫描中不灰死，点按排队并写明原因
+                MusicSheetRow552(title: bookTagRowTitle985, icon: "tag",
+                                 subtitle: bookTagRowSubtitle985,
+                                 disabled: bookStore.folders.isEmpty) {
                     runBookHome555 { Task { await bookStore.continueTags(.audiobook) } }
                 }
             }
@@ -940,11 +961,15 @@ struct MusicHomeView: View {
     }
     private var tagRowSubtitle953: String {
         if store.folders.isEmpty { return "还没有音乐文件夹，先在文件源添加" }
+        if let scanning = store.scanning {
+            return "正在\(scanning)，点后排队，扫完自动继续"
+        }
         guard let job = store.tagJob949 else { return "读取全部音乐标签，断点续读" }
         if job.failed.isEmpty {
             return "已读 \(job.done.count)/\(job.total) 首，点后接着读"
         }
-        return "有 \(job.failed.count) 首读取失败，点后重试"
+        let why986 = store.tagFailureSummary986.map { "（\($0)）" } ?? ""
+        return "有 \(job.failed.count) 首读取失败\(why986)，点后重试"
     }
 
     private var homeMenuSheet552: some View {
@@ -1211,7 +1236,7 @@ struct MusicHomeView: View {
         let musicIndex: Int? = keys.firstIndex(of: MusicKind.music.rawValue)
         // 1.23.282 原来的胶囊行删掉（胶囊在导航栏中间），分页直接接在导航栏下面
         return VStack(spacing: 0) {
-            MusicChannelPager(keys: keys, current: cur, pageID: $pageID) { k in
+            MusicChannelPager(keys: keys, current: cur, pageID: $pageID, onUserDrag970: { pageGuard.clear() }) { k in   // 970 用户接手拖动即撤程序滚动守卫
                 channelPage(k)
             }
         }
@@ -1219,15 +1244,18 @@ struct MusicHomeView: View {
             if abs(w - barW) > 0.5 { barW = w }
         }
         // 1.23.273 有声书背景只铺在有声书这一页后面，跟着页面左右滑（整屏，含顶部胶囊 / 导航栏后面）
-        .background { MusicChannelBookBackdrop(index: bookIndex).clipped() }
+        // 970 clipped 必须在 ignoresSafeArea 之后：原直接 clipped 把背景内部
+        // ignoresSafeArea 的顶/底延伸一并裁掉，电台/播客/有声书在导航栏与底栏
+        // 后面露出色块接缝。先扩到全屏再裁，只裁横向滑移的模糊溢出。
+        .background { MusicChannelBookBackdrop(index: bookIndex).ignoresSafeArea().clipped() }
         // 1.23.279 电台：蓝湖整屏铺在电台这一页后面（含顶部胶囊 / 导航栏），跟着页面滑，和下面内容是同一张图
-        .background { RadioChannelBackdrop(index: radioIndex).clipped() }
+        .background { RadioChannelBackdrop(index: radioIndex).ignoresSafeArea().clipped() }
         // 1.23.401 播客奶油背景整屏铺到顶部，去掉顶部深色颜色块（通道按钮结构不变）
-        .background { PodcastChannelBackdrop(index: podcastIndex).clipped() }
+        .background { PodcastChannelBackdrop(index: podcastIndex).ignoresSafeArea().clipped() }
         // 1.23.361 音乐通道全部标签与主页统一毛玻璃放大专辑背景，跟着分页滑
         // 1.23.390 歌手页背景换歌手图 + 播放页标准（放大轻中度模糊 + 晕开），其他标签主页随机封面照旧
         .background { MusicHomeChannelBackdrop(index: musicIndex, on: true,
-                                               artistCover: kind == .music && tab == 1 && q.isEmpty ? artistBgCover : nil).clipped() }
+                                               artistCover: kind == .music && tab == 1 && q.isEmpty ? artistBgCover : nil).ignoresSafeArea().clipped() }
         .onAppear {
             if pageID == nil {
                 pageGuard.begin(cur)        // 首次布局时 scrollPosition 可能先报第一页，不能把选中改过去
@@ -1263,7 +1291,7 @@ struct MusicHomeView: View {
         if podcast { return podStore553.refreshing ? "正在刷新播客订阅…" : nil }
         if radio { return nil }
         if kind == .music { return store.scanning.map { $0.contains("继续读取标签") ? $0 : "正在扫描 \($0)" } }
-        return bookStore.scanning.map { $0.contains("继续读取标签") ? $0 : "正在扫描 \($0)" }
+        return bookStore.scanning.map { $0.contains("读取标签") ? $0 : "正在扫描 \($0)" }   // 985 读取/继续/重试标签进度原样显胶囊
     }
 
     /// 用户左右滑停在某一页：把选中状态改过去
@@ -1992,9 +2020,11 @@ struct MusicHomeView: View {
     private func computeMVList() -> [MusicTrack] {
         let all: [MusicTrack] = store.allMVs
         switch mvSort {
-        case "按歌手": return all.sorted { $0.artist.localizedStandardCompare($1.artist) == .orderedAscending }
+        case "按歌手": return all   // allMVs 本就是歌手→歌名
         case "最近添加": return all.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }
-        default: return all
+        // 973 「全部」改按歌名：原与「按歌手」同结果（allMVs 已按歌手排），
+        // 删了「其他」假筛选后这对仍是假区分
+        default: return all.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         }
     }
 
@@ -2027,8 +2057,7 @@ struct MusicHomeView: View {
                 }
                 LazyVGrid(columns: MusicAdaptive889.mvColumns(contentW), alignment: .leading, spacing: 18) {
                     ForEach(list) { mv973 in
-                        MusicMVTile(mv: mv973, showArtist: true, sub597: true, queue914: list)
-                            .lockedContextMenu { TrackMenu(tracks: [mv973]) }
+                        MusicMVTile(mv: mv973, showArtist: true, sub597: true, queue914: list)   // 长按菜单在格子本体
                     }
                 }
             }
@@ -2136,6 +2165,7 @@ struct MusicRouteView: View {
         case .podcastPage(let p): PodcastPageView(page: p)     // 1.23.277 播客通道「拾音」推入页
         case .series(let id): MusicSeriesView(seriesId: id)
         case .region(let r): MusicRegionView(region: MusicRegion(rawValue: r) ?? .other)
+        case .failedTags987: FailedTagsView987()   // 987 失败标签列表
         default: MusicListView(route: route)
         }
         }
@@ -2164,7 +2194,7 @@ extension MusicRoute {
     /// 1.23.275 iPad 很宽时限宽居中的音乐列表 / 网格页（专辑 / 歌手详情自己分两栏；有声书 / 播客 / 电台页不动）
     var musicReadableList: Bool {
         switch self {
-        case .favorites, .favoriteTracks, .favoriteAlbums, .favoriteArtists, .recent, .offline, .playlist, .artistSongs, .artistAlbums, .artistMVs, .recentAlbums, .series, .region, .chart:
+        case .favorites, .favoriteTracks, .favoriteAlbums, .favoriteArtists, .recent, .offline, .playlist, .artistSongs, .artistAlbums, .artistMVs, .recentAlbums, .series, .region, .chart, .failedTags987:
             return true
         default:
             return false
@@ -2204,6 +2234,8 @@ enum MusicRoute: Hashable {
     case series(String)
     /// 1.23.62 地区分类
     case region(String)
+    /// 987 失败标签列表
+    case failedTags987
 }
 
 struct TrackRow: View {
@@ -3067,10 +3099,10 @@ struct MiniPlayerBar: View {
                 }
                 .layoutPriority(1)
                 Spacer(minLength: 0)
-                // 973 compact 也显状态：加载转圈、失败红叹号（原 compact 全藏，卡住/失败像没反应）
-                if player.loading {
+                // 973 compact 也显状态：加载/缓冲转圈、失败红叹号（原 compact 全藏，卡住/失败像没反应）
+                if player.loading || player.buffering973 {
                     ProgressView().controlSize(.small)
-                        .accessibilityLabel("正在加载")
+                        .accessibilityLabel(player.loading ? "正在加载" : "正在缓冲")
                 } else if compact, player.error != nil, !player.playing {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.body).foregroundStyle(.red)

@@ -84,7 +84,7 @@ struct LiveGuide816: View {
     // 878 编译修复：body 拆命名子视图/中间变量，表达式过长 type-check 超时（CI 443）
     var body: some View {
         page867
-            .background(LiveBG816().ignoresSafeArea())   // 978 节目单与直播主页同渐变（原 #070B16 纯色）
+            .background { if Device.isPad { LiveBG816().ignoresSafeArea() } else { Color(red: 7 / 255, green: 11 / 255, blue: 22 / 255).ignoresSafeArea() } }   // 978 iPad 同主页渐变；983 手机恢复原 #070B16
             .foregroundStyle(.white)
             .toolbar(.hidden, for: .navigationBar)
             .dynamicTypeSize(.large)   // 字号锁定

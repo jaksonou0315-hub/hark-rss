@@ -134,10 +134,12 @@ struct BookPersonView: View {
     /// 本页实例标记：栈里同一个人的页面出现两次也不会有两个同 id 的 zoom 来源
     @State private var scope = String(UUID().uuidString.prefix(6))
     @Environment(\.horizontalSizeClass) private var hSize442
-    /// 1.23.442 列数按窗口宽算：手机 3 列原样，regular 宽屏多列，分屏窄回 3 列（原按 isPad 定死 6 列）
+    @State private var paneW978: CGFloat = 0   // 983 本页窗格实宽（分屏量窗格不量整窗）
+    private var pane978: CGFloat { paneW978 > 0 ? paneW978 : Device.windowSize.width }
+    /// 1.23.442 列数按宽算：手机 3 列原样，regular 宽屏多列，分屏窄回 3 列（原按 isPad 定死 6 列）
     private var cols: [GridItem] {
-        let w = min(Device.windowSize.width, 900) - 32   // 978 正文封顶 900，列数按封顶宽算
-        let n = (hSize442 == .regular && w >= 560) ? max(3, Int((w + 12) / 162)) : 3
+        let w = min(pane978, 900) - 32   // 978 正文封顶 900，列数按封顶宽算；983 分屏按窗格宽不挤小封面
+        let n = (Device.isPad && hSize442 == .regular && w >= 560) ? max(3, Int((w + 12) / 162)) : 3
         return Array(repeating: GridItem(.flexible(), spacing: 10), count: n)
     }
 
@@ -145,7 +147,7 @@ struct BookPersonView: View {
         let w = BookPeople.works(for: name)
         let title = w.names.first ?? name
         let heroCover = w.books.first { $0.cover != nil }?.cover ?? w.shows.first { $0.artwork != nil }?.artwork
-        let width = min(Device.windowSize.width, 720)   // 978 hero 限宽 720 居中（背景全宽；手机不变）
+        let width = min(pane978, 720)   // 978 hero 限宽 720 居中（背景全宽；手机不变）；983 分屏不超窗格宽
         let heroH = min(width * 0.96, 520)
         ZStack(alignment: .top) {
             ArtistParallaxBackdrop(scroll: scroll) {
@@ -217,6 +219,9 @@ struct BookPersonView: View {
                 .frame(maxWidth: .infinity)
             }
             .ignoresSafeArea(edges: .top)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                if abs(w - paneW978) > 0.5 { paneW978 = w }   // 983 分屏/旋转跟随
+            }
             .onScrollGeometryChange(for: CGFloat.self) { g in
                 (g.contentOffset.y + g.contentInsets.top).rounded()
             } action: { _, y in

@@ -48,6 +48,14 @@ final class MusicPlayer: ObservableObject {
     /// 933 电台断流重连中（第几次，0 = 没在重连）：重连期间不许亮 LIVE，
     /// 界面据此显「重连中」；真连上（引擎 ready/起播）才清零
     @Published private(set) var radioReconnect933 = 0
+    /// 973 中途缓冲（起播后引擎等数据）：界面据此显「缓冲中」，看门狗缓冲时不误杀
+    @Published private(set) var buffering973 = false
+    /// 973 PiP 里被系统/用户暂停：playing 已同步为 false，界面/看门狗据此区分「PiP 暂停」
+    @Published private(set) var pipPaused973 = false
+    /// 973 MV 兜底/无画面等明说（换引擎、后台只出声、无可显示画面），界面可显，toast 同步一份
+    @Published private(set) var mvNote973: String?
+    /// 973 上下首边界反馈（最后一首/单曲重播等），界面可显，toast 同步一份
+    @Published private(set) var boundary973: String?
     /// 748 流动背景律动：系统解码（AVQueuePlayer）经 MTAudioProcessingTap 喂真实 PCM；
     /// MPV/VLC 兜底没有 PCM 出口，analyzer 不 live、背景只流动不律动，不造假数据。
     let fluidAnalyzer748 = FluidAudioAnalyzer()
@@ -143,9 +151,78 @@ final class MusicPlayer: ObservableObject {
     private var mvMPVActive914 = false
     private var mvTriedVLC914 = false
     private var mvPiP914: AVPictureInPictureController?
+    /// 973 全屏表面所有权：全屏槽 claim 期间内嵌槽（海报位/歌词小窗）update 不许抢容器。
+    /// 用户视频：点全屏竖屏先有画，强制横屏触发底层播放页重渲染，海报槽把容器抢回
+    /// 海报位，全屏只剩黑底+竖排控件。claim 由全屏槽 update 置位、dismantle/onDismiss 清除。
+    var mvFullscreenClaim973 = false
+    // 973 MV 全修状态：PiP 委托/暂停同步、引擎就绪门槛、画面验证、后台 vo、兜底链防环
+    private var pipDelegate973: PiPDelegate973?
+    private var pipActive973 = false
+    private var pipWasActive973 = false   // 切歌前 PiP 开着：新曲 AV 就绪后重启动
+    private var avTimeControlObs973: NSKeyValueObservation?
+    private var engineReady973 = false    // 新引擎真就绪才消费 reseek/pendingSeek，seek 不被吞
+    private var triedVLC973 = false       // 兜底链防环：VLC 已试过不再回头
+    private var mvPictureOK973 = false
+    private var mvNoPictureNoted973 = false
+    private var mvVoSuspended973 = false  // MPV MV 后台 vo=null 只出声，回前台恢复 gpu-next
+    private var vlcDrawableDetached973 = false  // VLC MV 后台摘 drawable 只出声，回前台挂回
+    private var bufferingSince973: Date?
+    private var bufferingElapsed973: Double = -1   // 缓冲计时只在进度真推进时重置，缓冲闪烁不续命
+    private var mvNoPictureSince973: Date?         // 无画面判定按时长不按 tick 数（淡入淡出时 tick 间隔不同）
+    private var shuffleNext973: Int?      // shuffle 预排与真正切歌用同一个下一首
+
+    /// 973 明说一句（状态 + toast），不静默换引擎/黑屏。状态 4 秒后自清，
+    /// MV 槽/全屏胶囊据此显示（全屏时 toast 在 cover 底下看不见，靠胶囊）
+    private func note973(_ msg: String) {
+        mvNote973 = msg
+        MusicToast851.shared.show(msg)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if self?.mvNote973 == msg { self?.mvNote973 = nil }
+        }
+    }
+    /// 973 边界反馈同口径：状态 + toast，4 秒自清（全屏遥控切歌也看得见）
+    private func boundaryNote973(_ msg: String) {
+        boundary973 = msg
+        MusicToast851.shared.show(msg)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if self?.boundary973 == msg { self?.boundary973 = nil }
+        }
+    }
     /// 当前实际在用的 MPV 核（MV 视频核或音乐纯音频核）
     private var mpvCore914: MPVCore? { mvMPVActive914 ? mvMPV914 : mpv }
     var currentIsMV914: Bool { current?.isMV914 == true }
+
+    /// 973 MV 进后台：MPV 切 vo=null 只出声（gpu-next 后台会卡死），VLC 摘 drawable 只出声
+    private func mvEnterBackground973() {
+        guard currentIsMV914 else { return }
+        if mvMPVActive914, mpvActive, let c = mvMPV914, !mvVoSuspended973 {
+            mvVoSuspended973 = true
+            c.set("vo", "null")
+        }
+        if let v = vlc, v.drawable != nil {
+            vlcDrawableDetached973 = true
+            v.drawable = nil
+        }
+    }
+
+    /// 973 MV 回前台：恢复 MPV gpu-next 画面 / VLC drawable，音频全程不断
+    private func mvEnterForeground973() {
+        if mvVoSuspended973 {
+            mvVoSuspended973 = false
+            if currentIsMV914, mvMPVActive914, let c = mvMPV914, let v = mvMPVView914 {
+                c.set("vo", "null")
+                c.setWid879(v.metalLayer)
+                c.set("vo", "gpu-next")
+                c.refitVideo()
+            }
+        }
+        if vlcDrawableDetached973 {
+            vlcDrawableDetached973 = false
+            if currentIsMV914, let v = vlc { v.drawable = mvContainer914 }
+        }
+    }
 
     /// 914 把当前引擎的画面挂到 MV 容器（非 MV 时摘干净，不留上一支画面）
     private func updateMVSurface914() {
@@ -158,7 +235,7 @@ final class MusicPlayer: ObservableObject {
             mvAVLayer914?.player = nil
             mvAVLayer914?.removeFromSuperlayer()
             mvMPVView914?.removeFromSuperview()   // 非 MV 不留上一支的黑底表面
-            mvPiP914 = nil
+            stopPiP973()   // 973 切到非 MV：PiP 正经停掉，不留孤儿控制器
             return
         }
         if let av {
@@ -185,11 +262,99 @@ final class MusicPlayer: ObservableObject {
     /// 914 AV 路径画中画：播放页开着时进后台自动 PiP（canStartAutomaticallyFromInline）。
     /// MPV/VLC 路径无系统 PiP 表面：进后台只出声、画面停，回前台画面继续（诚实口径）。
     private func setupMVPiP914() {
-        guard mvPiP914 == nil, let l = mvAVLayer914,
+        guard let l = mvAVLayer914,
               AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        let c = AVPictureInPictureController(playerLayer: l)
-        c?.canStartPictureInPictureAutomaticallyFromInline = true
-        mvPiP914 = c
+        if mvPiP914 == nil {
+            let c = AVPictureInPictureController(playerLayer: l)
+            c?.canStartPictureInPictureAutomaticallyFromInline = true
+            mvPiP914 = c
+        }
+        // 973 PiP 委托：willStart/didStop 同步 pipActive，暂停靠 timeControlStatus 观察同步 playing
+        if pipDelegate973 == nil {
+            let d = PiPDelegate973()
+            d.onActive973 = { active in
+                let me = MusicPlayer.shared
+                me.pipActive973 = active
+                if !active {
+                    me.pipPaused973 = false
+                    // 973 关小窗时系统暂停可能晚于 didStop 到达：这里再同步一次，
+                    // playing 不假 true（回全屏恢复时状态是 playing，不误停）；
+                    // 反向同理：PiP 里恢复播放后关小窗，playing 不假 false
+                    if me.playing, me.av?.timeControlStatus == .paused {
+                        me.playing = false
+                        me.pausedAt = Date()
+                        me.updateNowPlaying()
+                    } else if !me.playing, me.av?.timeControlStatus == .playing {
+                        me.playing = true
+                        me.pausedAt = nil
+                        me.startTimer()
+                        me.updateNowPlaying()
+                    }
+                }
+            }
+            pipDelegate973 = d
+        }
+        mvPiP914?.delegate = pipDelegate973
+    }
+
+    /// 973 正经停 PiP（切非 MV / 换 MPV·VLC 无 PiP 表面 / 停引擎）：先 stop 再放控制器
+    private func stopPiP973(note: String? = nil) {
+        if let c = mvPiP914 {
+            if c.isPictureInPictureActive {
+                c.stopPictureInPicture()
+                if let note { note973(note) }
+            }
+            mvPiP914 = nil
+        }
+        pipActive973 = false
+        pipPaused973 = false
+        pipWasActive973 = false
+    }
+
+    /// 973 后台切歌后 PiP 被系统停掉：新曲 AV 就绪且切歌前 PiP 开着，就重启动小窗
+    private func maybeRestartPiP973() {
+        guard pipWasActive973, currentIsMV914, av != nil else { return }
+        // 回到前台就不用再开小窗（用户已在 App 里）；后台才重启动
+        guard UIApplication.shared.applicationState != .active else { pipWasActive973 = false; return }
+        setupMVPiP914()
+        // isPictureInPicturePossible 刚切歌时可能还没就绪：不清标志，tick 里重试，
+        // 不然小窗切一支就永久没了
+        guard let c = mvPiP914, !c.isPictureInPictureActive, c.isPictureInPicturePossible else { return }
+        pipWasActive973 = false
+        c.startPictureInPicture()
+    }
+
+    /// 973 AV timeControlStatus 同步：PiP 里点暂停/系统暂停后 playing 不再假 true，
+    /// 12 秒看门狗不会报假中断；PiP 里点播放同样同步回来并重启 tick。
+    /// 只在 PiP 活跃时接管（前台暂停走 pause() 本身，加载等待走 buffering973）。
+    private func observeTimeControl973(_ player: AVQueuePlayer) {
+        avTimeControlObs973?.invalidate()
+        avTimeControlObs973 = player.observe(\.timeControlStatus, options: [.new]) { p, _ in
+            let st = p.timeControlStatus
+            let pid973 = ObjectIdentifier(p)
+            Task { @MainActor in
+                let me = MusicPlayer.shared
+                guard let cur = me.av, ObjectIdentifier(cur) == pid973,
+                      me.pipActive973 || me.mvPiP914?.isPictureInPictureActive == true else { return }
+                if st == .paused, me.playing {
+                    me.playing = false
+                    me.pipPaused973 = true
+                    me.pausedAt = Date()
+                    me.buffering973 = false
+                    me.updateNowPlaying()
+                } else if st == .playing, !me.playing {
+                    // PiP 里点播放恢复：不管之前是 PiP 暂停还是锁屏/应用内暂停，
+                    // 真在播就同步 playing+tick（原只认 pipPaused，锁屏暂停后
+                    // 小窗恢复界面还假暂停、看门狗/进度全停）。waiting 不翻，
+                    // 等真播起来再同步，缓冲不假装在播。
+                    me.playing = true
+                    me.pipPaused973 = false
+                    me.pausedAt = nil
+                    me.startTimer()
+                    me.updateNowPlaying()
+                }
+            }
+        }
     }
     /// MPV / VLC 起播瞬间音质常还没就绪：tick 里有限次重试，超了就诚实显示格式未知
     private var qualityTries = 0
@@ -237,6 +402,15 @@ final class MusicPlayer: ObservableObject {
                 SpectrumStore.isSamplingEnabled = MusicPlayer.shared.fluidPageVisible748
             }
         }
+        // 973 MV 后台：MPV gpu-next 后台 GPU 被 iOS 停会卡死（影视 879 已证），
+        // 锁定口径 MPV/VLC 后台只出声——MPV 切 vo=null、VLC 摘 drawable，音频不断；
+        // 回前台恢复画面表面。AV 路径系统 PiP/后台音频自理，不动。
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { MusicPlayer.shared.mvEnterBackground973() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { MusicPlayer.shared.mvEnterForeground973() }
+        }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { n in
             guard let raw = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
@@ -276,6 +450,7 @@ final class MusicPlayer: ObservableObject {
 
     /// 有声书 / 播客：加载好之后跳到上次听到的位置
     private var pendingSeek: Double?
+    private var pendingSeekId973: String?   // 973 pendingSeek 属于哪首，换曲不串、重试/未起播 seek 不丢
     /// 851 刚标为已听的这集：停播后不许续播保存把它写回未听完（load 重听时解除）
     private var doneGuard851: String?
     /// 851 书签跨章跳转：等章节加载就绪（时长读到）再 seek，不靠固定延时猜
@@ -291,7 +466,7 @@ final class MusicPlayer: ObservableObject {
         if let ex = exactSeek851 {
             if current?.id != ex.id {
                 exactSeek851 = nil
-            } else if !loading, duration > 0 {
+            } else if !loading, engineReady973, duration > 0 {
                 exactSeek851 = nil
                 pendingSeek = nil   // 书签位置优先于续播位置，别被随后的续播 seek 盖掉
                 seek(min(ex.sec, max(0, duration - 1)))
@@ -301,17 +476,19 @@ final class MusicPlayer: ObservableObject {
             }
         }
         // A3 重新取地址 / 换引擎之后跳回原来的位置（所有类型都适用）
-        if let at = reseekAt, !loading, duration > 0 {
+        // 973 消费门槛加引擎真就绪：新引擎没 ready 时 seek 会被吞、从头播
+        if let at = reseekAt, !loading, engineReady973, duration > 0 {
             reseekAt = nil
             if at > 1, at < duration - 2 { seek(at) }
         }
-        guard let tr = current, MusicStore.shared.kind(of: tr).spoken, !loading else { return }
-        if let ps = pendingSeek {
-            guard duration > 0 else { return }
-            pendingSeek = nil
-            if ps > 0, ps < duration - 5 { seek(ps) }
-            return
+        // 973 加载中拖的进度（pendingSeek）音乐/MV 也要应用，原来只有 spoken 应用、拖了白拖
+        if let ps = pendingSeek, !loading, engineReady973, duration > 0 {
+            pendingSeek = nil; pendingSeekId973 = nil
+            let spoken973 = current.map { MusicStore.shared.kind(of: $0).spoken } ?? false
+            if ps > 0, ps < duration - (spoken973 ? 5 : 1.5) { seek(ps) }
+            if spoken973 { return }
         }
+        guard let tr = current, MusicStore.shared.kind(of: tr).spoken, !loading else { return }
         if playing, Date().timeIntervalSince(lastResumeSave) > 5 { saveResume() }
     }
 
@@ -331,7 +508,7 @@ final class MusicPlayer: ObservableObject {
             MusicToast851.shared.show("没能跳到书签位置")
             return
         }
-        if !loading, duration > 0 {
+        if !loading, engineReady973, duration > 0 {
             pendingSeek = nil
             seek(min(sec, max(0, duration - 1)))
         } else {
@@ -437,6 +614,7 @@ final class MusicPlayer: ObservableObject {
             dropPreload()
             return
         }
+        let wasPlaying973 = playing
         stopEngines()
         playing = false
         elapsed = 0
@@ -445,15 +623,21 @@ final class MusicPlayer: ObservableObject {
             index = 0
             duration = 0
             quality = ""; qualityPending = false; engine = ""
+            stopPiP973()   // 973 队列删空：PiP 不留孤儿小窗（stopEngines 的保 PiP 只对切歌）
+            updateMVSurface914()
             updateNowPlaying()
             return
         }
         index = nextKeep.flatMap { id in kept.firstIndex { $0.id == id } } ?? 0
         load()
+        // 973 暂停中删掉正在放的：下一首只加载不自动播（原 load 恒 playing=true，
+        // 暂停删歌自己响起来）
+        if !wasPlaying973 { pause() }
     }
 
     /// 队列变了：已经排进去的下一首作废，重新排
     private func dropPreload() {
+        shuffleNext973 = nil   // 973 队列编辑/换模式后预选下标已失效，重新预选不指错歌
         preloadTask?.cancel(); preloadTask = nil
         preloadObs?.invalidate(); preloadObs = nil
         if let pl = preload { av?.remove(pl.item); preload = nil }
@@ -518,17 +702,30 @@ final class MusicPlayer: ObservableObject {
         }
         if pendingSeek == nil { saveResume() }
         if auto && mode == .repeatOne { load(); return }
-        history.append(index)
+        // 973 单支手动下一首（单曲循环）：重播并明说，不像假钮
+        if !auto, queue.count == 1, mode == .repeatOne {
+            boundaryNote973("单曲重播")
+            load(); return
+        }
         if mode == .shuffle, queue.count > 1 {
-            var n = index
-            while n == index { n = Int.random(in: 0..<queue.count) }
-            index = n
+            history.append(index)
+            // 973 与预排用同一个下一首（upcomingIndex 已预选的），不再各抽各的
+            if let n = upcomingIndex() { index = n } else {
+                var n = index
+                while n == index { n = Int.random(in: 0..<queue.count) }
+                index = n
+            }
+            shuffleNext973 = nil
         } else if index + 1 < queue.count {
+            history.append(index)
             index += 1
         } else if mode == .repeatAll || !auto || mode == .shuffle {
+            history.append(index)
             index = 0
         } else {
-            // 顺序播放到最后一首：停在结尾
+            // 顺序播放到最后一首：停在结尾；973 边界明说，不静默。
+            // 没真切歌不记 history（原先记了，之后切随机上一首会跳回自己）
+            boundaryNote973("已经是最后一首")
             pause(); seek(0)
             return
         }
@@ -537,6 +734,11 @@ final class MusicPlayer: ObservableObject {
 
     func previous() {
         guard !queue.isEmpty else { return }
+        // 973 只有一支：上一首 = 回到开头并明说
+        if queue.count == 1, !isLive {
+            boundaryNote973("只有这一首，已回到开头")
+            seek(0); return
+        }
         if elapsed > 3, !isLive { seek(0); return }          // A11 直播没有「回到开头」
         if pendingSeek == nil { saveResume() }
         if mode == .shuffle, let h = history.popLast() { index = h }
@@ -642,7 +844,7 @@ final class MusicPlayer: ObservableObject {
         let out = BookPrefs.shared.outro(for: tr.albumKey)   // 1.23.555 没单独设用首页默认
         guard out > 0, duration > out + 10, elapsed >= duration - out else { return }
         MusicResume.shared.save(tr, pos: duration, dur: duration)
-        pendingSeek = -1          // 不再保存这首的位置
+        pendingSeek = -1; pendingSeekId973 = nil   // 不再保存这首的位置
         next(auto: true)
     }
 
@@ -669,6 +871,7 @@ final class MusicPlayer: ObservableObject {
     }
 
     func pause() {
+        pipPaused973 = false   // 973 应用内暂停不是 PiP 暂停
         if pendingSeek == nil { saveResume() }
         pausedAt = Date()
         av?.pause()
@@ -677,12 +880,16 @@ final class MusicPlayer: ObservableObject {
         playing = false
         loading = false   // 939 加载中暂停不再永久转圈
         radioRetryTask?.cancel(); radioRetryTask = nil; radioReconnect933 = 0   // 933 暂停即停重连，不再显重连中
-        timer?.invalidate(); timer = nil          // A20 暂停时停掉 0.1–0.5 秒的刷新计时器（省电）
+        buffering973 = false; bufferingSince973 = nil   // 973 暂停不是缓冲
+        // A20 暂停时停掉刷新计时器（省电）；973 但 MPV/VLC 暂停态引擎错误靠 tick 才看得见，
+        // 这两个引擎暂停时保留 tick，错误及时明说（AV 错误走 status 观察，不靠 tick）
+        if !mpvActive, vlc == nil { timer?.invalidate(); timer = nil }
         updateNowPlaying()
     }
 
     func resume() {
         guard let cur851 = current else { return }
+        pipPaused973 = false   // 973 应用内点播放，清 PiP 暂停标志
         // 941 电台 resume 统一仅 Wi-Fi 检查（源头拦，不再靠监督事后暂停）：
         // 不设 error，免得监督当引擎失败退避重连；说明走 hostError + toast
         if isLive, RadioSupervisor938.wifiBlocked938 {
@@ -820,7 +1027,10 @@ final class MusicPlayer: ObservableObject {
         if mpvActive { mpvCore914?.command(["seek", String(format: "%.2f", pos), "absolute+exact"]) }
         elapsed = s
         // 939 拖动立刻落进度（拖回开头也更新）；加载中拖动覆盖续播点不被拉回
-        if loading { pendingSeek = s }
+        // 973 加载中/引擎未就绪/出错态拖动是最新意图：盖掉换引擎的 reseekAt，
+        // 就绪（或重试加载）后按拖的位置走（原只认 loading，暂停加载中拖动、
+        // 出错后拖动再重试位置都丢）
+        if loading || !engineReady973 { pendingSeek = s; pendingSeekId973 = current?.id; reseekAt = nil }
         if let tr = current, MusicStore.shared.kind(of: tr).spoken {
             MusicResume.shared.save(tr, pos: s, dur: duration, force939: true)
         }
@@ -873,6 +1083,9 @@ final class MusicPlayer: ObservableObject {
 
     private func stopEngines() {
         statusObs?.invalidate(); statusObs = nil
+        avTimeControlObs973?.invalidate(); avTimeControlObs973 = nil
+        engineReady973 = false   // 973 旧引擎就绪态不带给新引擎，reseek 等新引擎真就绪
+        buffering973 = false; bufferingSince973 = nil
         if let e = endObs { NotificationCenter.default.removeObserver(e); endObs = nil }
         failObs.forEach { NotificationCenter.default.removeObserver($0) }; failObs = []
         preloadTask?.cancel(); preloadTask = nil
@@ -884,12 +1097,46 @@ final class MusicPlayer: ObservableObject {
         if mpvActive { mpvCore914?.command(["stop"]) }
         mpvActive = false; mpvStarted = false; mpvNext = nil
         mvMPVActive914 = false
-        mvAVLayer914?.player = nil
+        // 973 PiP 开着切歌：下一首还是 MV 就保住控制器+图层（新 AV 就绪后重启动小窗），
+        // 下一首不是 MV 才正经 stop，不再置 nil 留孤儿导致 PiP 无声断掉
+        let keepPiP973 = currentIsMV914 && (pipActive973 || mvPiP914?.isPictureInPictureActive == true)
+        if keepPiP973 {
+            pipWasActive973 = true
+            mvAVLayer914?.player = nil
+        } else {
+            mvAVLayer914?.player = nil
+            stopPiP973()
+        }
         // 停引擎就把 MV 表面全摘干净，下个引擎起播时只挂自己的：
         // MPV 黑底子视图 / AV 黑底图层残留都会盖住下一个引擎的画面
-        mvAVLayer914?.removeFromSuperlayer()
+        if !keepPiP973 { mvAVLayer914?.removeFromSuperlayer() }
         mvMPVView914?.removeFromSuperview()
-        mvPiP914 = nil
+    }
+
+    /// 973 兜底链统一入口：AV→MPV、MPV→VLC（带当前位置 reseek、置 loading、明说）。
+    /// 已是 VLC / 无媒体地址返回 false，调用方再明说失败。防环靠 triedVLC973。
+    @discardableResult
+    private func engineFallback973(_ why: String) -> Bool {
+        guard let tr = current, let m = qMedia[tr.id], !RadioStore.isRadio(tr) else { return false }
+        let pos = elapsed
+        if av != nil {
+            stopEngines()
+            if pos > 1 { reseekAt = pos }
+            loading = playing
+            note973(why + "，已换 MPV 解码")
+            startMPV(m)
+            return true
+        }
+        if mpvActive, !triedVLC973 {
+            mvTriedVLC914 = true
+            stopEngines()
+            if pos > 1 { reseekAt = pos }
+            loading = playing
+            note973(why + "，已换 VLC 解码")
+            startVLC(m)
+            return true
+        }
+        return false
     }
 
     /// A3 网盘链接过期 / 播放中断：重新要播放地址（不走预加载缓存）后跳回的位置
@@ -902,11 +1149,12 @@ final class MusicPlayer: ObservableObject {
     private var pausedAt: Date?
     /// A3 播放中途出错：重新取地址，从出错处接着放（941 同集同位只一次）
     private func reloadAt(_ pos: Double) -> Bool {
-        guard let tr = current, !RadioStore.isRadio(tr), MusicOffline.shared.localURL(tr) == nil else { return false }
+        // 973 暂停中引擎出错不走重连（load 恒起播会自己响）；暂停态走兜底链换引擎保暂停
+        guard playing, let tr = current, !RadioStore.isRadio(tr), MusicOffline.shared.localURL(tr) == nil else { return false }
         if let prev = reloadOnce941, prev.id == tr.id, abs(prev.pos - pos) <= 2 { return false }
         reloadOnce941 = (tr.id, pos)
         load(reload: true)
-        pendingSeek = nil
+        pendingSeek = nil; pendingSeekId973 = nil
         reseekAt = pos
         return true
     }
@@ -926,6 +1174,13 @@ final class MusicPlayer: ObservableObject {
             pausedAt = nil
         }
         mvTriedVLC914 = false
+        // 973 新曲重置：兜底防环/画面验证/缓冲/shuffle 预选/明说
+        triedVLC973 = false
+        mvPictureOK973 = false; mvNoPictureNoted973 = false; mvNoPictureSince973 = nil
+        buffering973 = false; bufferingSince973 = nil; bufferingElapsed973 = -1
+        pipPaused973 = false
+        shuffleNext973 = nil
+        mvNote973 = nil   // boundary973 靠 4 秒超时自清（单曲重播先报边界再 load，清了就看不见）
         if !reload { reloadOnce941 = nil; reseekAt = nil; radioRetries = 0; radioReconnect933 = 0; radioRetryTask?.cancel(); radioRetryTask = nil; radioNowTitle = nil }
         fluidAnalyzer748.reset()   // 748 切歌清律动，上一首尾音不串新歌
         stopEngines()
@@ -938,21 +1193,30 @@ final class MusicPlayer: ObservableObject {
         qualityPending = true
         engine = ""          // 新引擎起播时再写，加载期间不显示上一首的解码方式
         duration = current?.duration ?? 0
-        pendingSeek = nil
+        // 973 用户拖的位置（同首）跨重试/起播保留，盖过续播点；换曲的旧位置不串
+        let keepPending973 = pendingSeekId973 == current?.id ? pendingSeek : nil
+        pendingSeek = nil; pendingSeekId973 = nil
         cueOffset = current?.cueStart ?? 0
         cueEndAt = current?.cueEnd
         softVolume = -1
         if let tr = current, RadioStore.isRadio(tr) { loadRadio(tr, token: t); return }
         if let tr = current, PodcastStore.isPodcast(tr) { loadPodcast(tr); return }
-        guard let tr = current, let s = SourceStore.shared.source(tr.sourceId) else { playing = false; error = "文件源已删除"; return }
+        guard let tr = current, let s = SourceStore.shared.source(tr.sourceId) else {
+            playing = false; loading = false; error = "文件源已删除"
+            stopPiP973()   // 973 源没了 PiP 不留孤儿小窗
+            updateNowPlaying()
+            return
+        }
         if MusicStore.shared.kind(of: tr).spoken {
             pendingSeek = MusicResume.shared.position(tr.id)
             // 从头开始的章节：跳过片头
             let intro = BookPrefs.shared.intro(for: tr.albumKey)   // 1.23.555 没单独设用首页默认
             if pendingSeek == nil, intro > 0 { pendingSeek = intro }
+            pendingSeekId973 = tr.id
             // 1.23.368：开始放就记最近收听，首页继续收听立刻换成这本（不等 5 秒定时保存）
             if !reload { MusicResume.shared.touch(tr) }
         }
+        if let keepPending973 { pendingSeek = keepPending973; pendingSeekId973 = tr.id }
         loading = true
         playing = true
         activateSession()
@@ -1036,6 +1300,8 @@ final class MusicPlayer: ObservableObject {
 
     private func startAV(_ m: PlayableMedia, track: MusicTrack) {
         engine = "系统解码"
+        engineReady973 = false
+        if playing { loading = true }   // 973 换引擎兜底也显加载，就绪才清
         if let tr = current { qMedia = [tr.id: m] }
         let asset = Self.asset(m)
         let item = AVPlayerItem(asset: asset)
@@ -1052,7 +1318,10 @@ final class MusicPlayer: ObservableObject {
         }
         applyMix(item, asset: asset, track: track, fadeIn: true)
         updateMVSurface914()   // 914 MV：AV 画面挂海报位容器
+        observeTimeControl973(player)   // 973 PiP 暂停/播放同步 playing
         attach(item, asset: asset, media: m, track: track)
+        startTimer()   // 973 暂停删歌后 load 的 timer 被 pause 停掉，引擎起播补上 tick
+        if track.isMV914 { watchPicture973(item, asset: asset, media: m) }   // 973 有声无画转 MPV
         if cueOffset > 0 {
             let off = cueOffset
             player.seek(to: CMTime(seconds: off, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
@@ -1078,9 +1347,12 @@ final class MusicPlayer: ObservableObject {
                     if pos > 3, me.reloadAt(pos) { return }
                     me.stopEngines()
                     if pos > 1 { me.reseekAt = pos }
+                    me.note973("系统解码失败，已换 MPV 解码")   // 973 明说不静默（toast+胶囊）
                     me.startMPV(m)
                 } else if st == .readyToPlay {
+                    me.engineReady973 = true   // 973 就绪才消费 reseek/pendingSeek
                     me.loading = false
+                    me.maybeRestartPiP973()   // 973 后台切歌 PiP 重启动
                     me.radioReconnect933 = 0; me.radioRetries = 0   // 933 真连上才清重连态
                     if secs.isFinite, secs > 0 { me.duration = (me.cueEndAt ?? secs) - me.cueOffset }
                     me.updateNowPlaying()
@@ -1102,11 +1374,48 @@ final class MusicPlayer: ObservableObject {
                 let me = MusicPlayer.shared
                 guard t == me.token, me.avItem === item else { return }
                 if me.isLive { me.reconnectRadio(); return }   // A11
-                if !me.reloadAt(me.elapsed) { me.loading = false; me.playing = false; me.error = "播放中断：网络出错" ; me.updateNowPlaying() }
+                // 973 中途断流走兜底链：先重取地址，再换 MPV，都不行才明说
+                if !me.reloadAt(me.elapsed), !me.engineFallback973("播放中断") {
+                    me.loading = false; me.playing = false; me.error = "播放中断：网络出错"; me.updateNowPlaying()
+                }
             }
         }]
         readTags(asset, track: track, token: t)
         loadLyrics(track, asset: track.isCue ? nil : asset)   // 整轨文件的内嵌歌词不属于某一轨
+    }
+
+    /// 973 MV 有声无画兜底（借影视 watchPicture）：AV 有视频轨但画面一直不可绘
+    /// （如 VP9 mp4 黑屏有声）→ 超时换 MPV 并明说。只在前台且表面在窗内判，
+    /// 后台只出声/PiP 不误判；暂停/缓冲的秒数不计数。
+    private func watchPicture973(_ item: AVPlayerItem, asset: AVURLAsset, media m: PlayableMedia) {
+        let t = token
+        Task { @MainActor [weak self] in
+            var counted973 = 0
+            for _ in 0..<3600 {   // 表面没进窗/后台时不计数；窗口给足 1 小时（原 2 分钟，关播放页久了回来看黑屏不再兜底）
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, t == self.token, self.avItem === item, self.currentIsMV914 else { return }
+                if item.presentationSize.width > 0, self.mvAVLayer914?.isReadyForDisplay == true {
+                    self.mvPictureOK973 = true
+                    return
+                }
+                guard self.playing, !self.loading, !self.buffering973, !self.pipPaused973,
+                      UIApplication.shared.applicationState == .active,
+                      self.mvContainer914.window != nil, self.elapsed > 0.5 else { continue }
+                counted973 += 1
+                guard counted973 >= 6 else { continue }
+                let hasVideo973 = ((try? await asset.loadTracks(withMediaType: .video)) ?? []).isEmpty == false
+                guard t == self.token, self.avItem === item,
+                      !(item.presentationSize.width > 0 && self.mvAVLayer914?.isReadyForDisplay == true) else { return }
+                if hasVideo973 {
+                    self.engineFallback973("系统解码没有画面")
+                } else if !self.mvNoPictureNoted973 {
+                    // 973 文件本身没视频轨（纯音频冒充 MV）：明说只出声，不黑屏装播放（同 VLC 末端口径）
+                    self.mvNoPictureNoted973 = true
+                    self.note973("这个文件没有可显示的画面，只出声")
+                }
+                return
+            }
+        }
     }
 
     private func itemEnded() {
@@ -1167,8 +1476,11 @@ final class MusicPlayer: ObservableObject {
         if mode == .repeatOne || queue.isEmpty || (sleepChapterEnd && sleepChaptersLeft <= 1) { return nil }
         if mode == .shuffle {
             guard queue.count > 1 else { return nil }
+            // 973 预选并记住：预排的和真正切过去的是同一首
+            if let s = shuffleNext973, queue.indices.contains(s), s != index { return s }
             var n = index
             while n == index { n = Int.random(in: 0..<queue.count) }
+            shuffleNext973 = n
             return n
         }
         if index + 1 < queue.count { return index + 1 }
@@ -1180,6 +1492,8 @@ final class MusicPlayer: ObservableObject {
         let tr = queue[ni]
         // CUE 分轨要跳起点，不提前排
         guard !tr.isCue, current?.isCue != true else { return }
+        // 973 AV 预加载排除 MV：无缝切进/切出 MV 表面与 PiP 跟不上，到时候正常 load
+        guard !tr.isMV914, current?.isMV914 != true else { return }
         // A8 有声书 / 播客下一章要跳片头、接续进度：不预加载，到时候按普通方式加载
         guard !MusicStore.shared.kind(of: tr).spoken, !PodcastStore.isPodcast(tr) else { return }
         guard !Self.vlcOnly.contains(tr.file.ext), let s = SourceStore.shared.source(tr.sourceId) else { return }
@@ -1325,6 +1639,7 @@ final class MusicPlayer: ObservableObject {
     private func loadLyrics(_ tr: MusicTrack, asset: AVURLAsset?) {
         guard lyricsFor != tr.id, !RadioStore.isRadio(tr), !PodcastStore.isPodcast(tr) else { return }
         lyricsFor = tr.id
+        lyricsLoading = false   // 973 缓存命中/TTML 冷却等早退路径不留上一首的转圈标志
         lyricsNote = nil
         // 857：同名 .ttml 是用户新放进来的，旧歌词缓存（多为之前缓存的 LRC）不能挡住它；
         // 缓存本身已是 TTML 时照常用缓存。抓取失败时回退旧缓存（见下方 guard）。
@@ -1409,7 +1724,11 @@ final class MusicPlayer: ObservableObject {
         MusicToast851.shared.show("正在搜索歌词…")
         Task { @MainActor in
             let text = await MusicOnline.lyrics(tr)
-            guard self.current?.id == id else { return }
+            // 973 搜索中切歌：清掉自己留下的标志，不永久转圈（新曲的加载标志不碰）
+            guard self.current?.id == id else {
+                if self.lyricsFor == id { self.lyricsLoading = false }
+                return
+            }
             self.lyricsLoading = false
             guard let text, !text.trimmed.isEmpty, !Self.isBrokenTTML857(text),
                   !Lyrics.parse(text).isEmpty else {
@@ -1440,6 +1759,7 @@ final class MusicPlayer: ObservableObject {
         }
         guard current?.id == trackId else { return }
         lyricsFor = trackId
+        lyricsLoading = false   // 973 刮削选词落定，清转圈标志
         lyricsNote = nil
         lyrics = Lyrics.parse(text)
     }
@@ -1533,7 +1853,8 @@ final class MusicPlayer: ObservableObject {
             // 切 MPV 先摘 AV 黑底图层（player 已空、黑底还在会盖 MPV 画面）
             mvAVLayer914?.player = nil
             mvAVLayer914?.removeFromSuperlayer()
-            mvPiP914 = nil
+            // 973 MPV 无系统 PiP 表面：PiP 正经停并明说，后台只出声（锁定口径）
+            stopPiP973(note: "这个格式不支持画中画，后台只出声")
             if let v = mvMPVView914 {
                 if v.superview !== mvContainer914 {
                     v.removeFromSuperview()
@@ -1544,7 +1865,22 @@ final class MusicPlayer: ObservableObject {
                 }
             }
             mvMPVActive914 = mvMPV914 != nil
-            guard let c = mvMPV914 else { mvMPVActive914 = false; startVLC(m); return }
+            guard let c = mvMPV914 else {
+                mvMPVActive914 = false
+                note973("MPV 起不来，已换 VLC 解码")   // 973 明说不静默（toast+胶囊）
+                startVLC(m); return
+            }
+            // 973 后台切到 MPV MV（新核 gpu-next）：立刻切 vo=null 只出声，回前台恢复；
+            // 前台起播但核还停在后台的 vo=null（中间切过 AV）：恢复 gpu-next 出画
+            if UIApplication.shared.applicationState != .active {
+                mvVoSuspended973 = true
+                c.set("vo", "null")
+            } else if mvVoSuspended973 || c.currentVO879 == "null" {
+                mvVoSuspended973 = false
+                c.set("vo", "null")
+                if let v = mvMPVView914 { c.setWid879(v.metalLayer) }
+                c.set("vo", "gpu-next")
+            }
             startMPVWith914(c, m)
             return
         }
@@ -1553,12 +1889,14 @@ final class MusicPlayer: ObservableObject {
             let c = MPVCore(audioOnly: true)
             if c.handle != nil { mpv = c }
         }
-        guard let c = mpv else { startVLC(m); return }   // MPV 起不来才用 VLC
+        guard let c = mpv else { note973("MPV 起不来，已换 VLC 解码"); startVLC(m); return }   // MPV 起不来才用 VLC
         startMPVWith914(c, m)
     }
 
     private func startMPVWith914(_ c: MPVCore, _ m: PlayableMedia) {
         engine = "MPV 解码"
+        engineReady973 = false
+        if playing { loading = true }   // 973 兜底换引擎显加载，loaded 才清、才消费 reseek
         quality = ""
         qualityPending = true
         qualityTries = 0
@@ -1660,6 +1998,7 @@ final class MusicPlayer: ObservableObject {
         }
         if c.loaded && !mpvStarted {
             mpvStarted = true
+            engineReady973 = true   // 973 MPV 真 loaded 才消费 reseek，seek 不被吞
             loading = false
             radioReconnect933 = 0; radioRetries = 0
             readMPVQuality(c)
@@ -1668,6 +2007,24 @@ final class MusicPlayer: ObservableObject {
             // 起播瞬间 audio-codec-name 可能还没就绪：有限次重试，超了落格式未知
             qualityTries += 1
             if qualityTries > 20 { qualityPending = false } else { readMPVQuality(c) }
+        }
+        // 973 中途缓冲显状态（paused-for-cache / seeking 卡住），看门狗据此不误杀
+        let buf973 = playing && !loading && !pipPaused973
+            && (c.flag("paused-for-cache") || (c.flag("seeking") && c.flag("core-idle")))
+        if buffering973 != buf973 { buffering973 = buf973 }
+        // 973 MPV MV 画面验证：播着且不缓冲却一直没有 video-params 尺寸 = 有声无画，转 VLC
+        if currentIsMV914, mpvStarted, playing, !loading, !buf973, !mvPictureOK973,
+           UIApplication.shared.applicationState == .active, !mvVoSuspended973 {
+            if (c.int("video-params/w") ?? 0) > 0 {
+                mvPictureOK973 = true; mvNoPictureSince973 = nil
+            } else if elapsed > 0.5 {
+                // 973 按时长判 6 秒（原按 tick 数，淡入淡出开时 tick 0.1 秒只等 2.4 秒就误换引擎）
+                if mvNoPictureSince973 == nil { mvNoPictureSince973 = Date() }
+                if let since973 = mvNoPictureSince973, Date().timeIntervalSince(since973) > 6 {
+                    mvNoPictureSince973 = nil
+                    if engineFallback973("MPV 没有画面") { return }
+                }
+            }
         }
         if let e = c.double("time-pos"), e.isFinite, e >= 0 { reportElapsed(max(0, e - cueOffset)) }
         if let d0 = c.double("duration"), d0.isFinite, d0 > 0 {
@@ -1681,14 +2038,17 @@ final class MusicPlayer: ObservableObject {
                 // 排好的下一首打不开（上一首已播完）：按普通方式切过去，出错会在那时显示
                 mpvNext = nil; mpvStarted = false; mpvActive = false
                 next(auto: true)
-            } else if currentIsMV914, !mvTriedVLC914, let tr = current, let m = qMedia[tr.id] {
-                // 914 MV 兜底链：MPV 也打不开 → VLC（带当前位置）
-                mvTriedVLC914 = true
-                mpvActive = false; mpvStarted = false; mvMPVActive914 = false
-                if elapsed > 1 { reseekAt = elapsed }
-                startVLC(m)
+            } else if !triedVLC973, let tr = current, qMedia[tr.id] != nil, !RadioStore.isRadio(tr),
+                      !(PodcastStore.isPodcast(tr) && elapsed > 3) {
+                // 914/973 兜底链：MPV 打不开/中途失败 → VLC（带当前位置，音乐与 MV 同链）
+                if engineFallback973("MPV 播放失败") { return }
+                loading = false; playing = false; mpvActive = false; mpvStarted = false
+                error = err
             } else if let tr = current, PodcastStore.isPodcast(tr), elapsed > 3, reloadAt(elapsed) {
                 // 941 播客 MPV 中途断流：同集同位重连一次（reloadAt 把关），再错才明说
+            } else if engineFallback973("MPV 播放失败") {
+                // 973 重连用完/本地文件：再走 VLC 兜底，链走完才明说
+                return
             } else {
                 loading = false; playing = false; mpvActive = false; mpvStarted = false
                 radioReconnect933 = 0
@@ -1708,6 +2068,9 @@ final class MusicPlayer: ObservableObject {
 
     private func startVLC(_ m: PlayableMedia) {
         engine = "VLC 解码"
+        triedVLC973 = true   // 973 兜底链到 VLC 为止，不回环
+        engineReady973 = false
+        if playing { loading = true }   // 973 兜底换引擎显加载，起播才清、才消费 reseek
         qualityPending = true
         qualityTries = 0
         if let tr = current { quality = ""; qMedia = [tr.id: m]
@@ -1721,8 +2084,15 @@ final class MusicPlayer: ObservableObject {
             mvMPVView914?.removeFromSuperview()
             mvAVLayer914?.player = nil
             mvAVLayer914?.removeFromSuperlayer()
-            mvPiP914 = nil
-            v.drawable = mvContainer914
+            // 973 VLC 无系统 PiP 表面：PiP 正经停并明说，后台只出声（锁定口径）
+            stopPiP973(note: "这个格式不支持画中画，后台只出声")
+            // 973 后台切到 VLC MV：先不挂 drawable 只出声，回前台挂回画面
+            if UIApplication.shared.applicationState == .active {
+                vlcDrawableDetached973 = false
+                v.drawable = mvContainer914
+            } else {
+                vlcDrawableDetached973 = true
+            }
         } else { media.addOption(":no-video") }   // 914 MV 出画到海报位
         if cueOffset > 0 { media.addOption(":start-time=\(cueOffset)") }
         if let e = cueEndAt { media.addOption(":stop-time=\(e)") }
@@ -1730,6 +2100,7 @@ final class MusicPlayer: ObservableObject {
         v.media = media
         vlc = v
         vlcStarted = false
+        startTimer()   // 973 同 startAV：暂停态换 VLC 也要有 tick 报错误/就绪
         if playing { v.play(); v.rate = effRate }
         if let tr = current { loadLyrics(tr, asset: nil) }
     }
@@ -1788,8 +2159,30 @@ final class MusicPlayer: ObservableObject {
     private var stallElapsed939: Double = -1
     private var stallSince939: Date?
     private func stallTick939() {
-        guard playing, !loading, !isLive, current != nil, error == nil else {
-            stallSince939 = nil; stallElapsed939 = elapsed; return
+        // 973 PiP 暂停不是中断：看门狗不触发、不报假重连
+        guard playing, !loading, !isLive, !pipPaused973, current != nil, error == nil else {
+            stallSince939 = nil; stallElapsed939 = elapsed
+            if !buffering973 { bufferingSince973 = nil; bufferingElapsed973 = -1 }
+            return
+        }
+        // 973 中途缓冲：显状态等数据，12 秒看门狗不误杀；缓冲满 30 秒仍不动才走兜底链。
+        // 计时只在进度真推进时重置：缓冲标志闪烁（waiting 来回跳）不再续命，
+        // 原先闪一下就清零、进度不动也能无限缓冲不报错。
+        if abs(elapsed - bufferingElapsed973) > 0.4 {
+            bufferingElapsed973 = elapsed
+            bufferingSince973 = buffering973 ? Date() : nil
+        }
+        if buffering973 {
+            stallSince939 = nil; stallElapsed939 = elapsed
+            if bufferingSince973 == nil { bufferingSince973 = Date(); return }
+            guard let bs = bufferingSince973, Date().timeIntervalSince(bs) > 30 else { return }
+            bufferingSince973 = nil; bufferingElapsed973 = -1
+            if reloadAt(elapsed) { return }
+            if engineFallback973("缓冲太久") { return }
+            loading = false; playing = false; buffering973 = false
+            error = "缓冲太久，检查网络后重试"
+            updateNowPlaying()
+            return
         }
         if abs(elapsed - stallElapsed939) > 0.4 {
             stallElapsed939 = elapsed
@@ -1800,6 +2193,8 @@ final class MusicPlayer: ObservableObject {
         guard let since = stallSince939, Date().timeIntervalSince(since) > 12 else { return }
         stallSince939 = nil
         if reloadAt(elapsed) { return }
+        // 973 中途断流走兜底链（AV→MPV→VLC），链走完才明说失败
+        if engineFallback973("播放中断") { return }
         loading = false
         playing = false
         error = current.map { PodcastStore.isPodcast($0) } == true
@@ -1807,20 +2202,24 @@ final class MusicPlayer: ObservableObject {
         updateNowPlaying()
     }
 
-    /// 933 加载看门狗：引擎一直 loading 不 ready 也不报错时（断流挂起），
-    /// 45 秒后电台走重连、其余明说加载超时，不无限转圈装播放
+    /// 933/973 加载看门狗分级：引擎一直 loading 不 ready 也不报错（断流挂起）时
+    /// 不再干等 45 秒——20 秒先走兜底链（AV→MPV→VLC，播客先重取地址一次），
+    /// 电台 25 秒重连，链走完仍挂起才明说加载超时。换引擎后重新计时。
     private var loadWatch933: Date?
     private func tick() {
         elapsedAt = Date()
-        if loading && playing {
+        if loading && playing && !pipPaused973 {
             if let since = loadWatch933 {
-                if Date().timeIntervalSince(since) > 45 {
+                let limit973: Double = isLive ? 25 : 20
+                if Date().timeIntervalSince(since) > limit973 {
                     loadWatch933 = nil
                     if isLive { reconnectRadio() }
-                    // 941 播客加载挂起先同集同位重连一次（reloadAt 把关只一次），再超时才明说；
+                    // 941 播客加载挂起先同集同位重连一次（reloadAt 把关只一次）；
                     // 位置取续播位（loading 时 elapsed 是 0，拿它重连会从头播）
                     else if let c = current, PodcastStore.isPodcast(c), reloadAt(pendingSeek ?? elapsed) {
                         // 已重连，看门狗重新计时
+                    } else if engineFallback973("加载太久") {
+                        // 973 已换下一引擎，看门狗重新计时
                     } else {
                         loading = false; playing = false
                         error = current.map { PodcastStore.isPodcast($0) } == true
@@ -1832,8 +2231,13 @@ final class MusicPlayer: ObservableObject {
             } else { loadWatch933 = Date() }
         } else { loadWatch933 = nil }
         if radioRetries > 0, isLive, playing, !loading, elapsed > 20 { radioRetries = 0; radioReconnect933 = 0 }   // A11 连上稳定后清零退避
+        if pipWasActive973 { maybeRestartPiP973() }   // 973 PiP 重启动没就绪时 tick 重试
         defer { resumeTick(); sleepTick(); outroTick(); stallTick939() }
         if let av, let item = av.currentItem {
+            // 973 中途缓冲显状态：等数据（waiting）且不是 PiP 暂停/初次加载
+            let buf973 = playing && !loading && !pipPaused973
+                && av.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            if buffering973 != buf973 { buffering973 = buf973 }
             let e = item.currentTime().seconds
             if e.isFinite { reportElapsed(max(0, e - cueOffset)) }
             let d0 = item.duration.seconds
@@ -1846,8 +2250,11 @@ final class MusicPlayer: ObservableObject {
         } else if let v = vlc {
             let ms = Double(v.time.intValue)
             let len = Double(v.media?.length.intValue ?? 0)
+            // 973 VLC 中途缓冲显状态，看门狗缓冲时不误杀
+            let vbuf973 = playing && !loading && v.state == .buffering
+            if buffering973 != vbuf973 { buffering973 = vbuf973 }
             if v.isPlaying {
-                if !vlcStarted { readVLCQuality(v) }
+                if !vlcStarted { engineReady973 = true; readVLCQuality(v) }   // 973 起播才消费 reseek
                 else if quality.isEmpty, qualityPending {
                     qualityTries += 1
                     if qualityTries > 20 { qualityPending = false } else { readVLCQuality(v) }
@@ -1862,6 +2269,20 @@ final class MusicPlayer: ObservableObject {
             }
             let fv = 100 * fadeFactor()
             if abs(fv - softVolume) >= 1, let au = v.audio as VLCAudio? { softVolume = fv; au.volume = Int32(fv) }
+            // 973 VLC MV 画面验证：已是兜底链末端，无画面只明说「只出声」不杀音频
+            if currentIsMV914, vlcStarted, playing, !loading, !vbuf973, !mvNoPictureNoted973, !mvPictureOK973,
+               UIApplication.shared.applicationState == .active, !vlcDrawableDetached973 {
+                if v.videoSize.width > 0 {
+                    mvPictureOK973 = true; mvNoPictureSince973 = nil
+                } else if elapsed > 0.5 {
+                    if mvNoPictureSince973 == nil { mvNoPictureSince973 = Date() }
+                    if let since973 = mvNoPictureSince973, Date().timeIntervalSince(since973) > 6 {
+                        mvNoPictureNoted973 = true
+                        mvNoPictureSince973 = nil
+                        note973("这个文件没有可显示的画面，只出声")
+                    }
+                }
+            }
             switch v.state {
             case .ended:
                 if vlcStarted { vlcStarted = false; next(auto: true) }
@@ -1870,10 +2291,12 @@ final class MusicPlayer: ObservableObject {
                 if vlcStarted, endMs > 0, endMs - ms < 3000 { vlcStarted = false; next(auto: true) }
             case .error:
                 // 941 播客 VLC 中途断流：同集同位重连一次（reloadAt 把关），再错才明说
+                // 973 暂停态引擎错误也及时明说（原只在 playing 时报，暂停后错误被吞）
                 if playing, let tr = current, PodcastStore.isPodcast(tr), elapsed > 3, reloadAt(elapsed) {
                     // 已重连
-                } else if playing { loading = false; playing = false; radioReconnect933 = 0
-                    error = isLive ? "电台连不上，稍后再试" : (current.map { PodcastStore.isPodcast($0) } == true ? "这一集播放失败，检查网络后重试" : "这个文件 VLC 也解不了") }
+                } else if error == nil { loading = false; playing = false; radioReconnect933 = 0
+                    error = isLive ? "电台连不上，稍后再试" : (current.map { PodcastStore.isPodcast($0) } == true ? "这一集播放失败，检查网络后重试" : "这个文件 VLC 也解不了")
+                    updateNowPlaying() }
             default: break
             }
         } else if !playing {
@@ -1950,7 +2373,7 @@ final class MusicPlayer: ObservableObject {
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = nil
             if let n = radioNowTitle, !n.isEmpty { info[MPMediaItemPropertyTitle] = n; info[MPMediaItemPropertyArtist] = t.title }
         }
-        let album724: String = pod724?.show.title ?? t.album
+        let album724: String = pod724?.show.title ?? (t.isMV914 ? "" : t.album)   // 973 MV 锁屏不显假专辑「MV」
         if !album724.isEmpty { info[MPMediaItemPropertyAlbumTitle] = album724 }
         if dur724 > 0 { info[MPMediaItemPropertyPlaybackDuration] = dur724 }
         if let img = MusicCoverCache.image(cover724) {
@@ -1965,6 +2388,26 @@ final class MusicPlayer: ObservableObject {
         // 724 根因修复：此前从未设 playbackState，投放/锁屏系统面板把当前项当「未在播放」
         // （无封面无进度）；playing/paused 明确上报，暂停也保留标题封面进度。
         center.playbackState = playing && !loading ? .playing : .paused
+    }
+}
+
+/// 973 MV PiP 委托：只报 PiP 活跃/停止，暂停同步走 AV timeControlStatus 观察。
+/// MusicPlayer 不是 NSObject，委托单独成类防重名带 973。
+final class PiPDelegate973: NSObject, AVPictureInPictureControllerDelegate {
+    var onActive973: (@MainActor (Bool) -> Void)?
+    func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onActive973?(true) } }
+    }
+    func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onActive973?(false) } }
+    }
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+                                    failedToStartPictureInPictureWithError error: Error) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onActive973?(false) } }
+    }
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+                                    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+        completionHandler(true)
     }
 }
 

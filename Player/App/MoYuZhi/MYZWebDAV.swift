@@ -313,7 +313,7 @@ struct WebDAVServersView: View {
         .scrollContentBackground(.hidden)
         .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 WebDAV 封顶800居中，手机不变
         .frame(maxWidth: .infinity)
-        .background(MangaPaperBackground())   // 978 换分镜纸（原 Ink.paper 纯色）
+        .background { if Device.isPad { MangaPaperBackground() } else { Ink.paper.ignoresSafeArea() } }   // 978 iPad 换分镜纸；983 手机恢复原 Ink.paper 纯色
         .navigationTitle("WebDAV")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -355,7 +355,7 @@ struct DAVServerEditor: View {
             .scrollContentBackground(.hidden)
             .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 编辑 Form 封顶800居中
             .frame(maxWidth: .infinity)
-            .background(MangaPaperBackground())   // 978 换分镜纸
+            .background { if Device.isPad { MangaPaperBackground() } else { Ink.paper.ignoresSafeArea() } }   // 983 同上，手机原样
             .navigationTitle(server.name.isEmpty ? "添加 WebDAV" : server.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -444,7 +444,7 @@ struct DAVBrowserView: View {
         .scrollContentBackground(.hidden)
         .frame(maxWidth: Device.isPad ? 800 : .infinity)   // 978 WebDAV 浏览封顶800居中，手机不变
         .frame(maxWidth: .infinity)
-        .background(MangaPaperBackground())   // 978 换分镜纸（原 Ink.paper 纯色）
+        .background { if Device.isPad { MangaPaperBackground() } else { Ink.paper.ignoresSafeArea() } }   // 978 iPad 换分镜纸；983 手机恢复原 Ink.paper 纯色
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

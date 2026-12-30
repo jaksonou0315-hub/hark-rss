@@ -543,6 +543,9 @@ final class MusicOffline: ObservableObject {
         let k = Hash.md5(o); md5Memo[o] = k; return k
     }
     func refreshIds() {
+        // 973 索引里文件已被清掉的条目摘除：原 isCached 只看索引，缓存没了还报已缓存、
+        // 点缓存不重下（MV 大文件占空间被系统清后最明显）
+        index = index.filter { FileManager.default.fileExists(atPath: $0.value.path) }
         let keys = Set(index.keys)
         guard !keys.isEmpty else { cachedIds = []; return }
         // 973 含 MV：原只扫音频，MV 离线缓存重启后标记丢失（文件在、界面说没缓存）

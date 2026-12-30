@@ -137,6 +137,9 @@ struct MusicTrack: Codable, Identifiable, Hashable {
     var mbAlbumArtistId: String?
     var artistsTag: [String]?
     var dir: String?
+    /// 973 MV 身份标记：旧数据没有这个字段（nil），判定回退 album=="MV" 哨兵；
+    /// 编辑改掉 album 不再丢 MV 身份（parseMV / 入库合并 / 读盘回填时写 true）
+    var isMV973: Bool? = nil
     /// 归并结果：专辑 key、专辑艺人、专辑显示名；groupAuto = 手动合并前的自动 key（手动合并按它记）
     var groupKey: String?
     var groupArtist: String?
@@ -301,6 +304,7 @@ final class MusicStore: ObservableObject {
     }
     private var kindMap: [UUID: MusicKind] = [:]
     func kind(of t: MusicTrack) -> MusicKind {
+        if t.isMV914 { return .music }   // 973 MV 恒音乐口径：搬进有声书夹也不吃书语速/续播/片头
         if PodcastStore.isPodcast(t) { return .podcast }
         let k = MusicStore.books.kindMap[t.folderId] ?? MusicStore.shared.kindMap[t.folderId] ?? .music
         // 有声书里单本「标记为音乐」
@@ -362,12 +366,89 @@ final class MusicStore: ObservableObject {
         var total: Int
         var done: [String]
         var failed: [String: String]
+        var reasons986: [String: String]?   // 986 失败原因（旧任务文件无此字段，解码为 nil）
         var finished: Bool
     }
     @Published private(set) var tagJob949: TagJob949?
     private var pendingResume949 = false
     private var tagFailureNote949: String?
     private var lastTagFailures949: [String: String] = [:]
+    private var lastTagReasons986: [String: String] = [:]
+    /// 986 菜单副题用：失败原因汇总（最多的原因）
+    var tagFailureSummary986: String? {
+        guard let r = tagJob949?.reasons986, !r.isEmpty else { return nil }
+        let top = Dictionary(grouping: r.values, by: { $0 }).max { $0.value.count < $1.value.count }
+        return top.map { "\($0.key) \($0.value.count) 首" }
+    }
+    // 987 失败标签区块/列表页数据：只读 986 真实名单，不造数
+    struct FailedTag987: Identifiable {
+        var id: String; var name: String; var reason: String; var exists: Bool
+    }
+    var failedTags987: [FailedTag987] {
+        guard let j = tagJob949, !j.failed.isEmpty else { return [] }
+        let alive = Set(tracks.filter { $0.folderId == j.folderId }.map(\.id))
+        let rows = j.failed.map { (id, name) in
+            FailedTag987(id: id, name: name,
+                         reason: alive.contains(id) ? (j.reasons986?[id] ?? "读不到") : "文件不存在",
+                         exists: alive.contains(id))
+        }
+        let counts = Dictionary(grouping: rows, by: \.reason).mapValues(\.count)
+        return rows.sorted {
+            let a = counts[$0.reason] ?? 0, b = counts[$1.reason] ?? 0
+            if a != b { return a > b }
+            if $0.reason != $1.reason { return $0.reason < $1.reason }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+    var failedTagReasons987: [(String, Int)] {
+        Dictionary(grouping: failedTags987, by: \.reason).map { ($0.key, $0.value.count) }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }
+    }
+    /// 987 清理文件已不存在的失败项（只清名单，不删任何文件）
+    func cleanupMissingFailedTags987() {
+        guard var j = tagJob949 else { return }
+        let alive = Set(tracks.filter { $0.folderId == j.folderId }.map(\.id))
+        let n = j.failed.keys.filter { !alive.contains($0) }.count
+        guard n > 0 else { lastResult = "失败名单里没有已不存在的文件"; return }
+        j.failed = j.failed.filter { alive.contains($0.key) }
+        j.reasons986 = j.reasons986?.filter { alive.contains($0.key) }
+        if j.failed.isEmpty { tagJob949 = nil } else { tagJob949 = j }
+        persistTagJob949()
+        lastResult = "已清出 \(n) 首文件不存在的失败标签"
+    }
+    /// 987 单首重试：只读这一首，结果写回名单（成功/终局清出，仍失败更新原因）
+    func retryFailedTag987(_ id: String) async {
+        guard let job = tagJob949, job.failed[id] != nil,
+              let folder = folders.first(where: { $0.id == job.folderId }) else {
+            lastResult = "这首已不在失败名单里"; return
+        }
+        guard tracks.contains(where: { $0.id == id && $0.folderId == folder.id }) else {
+            cleanupMissingFailedTags987(); return
+        }
+        guard scanning == nil else { lastResult = "正在扫描或读取标签，扫完再重试这一首"; return }
+        guard let src = SourceStore.shared.source(folder.sourceId), src.kind != .pan115 else {
+            lastResult = "文件源不可用，暂时不能重试"; return
+        }
+        let p = SourceStore.shared.provider(for: src)
+        guard !(p is EmbyProvider) else { lastResult = "Emby / Jellyfin 的标签由服务器提供，不用重试"; return }
+        activeKind = folder.k
+        scanning = "\(folder.title)（重试失败标签 1 首）"
+        _ = await tagPass(folder, provider: p, force: true, only: [id], retry949: true)
+        scanning = nil
+        if var j = tagJob949 {
+            if let why = lastTagReasons986[id], lastTagFailures949[id] != nil {
+                j.reasons986 = (j.reasons986 ?? [:]).merging([id: why]) { _, new in new }
+                tagJob949 = j; persistTagJob949()
+                lastResult = "这一首仍读不到：\(why)"
+            } else {
+                j.failed[id] = nil; j.reasons986?[id] = nil
+                if j.failed.isEmpty { tagJob949 = nil } else { tagJob949 = j }
+                persistTagJob949()
+                lastResult = "这一首标签已处理，清出失败名单"
+            }
+        }
+        drainPendingScans881()
+    }
     private var tagJobFile949: URL { root.appendingPathComponent("tag-job949.json") }
     func tagJob949(for folder: MusicFolder) -> TagJob949? {
         guard let j = tagJob949, j.folderId == folder.id else { return nil }
@@ -393,23 +474,42 @@ final class MusicStore: ObservableObject {
             return
         }
         if job.finished, !manual949 { return }
-        guard scanning == nil else { pendingResume949 = true; return }
+        guard scanning == nil else {
+            pendingResume949 = true
+            if manual949 { lastResult = "正在扫描或读取标签，已排队，扫完自动重试失败标签" }
+            return
+        }
         guard let src = SourceStore.shared.source(folder.sourceId), src.kind != .pan115 else {
             if manual949 { lastResult = "文件源不可用，暂时不能继续读取标签" }
             return
         }
         let p = SourceStore.shared.provider(for: src)
-        guard !(p is EmbyProvider) else { return }
+        guard !(p is EmbyProvider) else {
+            if manual949 { lastResult = "Emby / Jellyfin 的标签由服务器提供，不用重试" }
+            return
+        }
+        var jobOnly986: Set<String>? = nil
         if job.finished {
-            // 手动重试失败名单：把失败 id 从已读里摘出，任务重新打开
+            // 986 手动重试只读失败名单本身：先清掉已不在库里的（文件已删/已移走），
+            // 进度按失败数计（旧口径 shown/total 是整夹一万首，看着像没动）
+            let alive986 = Set(tracks.filter { $0.folderId == folder.id }.map(\.id))
             var j = job
-            j.done.removeAll { job.failed[$0] != nil }
-            j.finished = false
+            let pruned986 = j.failed.keys.filter { !alive986.contains($0) }.count
+            j.failed = j.failed.filter { alive986.contains($0.key) }
+            j.reasons986 = j.reasons986?.filter { alive986.contains($0.key) }
+            if j.failed.isEmpty {
+                tagJob949 = nil; persistTagJob949()
+                if manual949 { lastResult = "失败名单里的 \(pruned986) 首已不在库里（文件已不存在），已清出名单" }
+                return
+            }
+            j.done = []; j.total = j.failed.count; j.finished = false
+            jobOnly986 = Set(j.failed.keys)
             tagJob949 = j; persistTagJob949()
+            scanning = "\(folder.title)（重试失败标签 0/\(j.total)）"
         }
         activeKind = folder.k
-        scanning = folder.title
-        let n = await tagPass(folder, provider: p, force: job.force)
+        if scanning == nil { scanning = folder.title }
+        let n = await tagPass(folder, provider: p, force: job.force, jobOnly986: jobOnly986)
         scanning = nil
         if !stopped(folder.id) {
             lastResult = "「\(folder.title)」继续读取标签完成，读到 \(n) 首" + (tagFailureNote949.map { "；" + $0 } ?? "")
@@ -714,7 +814,8 @@ final class MusicStore: ObservableObject {
                 me.folders += r.folders.filter { !hf.contains($0.id) }
                 me.tracks += r.tracks.filter { !ht.contains($0.id) }
                 me.savedSig = r.sig
-                me.mvs += r.mvs.filter { !hm.contains($0.id) }
+                // 973 mvs.json 里的条目本来就是 MV：回填身份标记，之后编辑 album 不丢身份
+                me.mvs += r.mvs.filter { !hm.contains($0.id) }.map { var v = $0; v.isMV973 = true; return v }
                 me.damaged = r.damaged
                 me.loaded = true
                 MusicOffline.shared.reindex()
@@ -1037,7 +1138,7 @@ final class MusicStore: ObservableObject {
         target.mvs = target.mvs + ms
         target.applyGrouping()
         target.save()
-        MusicOffline.shared.relocate(ts)
+        MusicOffline.shared.relocate(ts + ms)   // 973 MV 离线缓存跟着搬库（原只搬音频，MV 标记/文件留在旧目录对不上）
         regroup()
     }
 
@@ -1124,12 +1225,9 @@ final class MusicStore: ObservableObject {
         let goneMV = mvs.filter { ids.contains($0.folderId) }
         folders.removeAll { ids.contains($0.id) }
         MusicPlayer.shared.drop(gone.union(goneMV.map(\.id)))
-        for t in goneMV {
-            MusicOffline.shared.remove(t)
-            if let c = t.cover, !c.hasPrefix("http") { try? FileManager.default.removeItem(at: coversDir.appendingPathComponent(c)) }
-        }
-        mvs.removeAll { ids.contains($0.folderId) }
-        purgeDeleted(gone)      // 写盘在里面
+        // 973 MV 一并走 purgeDeleted：清离线/歌词/缩略图缓存、收藏/歌单/最近/续播引用，
+        // 封面只删没人再用的（原手动删封面会误删同封面歌曲的图，且收藏歌单留孤儿 id）
+        purgeDeleted(gone.union(goneMV.map(\.id)))      // 写盘在里面
         save()
     }
 
@@ -1147,7 +1245,9 @@ final class MusicStore: ObservableObject {
         // 文件夹已不在、却还留在曲库里的歌
         let fids = Set(folders.map(\.id))
         let stray = Set(tracks.filter { !fids.contains($0.folderId) && !RadioStore.isRadio($0) }.map(\.id))
-        if !stray.isEmpty { purgeDeleted(stray) }
+        // 973 文件夹已不在的 MV 同样清（原只清音频，MV 留库/收藏/歌单/最近成孤儿）
+        let strayMV973 = Set(mvs.filter { !fids.contains($0.folderId) }.map(\.id))
+        if !stray.isEmpty || !strayMV973.isEmpty { purgeDeleted(stray.union(strayMV973)) }
     }
 
     // 881 扫库忙排队重试：rescanAll / 单文件夹 scan 撞上正在扫的不再丢弃，
@@ -1271,6 +1371,11 @@ final class MusicStore: ObservableObject {
                 if r.7 { partialNote933 = "文件夹太多，超过 20000 个上限还没列完，未列到的已保留原有歌曲" }
                 else if r.6 > 0 { partialNote933 = "\(r.6) 个子文件夹没读到，已保留里面原有的歌曲" }
             }
+            // 973 Emby 不收 MV、非音乐类型文件夹不收 MV：原有 MV 原样保留，
+            // 原先 foundMV 为空整夹 MV 被扫没（改类型/Emby 重扫丢 MV 库）
+            if (p is EmbyProvider) || folder.k != .music {
+                foundMV = mvs.filter { $0.folderId == folder.id }
+            }
             guard !stopped(folder.id) else { lastResult = "「\(folder.title)」已移除，扫描已停止"; return nil }
             // 没变的末级文件夹没重列：里面的歌原样保留
             if !skipped.isEmpty {
@@ -1299,6 +1404,8 @@ final class MusicStore: ObservableObject {
             // 935 封面目录判定按目录缓存（原每支 MV 重拆目录+逐段归一）
             var coverDirCache935: [String: Bool] = [:]
             foundMV.removeAll { mv935 in
+                // 973 录像容器（ts/m2ts/mts/tp/trp，电视/相机录像）不算 MV，已入库的下次扫库清掉
+                if Self.recordingExts973.contains(mv935.file.ext) { return true }
                 if Self.isAnimatedArtworkName897(mv935.file.baseName) { return true }
                 let d935 = mv935.dir ?? ""
                 if let c = coverDirCache935[d935] { return c }
@@ -1457,18 +1564,100 @@ final class MusicStore: ObservableObject {
             }
             // MV：读过标签的保留标签里的歌名 / 歌手
             let oldMV = Dictionary(mvs.filter { $0.folderId == folder.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let mergedMV = foundMV.map { t -> MusicTrack in
-                guard let o = oldMV[t.id] else { var n = t; n.added = now; return n }
-                guard o.tagged else { var n = t; n.added = o.added; return n }
-                var m = o; m.file = t.file; m.dir = t.dir
-                if Self.fileChanged(o.file, t.file) { m.tagged = false }
-                if m.cover == nil { m.cover = t.cover }
-                return m
+            // 973 重复 MV 去重：同 id（嵌套文件夹重复列到同一文件）只留一条；
+            // 内容哈希+大小都相同的同文件副本也只留一条（哈希缺失不判，不误伤同名不同文件）
+            var seenMV973 = Set<String>()
+            var keptByHash973: [String: String] = [:]
+            var dupRemap973: [String: String] = [:]   // 被去重掉的副本 id → 留下那支，收藏/歌单跟着走不留孤儿
+            var dedupMV973: [MusicTrack] = []
+            for t in foundMV {
+                guard seenMV973.insert("id:" + t.id).inserted else { continue }
+                if let h = t.file.meta["hash"], !h.isEmpty, t.file.size > 0 {
+                    let hk973 = h + ":" + String(t.file.size)
+                    if let kept973 = keptByHash973[hk973] {
+                        if kept973 != t.id { dupRemap973[t.id] = kept973 }
+                        continue
+                    }
+                    keptByHash973[hk973] = t.id
+                }
+                dedupMV973.append(t)
+            }
+            // 973 MV 改名/移动 remap（借音频 takeGone 口径）：新出现的 MV 与消失的 MV
+            // 按 哈希 → 大小+修改时间 → 唯一大小+扩展名 认成同一支，收藏/歌单/最近/续播/
+            // 离线/歌词缓存/缩略图跟着换 id，不再变孤儿。候选只取本文件夹消失的 MV。
+            let foundMVIds973 = Set(dedupMV973.map(\.id))
+            var goneMV973 = Array(oldMV.values.filter { !foundMVIds973.contains($0.id) && dupRemap973[$0.id] == nil })
+            var mvRemap973: [String: String] = [:]
+            var mvRemapPairs973: [(old: MusicTrack, new: MusicTrack)] = []
+            func takeGoneMV973(_ t: MusicTrack) -> MusicTrack? {
+                func claim973(_ i: Int) -> MusicTrack { goneMV973.remove(at: i) }
+                if let h = t.file.meta["hash"], !h.isEmpty,
+                   let i = goneMV973.firstIndex(where: { $0.file.meta["hash"] == h }) { return claim973(i) }
+                if t.file.size > 0, let mt = t.file.meta["mtime"],
+                   let i = goneMV973.firstIndex(where: { $0.file.size == t.file.size && $0.file.meta["mtime"] == mt }) { return claim973(i) }
+                if t.file.size > 0 {
+                    let same973 = goneMV973.indices.filter { goneMV973[$0].file.size == t.file.size && goneMV973[$0].file.ext == t.file.ext }
+                    if same973.count == 1 { return claim973(same973[0]) }
+                }
+                return nil
+            }
+            let mergedMV = dedupMV973.map { t -> MusicTrack in
+                if let o = oldMV[t.id] {
+                    // 973 同名歌词/封面以本次扫描为准更新（原已读标签的 MV 冻结旧关联，
+                    // 新放的同名 .lrc/.ttml 和同名图重扫也关联不上）；歌词文件换了/变了
+                    // 顺手清歌词缓存，同名文件优先于旧缓存（同 857 TTML 口径扩到 LRC）
+                    Self.refreshMVSidecars973(id: t.id, old: o, new: t)
+                    guard o.tagged else { var n = t; n.added = o.added; n.isMV973 = true; return n }
+                    var m = o; m.file = t.file; m.dir = t.dir; m.lyrics = t.lyrics; m.isMV973 = true
+                    if Self.fileChanged(o.file, t.file) {
+                        m.tagged = false
+                        m.duration = nil   // 973 内容换了旧时长作废，标签/探测重读前不挂错时长牌
+                    }
+                    // 973 同 id 改名（部分源 id 不变）：歌名/歌手按新文件名重解析并重读标签，
+                    // 手动改过的不动；时长同内容保留
+                    if o.file.name != t.file.name, o.metaManual != true {
+                        m.title = t.title; m.artist = t.artist; m.tagged = false
+                    }
+                    if let c = t.cover, m.coverManual != true { m.cover = c }
+                    return m
+                }
+                if let o = takeGoneMV973(t) {
+                    var m = o
+                    m.id = t.id; m.file = t.file; m.dir = t.dir; m.lyrics = t.lyrics; m.isMV973 = true
+                    if let c = t.cover, m.coverManual != true { m.cover = c }
+                    if o.file.name != t.file.name, o.metaManual != true {
+                        m.title = t.title; m.artist = t.artist; m.tagged = false
+                    }
+                    mvRemap973[o.id] = t.id
+                    mvRemapPairs973.append((o, m))
+                    return m
+                }
+                // 973 新入库 MV：同 id 旧歌词缓存可能是删掉又加回来的残留，清掉让同名歌词先生效
+                if t.lyrics != nil { Self.clearLyricCache973(t.id) }
+                var n = t; n.added = now; n.isMV973 = true; return n
+            }
+            if !mvRemap973.isEmpty {
+                MusicUserData.shared.remap(mvRemap973)
+                MusicResume.shared.remap(mvRemap973)
+                MusicOffline.shared.remap(mvRemapPairs973)
+                let fm973 = FileManager.default
+                for (o973, n973) in mvRemap973 {
+                    let a973 = Lyrics.cacheURL(o973), b973 = Lyrics.cacheURL(n973)
+                    if fm973.fileExists(atPath: a973.path), !fm973.fileExists(atPath: b973.path) { try? fm973.moveItem(at: a973, to: b973) }
+                }
+                for pair973 in mvRemapPairs973 { MVThumbs.remap973(from: pair973.old, to: pair973.new) }
+            }
+            if !dupRemap973.isEmpty {
+                MusicUserData.shared.remap(dupRemap973)
+                MusicResume.shared.remap(dupRemap973)
             }
             var allMVs935 = mvs
             allMVs935.removeAll { $0.folderId == folder.id }
             allMVs935.append(contentsOf: mergedMV)
-            mvs = allMVs935
+            // 973 跨文件夹同 id 去重（同一文件同时在外层和内层文件夹）：留刚扫到的这份，
+            // 免得 MV 页同 id 两条、收藏/队列 id 冲突
+            var seenAllMV973 = Set<String>()
+            mvs = Array(allMVs935.reversed().filter { seenAllMV973.insert($0.id).inserted }.reversed())
             if let i = folders.firstIndex(where: { $0.id == folder.id }) {
                 var f935 = folders[i]   // 935 一次发布（原两次下标赋值两次 didSet）
                 f935.scannedAt = Date()
@@ -1566,7 +1755,8 @@ final class MusicStore: ObservableObject {
             }
             if folder.k == .music {
                 let coverDir935 = Self.isCoverDir897(names)   // 935 每目录判一次（原每支 MV 重判）
-                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) && !coverDir935 && !Self.isAnimatedArtworkName897($0.baseName) }
+                // 973 录像容器不收进 MV（同 iso/strm/vob 口径）；rmvb/wmv/flv 等老 MV 格式保留
+                let vids = files.filter { $0.isVideo && !["iso", "strm", "vob"].contains($0.ext) && !Self.recordingExts973.contains($0.ext) && !coverDir935 && !Self.isAnimatedArtworkName897($0.baseName) }
                 if !vids.isEmpty {
                     let imgs = imageIndex935()
                     // 961 MV 同名歌词关联：原 MV 入库从不设 t.lyrics、纯 MV 文件夹在 guard audio 前
@@ -1715,6 +1905,28 @@ final class MusicStore: ObservableObject {
         return imgs.count == 1 ? imgs[0] : nil
     }
 
+    /// 973 录像容器扩展名：电视/相机录像格式，不当 MV 收（影视库不受影响）
+    static let recordingExts973: Set<String> = ["ts", "m2ts", "mts", "tp", "trp"]
+
+    /// 973 清一支 MV/一首歌的歌词缓存与 TTML 失败标记：同名歌词文件换了/新放了，
+    /// 旧缓存不能挡住它（857 只绕 TTML，这里 LRC/TTML 一并清，播放时按同名文件重取）
+    static func clearLyricCache973(_ id: String) {
+        try? FileManager.default.removeItem(at: Lyrics.cacheURL(id))
+        UserDefaults.standard.removeObject(forKey: "lyrics.ttmlFail857.\(id)")
+        UserDefaults.standard.removeObject(forKey: "lyrics.ttmlFailFile857.\(id)")
+    }
+
+    /// 973 MV 重扫时同名歌词关联变了（新增/删除/换文件/同文件内容变了）就清歌词缓存
+    static func refreshMVSidecars973(id: String, old o: MusicTrack, new t: MusicTrack) {
+        let changed973: Bool
+        switch (o.lyrics, t.lyrics) {
+        case (nil, nil): changed973 = false
+        case (nil, .some), (.some, nil): changed973 = true
+        case let (.some(a), .some(b)): changed973 = a.id != b.id || fileChanged(a, b)
+        }
+        if changed973 { clearLyricCache973(id) }
+    }
+
     /// 897 动态封面命名归一：小写、_/-/. 换空格、并空格
     /// （tall_animated_artwork / square-animated-artwork / square animated artwork 同一口径）
     static func motionName897(_ s: String) -> String {
@@ -1733,32 +1945,45 @@ final class MusicStore: ObservableObject {
         return out935
     }
 
-    /// 897 动态封面类文件名：cover/folder/front/albumart 等封面名，
-    /// 或含 animated/motion/dynamic + artwork/cover/poster 的动态封面命名
-    /// （含 tall/square 前缀与编号后缀，如 square animated artwork、animated artwork 1）。
-    /// 真 MV 歌名不会是这类命名，不误伤。
+    /// 897/973 动态封面类文件名：整名就是封面名（cover/front cover/poster/backdrop/
+    /// fanart/海报/专辑封面…，可带编号后缀），或整名是 animated/motion/dynamic +
+    /// artwork/cover/poster/backdrop/fanart（可带 tall/square 等前缀与编号后缀）。
+    /// 973 收紧误伤：原 contains 判定会把「My Animated Cover Song」这类真 MV 歌名
+    /// 也排除；现在短语必须占满整名（去前缀/编号后），歌名里带这些词的不误伤。
     static func isAnimatedArtworkName897(_ base: String) -> Bool {
-        let n = motionName897(base)
-        if ["cover", "folder", "front", "albumart", "album art", "artwork", "封面", "动态封面"].contains(n) { return true }
-        let phrases = ["animated artwork", "animated cover", "animated poster",
-                       "motion artwork", "motion cover", "motion poster",
-                       "dynamic artwork", "dynamic cover", "动态封面", "动态海报"]
-        return phrases.contains { n.contains($0) }
+        var n = motionName897(base)
+        // 去掉末尾编号（cover 1 / animated artwork 2）
+        if let r = n.range(of: #"\s+\d+$"#, options: .regularExpression) { n = String(n[..<r.lowerBound]) }
+        let exact973: Set<String> = ["cover", "folder", "front", "front cover", "back cover",
+                                     "albumart", "album art", "album cover", "cover art", "artwork",
+                                     "poster", "backdrop", "fanart", "封面", "封面图", "专辑封面",
+                                     "海报", "歌手海报", "动态封面", "动态海报"]
+        if exact973.contains(n) { return true }
+        // 去掉 tall/square 等版式前缀后，整名须是「动态词 + 封面词」
+        for prefix973 in ["tall ", "square ", "wide ", "vertical ", "horizontal "] where n.hasPrefix(prefix973) {
+            n = String(n.dropFirst(prefix973.count))
+            break
+        }
+        if exact973.contains(n) { return true }
+        let phrases973 = ["animated artwork", "animated cover", "animated poster", "animated backdrop", "animated fanart",
+                          "motion artwork", "motion cover", "motion poster", "motion backdrop", "motion fanart",
+                          "dynamic artwork", "dynamic cover", "dynamic poster", "dynamic backdrop", "dynamic fanart",
+                          "动态封面", "动态海报"]
+        return phrases973.contains(n)
     }
 
-    /// 897 封面目录：目录名本身是 cover/artwork/封面/动态封面类，里面的视频都是封面素材不当 MV
+    /// 897/973 封面目录：目录名本身是 cover/poster/backdrop/fanart/海报/封面类，
+    /// 里面的视频都是封面素材不当 MV（973 补 poster/backdrop/fanart/海报目录等漏网）
     static func isCoverDir897(_ dirNames: [String]) -> Bool {
         dirNames.contains { name in
             let n = motionName897(name)
-            return ["cover", "covers", "artwork", "album art", "animated artwork",
-                    "封面", "动态封面", "动态海报"].contains(n) || isAnimatedArtworkName897(name)
+            return ["cover", "covers", "artwork", "artworks", "album art", "animated artwork",
+                    "poster", "posters", "backdrop", "backdrops", "fanart",
+                    "封面", "封面图", "专辑封面", "海报", "歌手海报", "动态封面", "动态海报"].contains(n)
+                || isAnimatedArtworkName897(name)
         }
     }
-
-    /// 897 MV 排除判定（任意视频扩展名）：动态封面命名，或在封面目录里
-    static func isMVExcluded897(_ f: RemoteFile, dirNames: [String]) -> Bool {
-        !f.isDir && (isAnimatedArtworkName897(f.baseName) || isCoverDir897(dirNames))
-    }
+    // 973 isMVExcluded897 死代码删除（全仓无调用，扫描处直接用上面两个判定）
 
     /// cover.mp4 / folder.mov 之类：专辑动态封面，不当 MV。
     /// 594 加 Apple 动态封面导出名 tall_animated_artwork / animated_artwork；
@@ -1819,7 +2044,9 @@ final class MusicStore: ObservableObject {
     }
 
     private func saveCover(_ p: SourceProvider, _ f: RemoteFile) async -> String? {
-        let name = Hash.md5(p.source.id.uuidString + f.id) + ".jpg"
+        // 973 封面文件名带大小+修改时间指纹：同名图换了内容（文件 id 不变）不再冻住旧图；
+        // 指纹没变名字不变，存在检查照旧不重复下载。旧名文件成孤儿，下次清缓存一并清。
+        let name = Hash.md5(p.source.id.uuidString + f.id + "\(f.size)|" + (f.meta["mtime"] ?? "")) + ".jpg"
         let url = coversDir.appendingPathComponent(name)
         let exists935 = await Task.detached(priority: .utility) { FileManager.default.fileExists(atPath: url.path) }.value
         if exists935 { return name }
@@ -1851,6 +2078,11 @@ final class MusicStore: ObservableObject {
     /// artOverrides：标签里的封面替换文件夹里猜的图（手动选的封面不动）。单首（播放时）用。
     func applyTags(_ id: String, _ g: FileTags, artOverrides: Bool, persist: Bool) {
         if let o = MusicStore.store(ofTrack: id), o !== self { o.applyTags(id, g, artOverrides: artOverrides, persist: persist); return }
+        // 973 MV 不在 tracks 里：按 MV 所在库路由（原先播放时读到的 MV 标签/时长/封面全丢）
+        if !tracks.contains(where: { $0.id == id }), !mvs.contains(where: { $0.id == id }),
+           let o = MusicStore.stores.first(where: { $0 !== self && $0.mvs.contains(where: { $0.id == id }) }) {
+            o.applyTags(id, g, artOverrides: artOverrides, persist: persist); return
+        }
         // 935 封面缩图放后台（原播放切歌时主线程 ImageIO 缩图）；链式排队保持多次调用顺序，
         // 无封面的调用若排在有封面之后也走链，不被旧标签覆盖
         if g.art != nil || applyTagsChain935 != nil {
@@ -1868,6 +2100,31 @@ final class MusicStore: ObservableObject {
         applyTagsNow935(id, g, artOverrides: artOverrides, persist: persist)
     }
     private func applyTagsNow935(_ id: String, _ g: FileTags, artOverrides: Bool, persist: Bool) {
+        // 973 MV 标签落 mvs：歌名/歌手/年份/流派/时长/内嵌封面（专辑哨兵不动，
+        // 封面按 MV id 起名不与同歌手其他 MV 共用一张）
+        if let mi = mvs.firstIndex(where: { $0.id == id }) {
+            var t = mvs[mi]
+            if t.metaManual != true {
+                if let v = g.title?.trimmed, !v.isEmpty { t.title = v }
+                if let v = g.artist?.trimmed, !v.isEmpty { t.artist = v }
+                if let v = g.year { t.year = v }
+                if let v = g.genre?.trimmed, !v.isEmpty { t.genre = v }
+            }
+            if let d = g.duration, d > 0 { t.duration = d }
+            if let jpg = g.art, t.coverManual != true, t.cover == nil || artOverrides {
+                let name = Hash.md5("mvart:" + t.id) + ".jpg"
+                let url = coversDir.appendingPathComponent(name)
+                if FileManager.default.fileExists(atPath: url.path) || (try? jpg.write(to: url)) != nil {
+                    t.cover = name; t.coverFolder = nil
+                }
+            }
+            t.tagged = true
+            guard t != mvs[mi] else { return }
+            var all = mvs; all[mi] = t; mvs = all
+            if persist { save() }
+            MusicPlayer.shared.refreshInfo([t])
+            return
+        }
         guard let i = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[i]
         let oldKey = t.albumKey
@@ -2040,6 +2297,15 @@ final class MusicStore: ObservableObject {
         defer { scanning = nil; drainPendingScans881() }
         let n = await tagPass(folder, provider: p, force: true)
         guard !stopped(folder.id) else { return }
+        // 973 文件夹手动重读含 MV（mp4 类重读标签、没时长的重探；已有时长的 mkv 不重复探）
+        var allMV973 = mvs
+        var mvReset973 = false
+        for i in allMV973.indices where allMV973[i].folderId == folder.id
+            && (["mp4", "m4v", "mov"].contains(allMV973[i].file.ext) || allMV973[i].duration == nil) {
+            allMV973[i].tagged = false; mvReset973 = true
+        }
+        if mvReset973 { mvs = allMV973; await mvTagPass(folder, provider: p) }
+        guard !stopped(folder.id) else { return }
         lastResult = (n > 0 ? "「\(folder.title)」读到 \(n) 首的标签" : "「\(folder.title)」没读到标签")
             + (tagFailureNote949.map { "；" + $0 } ?? "")
     }
@@ -2058,11 +2324,20 @@ final class MusicStore: ObservableObject {
         if skipped951 { lastResult = (lastResult ?? "标签读取完成") + "（115 不批量读）" }
     }
 
-    /// 有声书首页「继续读取标签」/ 下拉：这个类型的所有文件夹里还没读过标签的文件接着读（115、Emby 跳过）
+    /// 985 有声书首页「读取标签」/ 下拉：同音乐 949–951 口径。
+    /// 有未完成/失败任务先断点续读或重试失败名单（不被其他文件夹覆盖任务），
+    /// 再依次读其余文件夹未读标签的文件（115、Emby 跳过）；失败集末尾
+    /// 自动重试、仍失败点名（tagPass949 + tagFailureNote949），不静默绕开。
+    /// 扫描中点按排队，当前扫描收尾自动接着读（drainPendingScans881）。
     func continueTags(_ kind: MusicKind) async {
         let st = MusicStore.store(forKind: kind)
         if st !== self { await st.continueTags(kind); return }
-        guard scanning == nil else { lastResult = "正在扫描或读取标签，稍后再试"; return }
+        guard scanning == nil else {
+            pendingResume949 = true
+            lastResult = "正在扫描或读取标签，已排队，扫完自动继续读取标签"
+            return
+        }
+        if tagJob949 != nil { await resumeTagJob949(manual949: true); return }
         activeKind = kind
         var total = 0, skipped115 = false
         for f in folders where f.k == kind {
@@ -2074,8 +2349,12 @@ final class MusicStore: ObservableObject {
             scanning = f.title
             total += await tagPass(f, provider: p, force: false)
             scanning = nil
+            if tagJob949 != nil { break }   // 985 本夹有失败名单保留，先停在此夹供重试，不覆盖任务
         }
-        lastResult = (total > 0 ? "读到 \(total) 个文件的标签" : "没有需要读取标签的文件") + (skipped115 ? "（115 不批量读）" : "")
+        lastResult = (total > 0 ? "读到 \(total) 个文件的标签" : "没有需要读取标签的文件")
+            + (tagFailureNote949.map { "；" + $0 } ?? "")
+            + (skipped115 ? "（115 不批量读）" : "")
+        drainPendingScans881()
     }
 
     /// 播放页「读取标签」：只读这本书的文件
@@ -2098,6 +2377,16 @@ final class MusicStore: ObservableObject {
             if p is EmbyProvider { continue }
             scanning = title
             total += await tagPass(f, provider: p, force: true, only: ids)
+            // 973 选中的 MV 一并重读（原 tagPass 只读 tracks，MV 点重新读取标签是假钮）：
+            // 摘掉 tagged 让 mvTagPass 重读歌名/歌手/时长
+            let mvIds973 = Set(mvs.filter { $0.folderId == fid && ids.contains($0.id) }.map(\.id))
+            if !mvIds973.isEmpty {
+                var all = mvs
+                for i in all.indices where mvIds973.contains(all[i].id) { all[i].tagged = false }
+                mvs = all
+                await mvTagPass(f, provider: p)
+                total += mvIds973.count
+            }
             scanning = nil
         }
         lastResult = total > 0 ? "\(title)读到 \(total) 个文件的标签" : "\(title)没读到标签"
@@ -2106,7 +2395,10 @@ final class MusicStore: ObservableObject {
     /// 同时读 2 首（低优先级）；返回读到标签的首数
     /// MV 的标签：只读 MP4 / M4V / MOV 里的歌名和歌手（MKV 等按文件名），一个一个读，不取封面
     private func mvTagPass(_ folder: MusicFolder, provider p: SourceProvider) async {
-        let need = mvs.filter { $0.folderId == folder.id && !$0.tagged && ["mp4", "m4v", "mov"].contains($0.file.ext) }
+        // 973 mkv/avi/flv 等读不了标签的 MV 也进这一趟：只探时长（VLC 解析），
+        // 不然永远没时长牌。探过（tagged 置位）不再重复探，文件变了/改名后重探。
+        let need = mvs.filter { $0.folderId == folder.id && !$0.tagged
+            && (["mp4", "m4v", "mov"].contains($0.file.ext) || $0.duration == nil) }
         guard !need.isEmpty else { return }
         // 935 批量发布：原逐支 MV 下标赋值触发 @Published 整页刷新 + firstIndex 线性扫 O(M²)；
         // 现 id 索引一次、攒 100 支一次整表发布，停止时先刷已读结果（口径同原逐支写回）
@@ -2122,9 +2414,12 @@ final class MusicStore: ObservableObject {
                 else { i = all.firstIndex(where: { $0.id == id }) }
                 guard let i else { continue }
                 all[i].tagged = true
-                if let v = g?.title?.trimmed, !v.isEmpty { all[i].title = v }
-                if let v = g?.artist?.trimmed, !v.isEmpty { all[i].artist = v }
-                if let v = g?.year { all[i].year = v }
+                // 973 手动改过的歌名/歌手/年份不被标签覆盖（原 mvTagPass 不查 metaManual）
+                if all[i].metaManual != true {
+                    if let v = g?.title?.trimmed, !v.isEmpty { all[i].title = v }
+                    if let v = g?.artist?.trimmed, !v.isEmpty { all[i].artist = v }
+                    if let v = g?.year { all[i].year = v }
+                }
                 if let v = g?.duration, v > 0 { all[i].duration = v }
             }
             pending935 = []
@@ -2132,19 +2427,43 @@ final class MusicStore: ObservableObject {
             save()   // 949 MV 标签每批落盘，被杀不丢已读
         }
         var done = 0
-        for t in need {
+        // 973 三支并发读标签/探时长：原逐支串行，mkv 探时长一支最长 14 秒，
+        // 一夹几十支扫描能卡十几分钟像假死
+        var idx973 = 0
+        while idx973 < need.count {
             if stopped(folder.id) { flush935(); return }
-            done += 1
-            if done % 5 == 0 { scanning = "\(folder.title)（读取 MV 标签 \(done)/\(need.count)）" }
-            let g = await MusicTagReader.readSmallArt(p, t.file, wantArt: false)
-            pending935.append((t.id, g))
+            let chunk973 = Array(need[idx973..<min(idx973 + 3, need.count)])
+            idx973 += chunk973.count
+            await withTaskGroup(of: (String, FileTags?).self) { group in
+                for t in chunk973 {
+                    group.addTask(priority: .utility) {
+                        var g: FileTags? = nil
+                        if ["mp4", "m4v", "mov"].contains(t.file.ext) {
+                            g = await MusicTagReader.readSmallArt(p, t.file, wantArt: false)
+                        }
+                        // 973 标签没给时长（mkv 等整类）用 VLC 探一遍，只取时长不取标题歌手
+                        if g?.duration == nil, t.duration == nil, let playable973 = try? await p.playable(t.file),
+                           let dur973 = await MVProbe973.duration(playable973) {
+                            var gg = g ?? FileTags()
+                            gg.duration = dur973
+                            g = gg
+                        }
+                        return (t.id, g)
+                    }
+                }
+                for await r in group {
+                    pending935.append(r)
+                    done += 1
+                    if done % 5 == 0 { scanning = "\(folder.title)（读取 MV 标签 \(done)/\(need.count)）" }
+                }
+            }
             if pending935.count >= 100 { flush935() }
         }
         flush935()
         save()
     }
 
-    private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool, only: Set<String>? = nil, retry949: Bool = false) async -> Int {
+    private func tagPass(_ folder: MusicFolder, provider p: SourceProvider, force: Bool, only: Set<String>? = nil, retry949: Bool = false, jobOnly986: Set<String>? = nil) async -> Int {
         // 949 整文件夹读标签建/续任务：已读 id 跳过（断点），失败名单单独记
         let jobActive949 = only == nil
         var priorDone949 = Set<String>()
@@ -2156,7 +2475,7 @@ final class MusicStore: ObservableObject {
                 priorDone949 = Set(j.done); total949 = j.total; resumed949 = !priorDone949.isEmpty
             }
         }
-        let need = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged) && (only?.contains($0.id) ?? true) && !priorDone949.contains($0.id) }
+        let need = tracks.filter { $0.folderId == folder.id && (force || !$0.tagged || jobOnly986?.contains($0.id) == true) && (only?.contains($0.id) ?? true) && (jobOnly986?.contains($0.id) ?? true) && !priorDone949.contains($0.id) }
         // CUE 分轨共用一个整轨文件：每个文件只读一次，结果给同文件的所有分轨
         var sibs: [String: [String]] = [:]
         var todo: [MusicTrack] = []
@@ -2173,37 +2492,46 @@ final class MusicStore: ObservableObject {
             persistTagJob949()
         }
         guard !todo.isEmpty else {
-            if jobActive949, tagJob949?.failed.isEmpty != false { tagJob949 = nil; persistTagJob949() }
+            // 986 名单里的歌已不在库/已读完：清任务，不留计数无限点
+            if jobActive949 { tagJob949 = nil; persistTagJob949() }
             return 0
         }
+        scanning = "\(folder.title)（\(retry949 || jobOnly986 != nil ? "重试失败标签" : "读取标签") 0/\(todo.count)）"
         var done = 0, got = 0
         var failed949: [String: String] = [:]
+        var reasons986: [String: String] = [:]
+        var terminal986: [String: Int] = [:]
         var doneSet949 = priorDone949
         var pending: [(String, FileTags)] = []
         var committedAny935 = false
         var lastCommit = Date()
         let fid = folder.id
-        await withTaskGroup(of: (String, FileTags?).self) { g in
+        await withTaskGroup(of: (String, TagOutcome986).self) { g in
             var it = todo.makeIterator()
             // 低优先级、同时 2 首；文件夹里已有封面图的歌不取内嵌封面
             for _ in 0..<2 {
-                if let t = it.next() { let f = t.file; let id = t.id; let art = t.cover == nil || t.coverFolder == true; g.addTask(priority: .utility) { (id, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
+                if let t = it.next() { let f = t.file; let id = t.id; let art = t.cover == nil || t.coverFolder == true; g.addTask(priority: .utility) { (id, await MusicTagReader.readOutcome986(p, f, wantArt: art)) } }
             }
-            while let (id, tags) = await g.next() {
+            while let (id, outcome986) = await g.next() {
                 if stopped(fid) { g.cancelAll(); break }
                 done += 1
                 doneSet949.insert(id)
-                if let tags, !tags.isEmpty {
+                switch outcome986 {
+                case .tags(let tags):
                     for sid in idsByFirst[id] ?? [id] { pending.append((sid, tags)) }
                     got += 1
-                    failed949[id] = nil
-                } else {
-                    // 949 读失败先记名单跳过，不卡整批；整批完自动重试
+                    failed949[id] = nil; reasons986[id] = nil
+                case .terminal986(let why986):
+                    // 986 没内嵌标签/不支持/文件没了：标已读按文件名显示，清出失败名单不再重试
+                    for sid in idsByFirst[id] ?? [id] { pending.append((sid, FileTags())) }
+                    terminal986[why986, default: 0] += 1
+                    failed949[id] = nil; reasons986[id] = nil
+                case .failed986(let why986):
                     let name949 = todo.first(where: { $0.id == id })?.file.name ?? id
-                    failed949[id] = name949
+                    failed949[id] = name949; reasons986[id] = why986
                 }
-                if done % 10 == 0 || done == todo.count {
-                    let label949 = retry949 ? "重试失败标签" : (resumed949 ? "继续读取标签" : "读取标签")
+                if done % 5 == 0 || done == todo.count {
+                    let label949 = retry949 || jobOnly986 != nil ? "重试失败标签" : (resumed949 ? "继续读取标签" : "读取标签")
                     let shown949 = jobActive949 ? priorDone949.count + done : done
                     let totalShown949 = jobActive949 ? max(total949, shown949) : todo.count
                     scanning = "\(folder.title)（\(label949) \(shown949)/\(totalShown949)）"
@@ -2213,17 +2541,17 @@ final class MusicStore: ObservableObject {
                     commitTags(pending, folder: fid, final935: false); pending = []; committedAny935 = true; lastCommit = Date()
                     save()
                     if jobActive949, var j = tagJob949 {
-                        j.done = Array(doneSet949); j.failed = failed949; tagJob949 = j; persistTagJob949()
+                        j.done = Array(doneSet949); j.failed = failed949; j.reasons986 = reasons986; tagJob949 = j; persistTagJob949()
                     }
                 } else if jobActive949, done % 100 == 0, var j = tagJob949 {
-                    j.done = Array(doneSet949); j.failed = failed949; tagJob949 = j; persistTagJob949()
+                    j.done = Array(doneSet949); j.failed = failed949; j.reasons986 = reasons986; tagJob949 = j; persistTagJob949()
                 }
-                if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil || t.coverFolder == true; g.addTask(priority: .utility) { (nid, await MusicTagReader.readSmallArt(p, f, wantArt: art)) } }
+                if let t = it.next() { let f = t.file; let nid = t.id; let art = t.cover == nil || t.coverFolder == true; g.addTask(priority: .utility) { (nid, await MusicTagReader.readOutcome986(p, f, wantArt: art)) } }
             }
         }
         if stopped(fid) {
             if jobActive949, var j = tagJob949 {
-                j.done = Array(doneSet949); j.failed = failed949; tagJob949 = j; persistTagJob949()
+                j.done = Array(doneSet949); j.failed = failed949; j.reasons986 = reasons986; tagJob949 = j; persistTagJob949()
             }
             lastResult = "「\(folder.title)」已移除，读取标签已停止"; return got
         }
@@ -2233,22 +2561,33 @@ final class MusicStore: ObservableObject {
         if jobActive949 {
             // 949 整批读完自动重试失败的；还失败保留名单明说，菜单可再重试
             var still949 = failed949
-            if !failed949.isEmpty, !retry949 {
+            var stillReasons986 = reasons986
+            // 986 手动重试（jobOnly）不再整批自动重跑一遍装忙；首次整批仍自动重试一次
+            if !failed949.isEmpty, !retry949, jobOnly986 == nil {
                 let retryGot949 = await tagPass(folder, provider: p, force: true, only: Set(failed949.keys), retry949: true)
                 got += retryGot949
-                still949 = lastTagFailures949
+                still949 = lastTagFailures949; stillReasons986 = lastTagReasons986
             }
+            let terminalNote986 = terminal986.isEmpty ? nil
+                : terminal986.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value) 首，已按文件名显示不再重试" }.joined(separator: "；")
             if still949.isEmpty {
-                tagJob949 = nil; persistTagJob949(); tagFailureNote949 = nil
+                tagJob949 = nil; persistTagJob949(); tagFailureNote949 = terminalNote986
             } else {
                 var j = tagJob949 ?? TagJob949(folderId: fid, force: force, total: total949, done: [], failed: [:], finished: false)
-                j.done = Array(doneSet949); j.failed = still949; j.finished = true
+                j.done = Array(doneSet949); j.failed = still949; j.reasons986 = stillReasons986; j.finished = true
                 tagJob949 = j; persistTagJob949()
-                let names949 = still949.values.sorted().prefix(5).joined(separator: "、")
-                tagFailureNote949 = "\(still949.count) 首标签读取失败已重试仍失败：\(names949)\(still949.count > 5 ? " 等" : "")，可在文件源菜单继续读取重试"
+                // 986 按原因分组点名，不再只报总数
+                let groups986 = Dictionary(grouping: still949.keys, by: { stillReasons986[$0] ?? "读不到" })
+                    .sorted { $0.value.count > $1.value.count }
+                    .map { g -> String in
+                        let names = g.value.compactMap { still949[$0] }.sorted().prefix(3).joined(separator: "、")
+                        return "\(g.key) \(g.value.count) 首（\(names)\(g.value.count > 3 ? " 等" : "")）"
+                    }.joined(separator: "；")
+                tagFailureNote949 = "\(still949.count) 首仍读不到：\(groups986)"
+                    + (terminalNote986.map { "；" + $0 } ?? "")
             }
         } else if retry949 {
-            lastTagFailures949 = failed949
+            lastTagFailures949 = failed949; lastTagReasons986 = reasons986
         }
         return got
     }

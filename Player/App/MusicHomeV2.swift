@@ -456,6 +456,7 @@ struct MusicHomeV2: View {
                 recentAlbumsSection
             }
             MusicRegionRow()
+            FailedTagsSection987()   // 987 失败标签（有失败才显，地区下面）
         }
         // 889 跨 700 断点时双栏/单栏、收藏单排/双排平滑过渡，不再整页瞬时跳变
         .animation(.snappy(duration: 0.32), value: wide)

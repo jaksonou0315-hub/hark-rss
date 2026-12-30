@@ -112,6 +112,27 @@ extension MusicStore {
         if let o = MusicStore.store(ofTrack: id), o !== self {
             o.editMusicTrack(id, title: title, artist: artist, album: album, track: track, albumArtist: albumArtist, year: year, disc: disc, genre: genre); return
         }
+        // 973 MV 编辑落 mvs（原只查 tracks，MV 改歌名/歌手保存是假成功）：
+        // album 改掉也不丢 MV 身份（isMV973 标记），曲序/碟号 MV 不用
+        if let mj = mvs.firstIndex(where: { $0.id == id }) {
+            var t = mvs[mj]
+            t.title = title
+            if !artist.isEmpty { t.artist = artist }
+            if !album.isEmpty { t.album = album }
+            if let albumArtist { t.albumArtist = albumArtist.isEmpty ? nil : albumArtist }
+            if let year { t.year = year > 0 ? year : nil }
+            if let genre { t.genre = genre.isEmpty ? nil : genre }
+            t.metaManual = true
+            t.isMV973 = true
+            t.clearGroup()
+            var all = mvs; all[mj] = t; mvs = all
+            save()
+            MusicPlayer.shared.refreshInfo([t])
+            return
+        }
+        if let o = MusicStore.stores.first(where: { $0 !== self && $0.mvs.contains(where: { $0.id == id }) }) {
+            o.editMusicTrack(id, title: title, artist: artist, album: album, track: track, albumArtist: albumArtist, year: year, disc: disc, genre: genre); return
+        }
         guard let j = tracks.firstIndex(where: { $0.id == id }) else { return }
         var t = tracks[j]
         t.title = title
@@ -207,8 +228,10 @@ struct MusicTrackEditSheet: View {
                     row("碟号", $disc, num: true)
                     row("流派", $genre)
                 } footer: { Text("只改 App 里的信息，不改网盘上的文件。改过之后重新扫描、读标签都不会覆盖。") }
-                Section {
-                    Button { MusicEditCenter.shared.show(.scrape(track), white785: white785); dismiss() } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+                if !track.isMV914 {   // 973 MV 刮削写不进 mvs，不留假入口
+                    Section {
+                        Button { MusicEditCenter.shared.show(.scrape(track), white785: white785); dismiss() } label: { Label("刮削元数据", systemImage: "wand.and.stars") }
+                    }
                 }
             }.glassRows() }.musicSheetPage785()   // 785 白页进白底/934 深页统一播放菜单 glass787
             .navigationTitle("编辑标签")

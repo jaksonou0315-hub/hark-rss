@@ -53,7 +53,12 @@ struct MusicSearchView: View {
             let mainAlbumIds = Set(mainAlbums.map(\.id))
             let a = mainAlbums.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
                 + store.albums.filter { !mainAlbumIds.contains($0.id) && (m($0.title) || m($0.artist)) }
-            mvs = Array(main.flatMap { store.mvs(artist: $0.name) }.prefix(30))
+            // 973 MV 按歌名/歌手也能搜到：原只给主歌手的 MV，搜 MV 歌名无结果
+            var mvSeen973 = Set<String>()
+            mvs = Array((main.flatMap { store.mvs(artist: $0.name) }
+                + store.mvs.filter { m($0.title) || m($0.artist) }
+                    .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })
+                .filter { mvSeen973.insert($0.id).inserted }.prefix(30))
             var b: [(kind: MusicKind, album: MusicAlbum)] = []
             for k in MusicKind.allCases where k != .music {
                 for x in store.books(k) where m(x.title) || m(x.artist) { b.append((k, x)) }
@@ -97,7 +102,8 @@ struct MusicSearchView: View {
         let idleData = idleCache.get(MusicLibKey.mix([MusicLibKey.tracks(store.musicTracks),
                                                       MusicLibKey.tracks(store.mvs),
                                                       user.plays.count, user.playLog.count])) {   // 935 key 去 plays 全表求和
-            (hot: hotArtists(), recent: recentAlbums(), mvs: Array(store.mvs.prefix(20)))
+            (hot: hotArtists(), recent: recentAlbums(),
+             mvs: Array(store.mvs.sorted { ($0.added ?? .distantPast) > ($1.added ?? .distantPast) }.prefix(20)))   // 973 空搜索 MV 按最近添加，不按扫描顺序
         }
         let hot = idleData.hot
         let recent = idleData.recent

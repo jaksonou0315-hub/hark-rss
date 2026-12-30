@@ -376,7 +376,7 @@ struct YUEEPUBReaderView: View {
                     Text(book.title).font(.system(.subheadline, design: .serif).weight(.semibold)).lineLimit(1).truncationMode(.tail) // 968 长书名截断不折行压正文
                     Text(current.displayTitle491).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                .padding(.horizontal, 100)
+                .padding(.horizontal, 136)   // 968 右侧三钮占 16+3×34+2×8=134，100 时长书名截断尾巴钻到搜索钮玻璃下
                 HStack {
                     circleButton("xmark") { narrator.stop(); dismiss() }   // 937 先停听书再关
                     Spacer()
@@ -389,7 +389,7 @@ struct YUEEPUBReaderView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10)
-            .background(LinearGradient(colors: [theme.bg, theme.bg.opacity(0)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top)) // 968 顶部衬底防正文透叠
+            .background(LinearGradient(stops: [.init(color: theme.bg, location: 0), .init(color: theme.bg, location: 0.88), .init(color: theme.bg.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom).ignoresSafeArea(edges: .top)) // 968 衬底上段实色护两行标题、末段才渐隐（原全程渐隐第二行章节名压正文）
 
             Spacer()
 

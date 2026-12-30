@@ -529,6 +529,7 @@ struct ATVMenuHeader917: View {
             if let toggle {
                 Toggle("", isOn: toggle).labelsHidden().tint(.green)
                     .scaleEffect(0.8, anchor: .trailing)
+                    .accessibilityLabel(title)   // 983 开关旁白名（原 labelsHidden 无名）
             }
         }
         .padding(.leading, m.textX).padding(.trailing, m.padR)
@@ -612,6 +613,7 @@ struct ATVToggleRow917: View {
             Spacer()
             Toggle("", isOn: $isOn).labelsHidden().tint(.green)
                 .scaleEffect(0.8, anchor: .trailing)
+                .accessibilityLabel(title)
         }
         .padding(.leading, m.textX).padding(.trailing, m.padR).frame(height: m.rowH)
     }
@@ -639,7 +641,10 @@ struct ATVStepperRow917: View {
             Image(systemName: s).font(.system(size: m.row - 2, weight: .semibold))
                 .frame(width: 32, height: 28)
                 .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.15)))
+                // 983 视觉 32×28 不变，命中区补到行高 40 不再难点的
+                .frame(width: 40, height: m.rowH).contentShape(Rectangle())
         }.buttonStyle(.plain)
+        .accessibilityLabel(s == "minus" ? "减小" : "增大")
     }
 }
 
@@ -669,6 +674,9 @@ struct ATVSegmentRow917: View {
                         .frame(maxWidth: .infinity, minHeight: 26)
                         .background(RoundedRectangle(cornerRadius: 7)
                             .fill(.white.opacity(selection == i ? 0.25 : 0)))
+                        // 983 视觉高 26 不变，命中区补满行高
+                        .frame(maxWidth: .infinity, minHeight: m.rowH - 4)
+                        .contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
         }
@@ -1010,6 +1018,7 @@ struct ATVEpisodesTab917: View {
                             .foregroundStyle(tab == i ? .white : .white.opacity(0.55))
                             .padding(.horizontal, 14).frame(height: 28)
                             .background { if tab == i { Capsule().fill(.clear).atvGlass917(Capsule()) } }
+                            .hit44(8)   // 983 命中区补到 44，视觉/布局不变
                     }.buttonStyle(.plain)
                 }
                 // 899 顺序播放开关保留
@@ -1021,6 +1030,7 @@ struct ATVEpisodesTab917: View {
                     }
                     .foregroundStyle(.white.opacity(vm.isSequentialPlayback ? 1 : 0.4))
                     .frame(height: 28)
+                    .hit44(8)
                 }.buttonStyle(.plain)
                 Spacer()
                 if tab == 1 && vm.seasons917.count > 1 {
@@ -1033,6 +1043,7 @@ struct ATVEpisodesTab917: View {
                                                       weight: seasonIndex == i ? .semibold : .regular))
                                         .foregroundStyle(seasonIndex == i
                                                          ? .white : .white.opacity(0.55))
+                                        .hit44(8)
                                 }.buttonStyle(.plain)
                             }
                         }

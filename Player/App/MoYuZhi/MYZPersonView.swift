@@ -190,7 +190,7 @@ struct MYZPersonView: View {
     /// 分屏窄窗回4列），封面底部朱红进度，下面书名 + 进度 / 格式页数
     private func grid(_ books: [Book]) -> some View {
         let row = "mperson#" + scope
-        let columns = MangaGridLayout.columns(width: personWidth978, regular: hSize978 == .regular,
+        let columns = MangaGridLayout.columns(width: personWidth978, regular: Device.isPad && hSize978 == .regular,   // 983 手机横屏恒4列原样
                                               phone: 4, target: 118, spacing: 12)
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(Array(books.enumerated()), id: \.element.id) { i, b in

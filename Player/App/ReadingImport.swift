@@ -17,13 +17,14 @@ enum ImportStage: Int {
     }
     var active: Bool { self != .completed && self != .failed && self != .skipped }
     var color: Color {
+        // 969 扫描详情改浅纸底：系统蓝/橙/绿压同色 16% 胶囊对比不足，换深一档同色相
         switch self {
-        case .queued: return .gray
-        case .copying, .parsing: return .blue
-        case .searchingMetadata, .matching, .downloadingCover, .saving: return .orange
-        case .completed: return .green
-        case .failed: return .red
-        case .skipped: return .gray
+        case .queued: return Color(red: 0.42, green: 0.40, blue: 0.38)
+        case .copying, .parsing: return Color(red: 0.05, green: 0.35, blue: 0.85)
+        case .searchingMetadata, .matching, .downloadingCover, .saving: return Color(red: 0.82, green: 0.42, blue: 0.02)
+        case .completed: return Color(red: 0.08, green: 0.52, blue: 0.24)
+        case .failed: return Color(red: 0.85, green: 0.16, blue: 0.14)
+        case .skipped: return Color(red: 0.42, green: 0.40, blue: 0.38)
         }
     }
 }
@@ -105,8 +106,12 @@ final class ReadImport: ObservableObject {
 }
 
 struct ReadingImportSheet: View {
+    /// 969 分频道背景：漫画进分镜纸、电子书进暖纸（调用方传当前频道 kind）
+    var kind969: ReadKind   // 969 必传：默认漫画会让电子书入口忘传时错铺分镜纸
     @ObservedObject private var imp = ReadImport.shared
     @Environment(\.dismiss) private var dismiss
+    /// 969 浅纸底上的强调色（完成/重试）：漫画朱红、电子书暖棕，不吃呈现方白 tint
+    private var accent969: Color { kind969 == .comic ? Ink.seal : Color(red: 0.42, green: 0.26, blue: 0.12) }
 
     var body: some View {
         let running = imp.items.filter { $0.stage.active }
@@ -135,8 +140,15 @@ struct ReadingImportSheet: View {
                 .glassRows()
             }
             .scrollContentBackground(.hidden).hideTopEdge()
-            .background { TimeMeshBackground() }
-            .environment(\.colorScheme, .dark)   // 849 深底钉深色字
+            .background {
+                // 969 扫描详情不再海军蓝：漫画分镜纸 / 电子书暖纸#F6EDE0
+                if kind969 == .comic { MangaPaperBackground() }
+                else { Color(red: 0.965, green: 0.929, blue: 0.878).ignoresSafeArea() }
+            }
+            .environment(\.colorScheme, .light)   // 969 浅纸底钉深色墨字
+            .environment(\.isWhitePage758, true)   // 969 行卡走浅色实卡，分镜图案不透到文字下
+            .toolbarColorScheme(.light, for: .navigationBar)   // 969 标题/完成钮深字（environment 管不到导航栏，原白字压浅纸）
+            .tint(accent969)   // 969 重试/完成不吃呈现方白 tint
             .navigationTitle("扫描详情")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
@@ -159,7 +171,7 @@ struct ReadingImportSheet: View {
             Image(systemName: "book.closed").font(.caption).foregroundStyle(.secondary).frame(width: 36)
             Text(n).font(.subheadline).lineLimit(1)
             Spacer(minLength: 6)
-            Text("已找到").font(.caption2.weight(.semibold)).foregroundStyle(.gray)
+            Text("已找到").font(.caption2.weight(.semibold)).foregroundStyle(Color(red: 0.38, green: 0.36, blue: 0.34))   // 969 浅纸上深灰
                 .padding(.horizontal, 8).frame(height: 22).background(Capsule().fill(Color.gray.opacity(0.16)))
         }
     }
@@ -170,7 +182,7 @@ struct ReadingImportSheet: View {
                 if let bid = it.bookId, let b = ReadingStore.shared.book(bid) {
                     ReadingCoverView(book: b)
                 } else {
-                    ZStack { Color.white.opacity(0.08); Image(systemName: "folder.fill").foregroundStyle(.secondary) }
+                    ZStack { Color.black.opacity(0.06); Image(systemName: "folder.fill").foregroundStyle(.secondary) }
                 }
             }
             .frame(width: 36, height: 50)
@@ -183,6 +195,8 @@ struct ReadingImportSheet: View {
             if it.stage == .failed {
                 Button("重试") { ReadImport.shared.retry(it) }
                     .font(.caption.weight(.semibold)).buttonStyle(.borderless)
+                    .foregroundStyle(accent969)   // 969 明示墨色，不靠 tint 继承
+                    .hit44(10)   // 969 小字按钮命中区扩到 44
             }
             Text(it.stage.label).font(.caption2.weight(.semibold))
                 .foregroundStyle(it.stage.color)

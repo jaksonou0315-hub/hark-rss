@@ -2538,7 +2538,7 @@ struct NowPlayingView: View {
             .background(Capsule().fill(.black.opacity(0.55)))
             .allowsHitTesting(false)   // 加载胶囊不挡歌词点按/翻回封面
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("正在加载")
+            .accessibilityLabel(player.loading ? "正在加载" : "正在缓冲")
         } else if let err973 = player.error, !player.playing {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle")
@@ -2592,6 +2592,21 @@ struct NowPlayingView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("MV 画面")
             .accessibilityHint("点按全屏播放")
+            // 973 封面态缓冲可见：原缓冲只在歌词态/全屏显，封面态画面冻住无提示。
+            // 状态胶囊不挡点按全屏，锁定画面/控件布局不动（note 走 toast，
+            // 全屏时 toast 被 cover 盖住、全屏页另有胶囊）。
+            if player.buffering973 {
+                HStack(spacing: 8) {
+                    ProgressView().tint(.white).controlSize(.small)
+                    Text("正在缓冲…").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                }
+                .padding(.horizontal, 14).frame(height: 34)
+                .background(Capsule().fill(.black.opacity(0.55)))
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 10)
+                .allowsHitTesting(false)
+                .accessibilityLabel("正在缓冲")
+            }
         }
         .frame(width: w, height: w * 9 / 16)
     }
@@ -2665,7 +2680,7 @@ struct NowPlayingView: View {
                             ? Color(red: 0xFF / 255, green: 0x6B / 255, blue: 0x8B / 255)
                             : Color.white)
                         .lineLimit(1)
-                    Text([ArtistAlias.display(t.artist), t.album]
+                    Text([ArtistAlias.display(t.artist), t.isMV914 ? "" : t.album]   // 973 MV 队列行不显假专辑
                             .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.system(size: 12)).foregroundStyle(Color.white.opacity(0.5))
                         .lineLimit(1)
@@ -2859,14 +2874,23 @@ struct NowPlayingView: View {
         }
         .shadow(color: old727 ? .black.opacity(0.45) : .clear, radius: old727 ? 6 : 0, y: 1)   // 730 歌名在渐隐上保可读
         .padding(.horizontal, 24).padding(.top, old727 ? -12 : 0)   // 729 回调上移量：728上移44歌名压进海报渐隐被挡，改上移12歌名完整露出紧贴渐隐下沿
-        Text(RadioStore.isRadio(t) ? (t.artist == "电台" ? "网络电台" : t.artist) : [t.artist, t.album].filter { !$0.isEmpty }.joined(separator: " · "))
+        Text(RadioStore.isRadio(t) ? (t.artist == "电台" ? "网络电台" : t.artist) : [t.artist, t.isMV914 ? "" : t.album].filter { !$0.isEmpty }.joined(separator: " · "))   // 973 MV 副题不显假专辑「MV」
             // 1.23.382 背景是放大海报（可能偏亮），歌手字提亮保对比（原 secondary 在亮海报上发灰）
             .font(.system(size: 17)).foregroundStyle(Color.white.opacity(0.78)).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .shadow(color: old727 ? .black.opacity(0.45) : .clear, radius: old727 ? 6 : 0, y: 1)   // 730 歌手同上
             .padding(.horizontal, 24).padding(.top, 5)
         if let e = player.error {
-            Text(e).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24)
+            HStack(spacing: 10) {
+                Text(e).font(.footnote).foregroundStyle(.red).lineLimit(2)
+                Spacer(minLength: 0)
+                // 973 错误行明说可重试（原只有播放键能重试，看不出是重试入口）
+                Button("重试播放") { player.toggle() }
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(height: 30)
+                    .background(Capsule().fill(.white.opacity(0.18)))
+            }
+            .padding(.horizontal, 24).padding(.top, 4)
         }
         if old727 { Spacer(minLength: 8) }
         if RadioStore.isRadio(t) {

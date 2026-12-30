@@ -279,7 +279,8 @@ struct TrackMenu550Host: View {
     private func head552(_ t: MusicTrack) -> some View {
         MusicSheetHead552(
             title: t.title.isEmpty ? "未知歌曲" : t.title,
-            subtitle: [ArtistAlias.display(t.artist), t.album]
+            // 973 MV 菜单头只显歌手：album="MV" 是类型标记，显成「歌手 · MV」像专辑名
+            subtitle: [ArtistAlias.display(t.artist), t.isMV914 ? "" : t.album]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
         ) {
             MusicCover(cover: t.cover, size: 50, corner: 10)
@@ -288,7 +289,7 @@ struct TrackMenu550Host: View {
 
     /// 652 播放页菜单头：封面 48 圆角 10 + 歌名 16/700 + 副题歌手 · 专辑 12 白55%
     private func head652(_ t: MusicTrack) -> some View {
-        let sub652 = [ArtistAlias.display(t.artist), t.album]
+        let sub652 = [ArtistAlias.display(t.artist), t.isMV914 ? "" : t.album]   // 973 MV 同上不显假专辑
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(spacing: 12) {
             MusicCover(cover: t.cover, size: 48, corner: 10)
@@ -350,7 +351,7 @@ struct TrackMenu550Host: View {
                     center.runPresenting935 { gotoArtist(item) }
                 }
             }
-            if let onGoto = item.onGoto, !isRadio(t) {
+            if let onGoto = item.onGoto, !isRadio(t), !t.isMV914 {   // 973 MV 无专辑，前往落空白页，隐藏
                 MusicSheetSep552()
                 MusicSheetRow552(title: "前往专辑", icon: "record.circle") {
                     center.runPresenting935 { onGoto(.album(t.albumKey)) }
@@ -420,10 +421,10 @@ struct TrackMenu550Host: View {
                 }
             }
         }
-        // 组 1：前往专辑 / 前往歌手
-        if item.onGoto != nil || showArtist(item) {
+        // 组 1：前往专辑 / 前往歌手（973 MV 无专辑只留前往歌手，两者皆无不建空组）
+        if (item.onGoto != nil && !t.isMV914) || showArtist(item) {
             MusicSheetGroup552(flat652: true) {
-                if let onGoto = item.onGoto, !isRadio(t) {
+                if let onGoto = item.onGoto, !isRadio(t), !t.isMV914 {
                     MusicSheetRow552(title: "前往专辑", icon: "record.circle", flat652: true) {
                         center.runPresenting935 { onGoto(.album(t.albumKey)) }
                     }
@@ -510,8 +511,10 @@ struct TrackMenu550Host: View {
                     MusicSheetSubRow552(title: "编辑标签", icon: "pencil") {
                         center.runPresenting935 { MusicEditCenter.shared.show(.track(t), white785: item.white781) }   // 785 白页行菜单进编辑弹窗白底，播放页菜单恒深
                     }
-                    MusicSheetSubRow552(title: "刮削元数据", icon: "wand.and.stars") {
-                        center.runPresenting935 { MusicEditCenter.shared.show(.scrape(t), white785: item.white781) }   // 785 同上刮削弹窗
+                    if !t.isMV914 {   // 973 MV 刮削写不进 mvs，不留假入口
+                        MusicSheetSubRow552(title: "刮削元数据", icon: "wand.and.stars") {
+                            center.runPresenting935 { MusicEditCenter.shared.show(.scrape(t), white785: item.white781) }   // 785 同上刮削弹窗
+                        }
                     }
                 }
                 MusicSheetSubRow552(title: "重新读取标签", icon: "tag") {
@@ -520,8 +523,10 @@ struct TrackMenu550Host: View {
                     }
                 }
             }
-            MusicSheetSep552(flat652: flat652)
-            kindRow552(t, flat652: flat652)
+            if !t.isMV914 {   // 973 MV 不能移到有声书（整张「MV 专辑」一起移更错），连分隔线一起藏
+                MusicSheetSep552(flat652: flat652)
+                kindRow552(t, flat652: flat652)
+            }
         }
     }
 
@@ -580,7 +585,8 @@ struct TrackMenu550Host: View {
     @ViewBuilder private func infoRows552(_ t: MusicTrack) -> some View {
         let rows: [(String, String)] = [
             ("歌手", ArtistAlias.display(t.artist)),
-            ("专辑", t.album),
+            // 973 MV 信息行不把类型标记当专辑名，明说类型
+            t.isMV914 ? ("类型", "MV") : ("专辑", t.album),
             ("年份", t.year.map { String($0) } ?? ""),
             ("曲序", t.track.map { String($0) } ?? ""),
             ("时长", t.duration.map { MusicTime.text($0) } ?? ""),

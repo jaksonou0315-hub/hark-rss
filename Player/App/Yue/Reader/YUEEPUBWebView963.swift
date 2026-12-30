@@ -68,6 +68,12 @@ struct YUEEPUBWebView: UIViewRepresentable {
             swipe936.cancelsTouchesInView = false
             wv.addGestureRecognizer(swipe936)
         }
+        // 968 章界滑动兜底：pan 在 began 同步记原生 offset，ended 按位移判定，
+        // 不走异步 JS（回弹后 scrollX 已变，atStart 判定失效是滑不回上一章根因）
+        let pan968 = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan968(_:)))
+        pan968.delegate = context.coordinator
+        pan968.cancelsTouchesInView = false
+        wv.addGestureRecognizer(pan968)
         return wv
     }
 
@@ -223,6 +229,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
         private var pendingAnchor937: String?
         private var nonSpine937 = false       // 937 当前是非 spine 页（脚注等），不写进度/不换章
         private var loadSeq937 = 0            // 937 后台繁简副本生成序号，过期结果不加载
+        private var loading968 = false        // 968 换章加载中（旧页还在屏上）不响应章界滑动，防连跳
 
         init(_ p: YUEEPUBWebView) { parent = p }
 
@@ -257,6 +264,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
             pendingFind = parent.findText
             pendingAnchor937 = parent.anchor937
             loadedChapter = chapter
+            loading968 = true   // 968 新章真正显示（didFinish）前章界滑动不生效
             loadedConversion = parent.conversion
             nonSpine937 = false
             loadSeq937 += 1
@@ -366,6 +374,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            loading968 = false   // 968
             parent.onLoadError("")   // 936 加载成功清失败态（空串=无错误，见下处理）
             if !nonSpine937 { parent.onLoadSuccess941(loadedChapter) }   // 941 go 事务落账
             let ratio = pendingRatio
@@ -413,6 +422,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
         /// 941 非 spine 页加载失败回正文并明说（原弹加载失败层且「返回
         /// 正文」被它盖住，进退两难）；spine 章失败交父层回滚/明说
         private func fail941(_ error: Error) {
+            loading968 = false   // 968 失败层有出口，不再靠滑动换章
             if nonSpine937 {
                 nonSpine937 = false
                 parent.onNonSpine937(false)
@@ -423,6 +433,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
             }
         }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            loading968 = false   // 968
             parent.onLoadError("阅读器进程已终止，请关闭后重新打开这本书。")
         }
 
@@ -442,13 +453,82 @@ struct YUEEPUBWebView: UIViewRepresentable {
             }
         }
 
+        private var panStart968: (atStart: Bool, atEnd: Bool)?
+        private var panPoint968: CGPoint = .zero
+        private var lastJump968: Date = .distantPast
+
+        private func edge968() -> (atStart: Bool, atEnd: Bool) {
+            guard let sv = webView?.scrollView else { return (false, false) }
+            // 968 滚动模式 contentInsetAdjustmentBehavior=.always：静止 offset 是
+            // -adjustedContentInset（刘海屏约 -59），原 <=2 判定在已滚下几十 pt 时
+            // 仍报章首，拉回顶部就误跳上一章。按真实可滚范围判定。
+            let ins = sv.adjustedContentInset
+            if parent.style.paged {
+                let minX = -ins.left
+                let maxX = max(minX, sv.contentSize.width - sv.bounds.width + ins.right)
+                return (sv.contentOffset.x <= minX + 2, sv.contentOffset.x >= maxX - 2)
+            }
+            let minY = -ins.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + ins.bottom)
+            return (sv.contentOffset.y <= minY + 2, sv.contentOffset.y >= maxY - 2)
+        }
+
+        /// 968 章界跳转统一出口：快滑时 swipe 与 pan 同一触摸都会触发（原一次跳两章），
+        /// 0.7 秒内同向/反向重复跳转只认第一次；换章加载中旧页滑动不跳。
+        private func jumpChapter968(_ dir: Int) {
+            guard !nonSpine937, !loading968 else { return }
+            let now = Date()
+            guard now.timeIntervalSince(lastJump968) > 0.7 else { return }
+            lastJump968 = now
+            if dir < 0 { parent.onPrevChapter() }
+            else { parent.onReachEnd(loadedChapter); parent.onNextChapter() }
+        }
+
+        @objc func handlePan968(_ g: UIPanGestureRecognizer) {
+            guard !nonSpine937 else { return }
+            switch g.state {
+            case .began:
+                panStart968 = edge968()
+                if let wv = webView { panPoint968 = g.location(in: wv) }
+            case .ended:
+                defer { panStart968 = nil }
+                guard let start = panStart968, let wv = webView else { return }
+                let t = g.translation(in: wv)
+                // 968 主轴判定：斜拖/选字横移不误触发（分页认横、滚动认竖）
+                let dir: Int
+                if parent.style.paged {
+                    guard abs(t.x) > 60, abs(t.x) > abs(t.y) * 1.2 else { return }
+                    dir = t.x > 0 ? -1 : 1
+                    guard (dir < 0 ? start.atStart : start.atEnd) else { return }
+                } else {
+                    guard abs(t.y) > 60, abs(t.y) > abs(t.x) * 1.2 else { return }
+                    dir = t.y > 0 ? -1 : 1
+                    guard (dir < 0 ? start.atStart : start.atEnd) else { return }
+                }
+                // 968 起手在链接/选字上拖动（选区手柄、长按选字）不换章，同点按避让口径
+                let pt = panPoint968
+                state936(x: pt.x, y: pt.y) { [weak self] st in
+                    guard let self, st["link"] != true, st["sel"] != true else { return }
+                    self.jumpChapter968(dir)
+                }
+            case .cancelled, .failed: panStart968 = nil
+            default: break
+            }
+        }
+
         @objc func handleSwipe936(_ g: UISwipeGestureRecognizer) {
-            // 章内分页滚动由 scrollView 自己走；只在章首/章末滑动才换章（封面单页章也能滑走）
-            let dir = g.direction == .left ? 1 : -1
-            state936(x: 1, y: 1) { [weak self] st in
-                guard let self, !self.nonSpine937 else { return }   // 937 非 spine 页滑动不换章
-                if dir > 0, st["atEnd"] == true { self.parent.onReachEnd(self.loadedChapter); self.parent.onNextChapter() }
-                if dir < 0, st["atStart"] == true { self.parent.onPrevChapter() }
+            // 968 同步原生 offset 判定，不走异步 JS（选字/链接避让才异步查，边状态已同步捕获）
+            guard !nonSpine937, let wv = webView else { return }
+            let e = edge968()
+            let dir: Int
+            if g.direction == .left, e.atEnd { dir = 1 }
+            else if g.direction == .right, e.atStart { dir = -1 }
+            else { return }
+            let pt = g.location(in: wv)
+            // 快滑落点压到链接不拦（滑动不会激活链接，只拦选字拖动）
+            state936(x: pt.x, y: pt.y) { [weak self] st in
+                guard let self, st["sel"] != true else { return }
+                self.jumpChapter968(dir)
             }
         }
 
@@ -467,7 +547,7 @@ struct YUEEPUBWebView: UIViewRepresentable {
         private func turn936(_ dir: Int) {
             let fallback963: String = dir < 0 ? "prev" : "next"
             webView?.evaluateJavaScript("window.__yueTurn936 ? window.__yueTurn936(\(dir)) : '\(fallback963)'") { [weak self] result, _ in
-                guard let self, !self.nonSpine937 else { return }   // 937 非 spine 页点边只滚本页，不跳章
+                guard let self, !self.nonSpine937, !self.loading968 else { return }   // 937 非 spine 页点边只滚本页，不跳章；968 加载中旧页点边不连跳
                 switch result as? String {
                 case "prev": self.parent.onPrevChapter()
                 case "next": self.parent.onReachEnd(self.loadedChapter); self.parent.onNextChapter()

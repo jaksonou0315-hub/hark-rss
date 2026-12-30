@@ -28,6 +28,7 @@ extension MusicStore {
         if let r = title.range(of: #"^\d{1,3}\s*[\.、．_\s]\s*(?=\S)"#, options: .regularExpression) { title.removeSubrange(r) }
         t.title = title.isEmpty ? f.baseName : title
         t.album = "MV"
+        t.isMV973 = true   // 973 MV 身份标记（album 哨兵保留兼容旧判定）
         t.track = nil
         t.disc = nil
         t.cover = nil
@@ -73,7 +74,8 @@ extension MusicStore {
     /// 914 MV 走音乐播放器：整列 MV 当队列（上下曲/模式/歌词/收藏同音乐），打开音乐播放页
     func playMV(_ t: MusicTrack, queue: [MusicTrack] = []) {
         guard SourceStore.shared.source(t.sourceId) != nil else { lastResult = "文件源已删除，放不了这个 MV"; return }
-        let q = queue.isEmpty ? [t] : queue
+        // 973 队列是旧列表不含点的这支时把这支放队首，不播错第一支
+        let q = queue.contains { $0.id == t.id } ? queue : [t] + queue
         MusicPlayer.shared.play(q, start: q.firstIndex { $0.id == t.id } ?? 0)
         MusicPresence.shared.showNowPlaying = true
     }
@@ -151,6 +153,9 @@ struct MusicMVTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // 973 MV 格子长按菜单挂本体：MV 页/歌手页/歌手 MV 页/搜索处处一致
+        // （原只 MV 页网格挂了，其他入口长按没反应）
+        .lockedContextMenu { TrackMenu(tracks: [mv]) }
     }
 }
 

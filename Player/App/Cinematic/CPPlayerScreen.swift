@@ -10,8 +10,6 @@ struct CPPlayerScreen: View {
     @StateObject private var vm: CPPlayerViewModel
     @ObservedObject private var subStyle888 = SubtitleStyle.shared   // 888 副字幕字号跟随样式设置，改样式即刷新
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var hsc917
-    @Environment(\.verticalSizeClass) private var vsc917
     let onNext: (PlayRequest) -> Void
 
     /// 切集 / 换内核时新页面接手，旧页面消失时不要把屏幕转回竖屏
@@ -38,6 +36,10 @@ struct CPPlayerScreen: View {
     @State private var fallbackTask820: Task<Void, Never>?    // 820 兜底延时任务，可取消（原延时无取消）
     // 820 CPWorkspaces 内部状态上提：旋转容器重建不丢
     @State private var subtitleCenterQuery820 = ""
+    // 983 缓冲中点暂停的意图闩：缓冲时引擎 isPlaying=false，vm.togglePlayback
+    // 只会再发 play（暂停不了、缓冲完照样播）。闩住后直接 engine.pause()，
+    // 中央钮改显播放图标；原生内核无 controller，靠 isPlaying 变化兜底暂停。
+    @State private var bufferPause983 = false
     @State private var nextCardDismissed917: String?      // 917 看完片尾后本集不再弹下一集卡
 
     private enum Presented820: Identifiable, Equatable {
@@ -170,6 +172,8 @@ struct CPPlayerScreen: View {
                 // 917 ATV 控制层：抽屉/更多面板打开时整体隐藏，玻璃菜单/选集标签在控制层内
                 if vm.controlsVisible && !vm.locked && vm.activePanel == nil {
                     ATVControls917(vm: vm, backStep: backStep, fwdStep: fwdStep,
+                                   bufferPause983: bufferPause983,
+                                   onToggle983: { togglePlayback983() },
                                    onClose: { close() },
                                    onMore: { vm.togglePanel(.more) })
                         .transition(.opacity)
@@ -185,9 +189,9 @@ struct CPPlayerScreen: View {
                             withAnimation { nextCardDismissed917 = vm.currentEpisode?.id }
                         })
                         // 片尾卡与控制层同 pad 判定（手机横屏不吃 iPad 指标，iPad 分屏一致）
-                        .environment(\.pm917, PM917(pad: PM917.isPad917(h: hsc917, v: vsc917)))
+                        .environment(\.pm917, PM917())
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .padding(PM917(pad: PM917.isPad917(h: hsc917, v: vsc917)).margin)
+                        .padding(PM917().margin)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
@@ -255,33 +259,59 @@ struct CPPlayerScreen: View {
                     onPiP840: { vm.togglePiP840() }
                 )
 
-                if vm.isLoading {
-                    // 933 缓冲层上移不盖中央播放/暂停键，并写明正在缓冲
-                    VStack(spacing: 8) {
-                        ProgressView().tint(.white).scaleEffect(1.2)
-                        Text("正在缓冲…").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                // 975 缓冲提示并入中央播放钮转圈（ATVControls917）；控件隐藏时只留同尺寸中央转圈钮，忙碌仍可见
+                // 983 菜单/选集开着时中央三钮被收起，原条件只看 controlsVisible
+                // 导致转圈完全看不见（忙碌不可见）；补菜单/选集判定。锁定/面板
+                // 开着时只显不点（不绕过锁、不挡面板），其余可点真暂停。
+                if vm.isLoading && !bufferPause983 && !vm.hasError
+                    && !(vm.controlsVisible && !vm.locked && vm.activePanel == nil
+                         && vm.atvMenu917 == nil && !vm.showEpisodes917) {
+                    let spinner983 = ProgressView().tint(.white).scaleEffect(1.3)
+                        .frame(width: PM917().playD, height: PM917().playD)
+                        .glass(in: Circle(), tint: .black.opacity(0.18))
+                    if vm.locked || vm.activePanel != nil {
+                        spinner983.allowsHitTesting(false)
+                    } else {
+                        Button { togglePlayback983() } label: { spinner983 }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("缓冲中，点按暂停")
                     }
-                    .padding(.horizontal, 22).padding(.vertical, 16)
-                    .glass(in: RoundedRectangle(cornerRadius: 18), tint: .black.opacity(0.18))
-                    .offset(y: -120)
-                    .allowsHitTesting(false)
                 }
 
                 if let message = vm.statusMessage {
+                    // 975 「已从…继续播放」放顶部，其余提示仍在底部
+                    let resumeTop975 = message.hasPrefix("已从 ") || message.contains("，已从 ")
+                    // 983 底距按真实底块高：竖屏多一行六钮、选集展开多一排卡，
+                    // 原固定 170 会压住钮行/集卡；锁定/面板时底块不在，不用抬高。
+                    // 顶部提示遇副字幕（同在顶部）再下移避让，不叠字。
+                    let bottomPad983: CGFloat = (vm.controlsVisible && !vm.locked && vm.activePanel == nil)
+                        ? (geometry.size.height > geometry.size.width ? 232 : 170)
+                            + (vm.showEpisodes917 ? 160 : 0)
+                        : 28
+                    let topPad983: CGFloat = (vm.controller?.secondaryLine.isEmpty == false) ? 112 : 64
                     VStack {
-                        Spacer()
+                        if !resumeTop975 { Spacer() }
                         Text(message)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(.white)
                             .multilineTextAlignment(.center)
+                            .lineLimit(2).minimumScaleFactor(0.85)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 12)
                             .glass(in: Capsule(), tint: .black.opacity(0.18))
-                            .padding(.bottom, vm.controlsVisible ? 170 : 28)
+                            .contentShape(Capsule())
+                            // 983 点按只挂胶囊本身（原挂整列）；错误提示点按
+                            // 唤出控件找关闭钮，不再点了没反应
+                            .onTapGesture {
+                                if vm.backend.errorText == nil { vm.statusMessage = nil }
+                                else { vm.showControls() }
+                            }
+                            .padding(.bottom, resumeTop975 ? 0 : bottomPad983)
+                            .padding(.top, resumeTop975 ? topPad983 : 0)
                             .padding(.horizontal, 40)
+                        if resumeTop975 { Spacer() }
                     }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .onTapGesture { vm.statusMessage = nil }
+                    .transition(.move(edge: resumeTop975 ? .top : .bottom).combined(with: .opacity))
                     .task(id: message) {
                         // Hark 的提示 2.2 秒后自动收起；播放错误一直留着（用左上角 X 关闭）
                         guard vm.backend.errorText == nil else { return }
@@ -336,7 +366,7 @@ struct CPPlayerScreen: View {
             fallbackTask820?.cancel()   // 820 兜底延时任务随页面走，不在已关页面上弹/恢复
             vm.cancelSleep840()
             vm.backend.stop()
-            if !CPPlayerScreen.switching { OrientationLock.set(.portrait, force: .portrait) }
+            if !CPPlayerScreen.switching { OrientationLock.exitFullscreen974() }   // 974 退出恢复竖屏（含重试）
         }
         .onChange(of: vm.danmaku.manualNotice933) { _, note933 in
             // 933 手动选弹幕源结果弹提示，不再后台无声（菜单/搜索页关了也看得到）
@@ -351,7 +381,17 @@ struct CPPlayerScreen: View {
         }
         // 840 更多面板状态落真实功能；打开时先读真实状态
         .onChange(of: vm.moreState840) { old, new in vm.applyMoreState840(old: old, new: new) }
-        .onChange(of: vm.hasError) { _, e in if e { vm.controlsVisible = true } }
+        .onChange(of: vm.hasError) { _, e in
+            if e { vm.controlsVisible = true; bufferPause983 = false }
+        }
+        .onChange(of: vm.isPlaying) { _, playing983 in
+            guard playing983 else { return }
+            // 983 原生内核/断流重开不理暂停意图闩：真播起来立刻暂停兜底
+            if bufferPause983 { vm.togglePlayback(); return }
+            // 983 长缓冲期间控件一直亮（自动隐藏只在播放时排），缓冲完
+            // 开播后补排自动隐藏，不再一直挂着（菜单/面板开着时内部自守）
+            if vm.controlsVisible { vm.scheduleAutoHide() }
+        }
         .onChange(of: vm.currentTime) { _, t in
             guard !didOrient, t > 0.3 else { return }
             didOrient = true
@@ -539,8 +579,8 @@ struct CPPlayerScreen: View {
                 let act = z == .center ? (dtCenter == "play" ? "play" : "none") : dtSides
                 switch act {
                 case "play":
-                    vm.togglePlayback()
-                    vm.statusMessage = vm.isPlaying ? "播放" : "暂停"
+                    togglePlayback983()
+                    vm.statusMessage = (vm.isPlaying && !bufferPause983) ? "播放" : "暂停"
                 case "seek":
                     if z == .left { vm.skip(Double(-backStep)); vm.statusMessage = "后退 \(backStep) 秒" }
                     else if z == .right { vm.skip(Double(fwdStep)); vm.statusMessage = "快进 \(fwdStep) 秒" }
@@ -614,6 +654,32 @@ struct CPPlayerScreen: View {
         longActive = false
         longLocked = false
         vm.backend.setRate(longRestore == "one" ? 1 : rateBeforeLong)
+    }
+
+    /// 983 中央钮/双击统一入口：缓冲中点按真暂停、再点真恢复。
+    /// 非缓冲走原 vm.togglePlayback 不变。
+    private func togglePlayback983() {
+        guard vm.isLoading && !vm.isPlaying && !vm.hasError else {
+            bufferPause983 = false
+            vm.togglePlayback()
+            return
+        }
+        if bufferPause983 {
+            // 恢复：controller 路径直接 engine.play（toggle 在缓冲态只会
+            // 发 play 本也对，但 isPlaying 乐观翻转会与闩打架）；原生路径
+            // toggle 即 playImmediately，照走。
+            bufferPause983 = false
+            if let c = vm.controller { c.engine.play(); vm.scheduleAutoHide() }
+            else { vm.togglePlayback() }
+        } else {
+            bufferPause983 = true
+            // MPV 置 pause 标志/VLC wantPlay=false/AV pause：缓冲完不自动播。
+            // 原生内核无 controller，靠 onChange(isPlaying) 兜底（可能短暂出声）。
+            vm.controller?.engine.pause()
+            vm.controller?.saveResumeNow()
+            vm.controlsVisible = true   // 暂停态控件常亮，同 vm.togglePlayback 暂停分支
+            if vm.backend.errorText == nil { vm.statusMessage = "已暂停" }
+        }
     }
 
     private func close() {

@@ -22,27 +22,7 @@ struct ReadOpen: Identifiable, Hashable {
     var id: String { book.id + "|\(chapter ?? -1)" }
 }
 
-/// 881 死代码删除：原 ReadingHomeView 整页全仓无挂载（grep 无 ReadingHomeView( 实例化，
-/// 阅读入口实际走 ReadingChannel790），页面本体删除；仅保留仍被引用的静态色与进度文案
-/// （ReadingSeries 在用）；其专属子页/组件一并删除（见下），改成不可实例化的命名空间。
-// 一并删除的级联死代码（全仓 grep 均无外部引用）：ReadingSwitcher、ReadingFoldersView、
-// ReadDots、ComicHeroCards、GoldProgress、GoldPressStyle、ComicCarousel、ReadingRecentGrid、
-// EbookLightScheme、EbookGridCell、EbookFilterCapsule、EbookPageHeader、
-// EbookShelfManageView、EbookRecentAllView、EbookBookDetailView。
-enum ReadingHomeView {
-    static let amber = Color(red: 0.85, green: 0.52, blue: 0.18)
-    static let gold = Color(red: 0.851, green: 0.639, blue: 0.227)     // #D9A33A
-
-    static func progressText(_ b: ReadBook, _ p: ReadProgress) -> String {
-        if b.kind == .comic {
-            var parts: [String] = []
-            if b.isSeries, b.chapters.indices.contains(p.chapterIndex(in: b)) { parts.append(ReadName.label(b.chapters[p.chapterIndex(in: b)].title, series: b.title)) }
-            if p.pages > 0 { parts.append("第\(p.page + 1)/\(p.pages)页") }
-            return parts.isEmpty ? "\(Int(p.percent * 100))%" : parts.joined(separator: " · ")
-        }
-        return "已读 \(Int((p.percent * 100).rounded()))%"
-    }
-}
+// 969 ReadingSeries 删除后 ReadingHomeView 静态色/进度文案命名空间全仓零引用，一并删。
 
 /// 封面：阅读自己的封面缓存
 struct ReadingCoverView: View {
@@ -188,7 +168,7 @@ struct EbookCreamBackground: View {
                     // 978 iPad 宽屏不按整宽放大原图（同漫画纸 927）：图宽封顶
                     // 高×0.52 居中，两侧奶油兜底+边缘渐隐，图案保持手机同等
                     // 比例；手机竖屏图宽=屏宽不变
-                    let w978 = min(g.size.width, g.size.height * 0.52)
+                    let w978 = Device.isPad ? min(g.size.width, g.size.height * 0.52) : g.size.width   // 983 封顶只 iPad，手机（含横屏）整宽原样
                     Image(uiImage: ui)
                         .resizable()
                         .scaledToFill()
