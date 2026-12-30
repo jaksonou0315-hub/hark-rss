@@ -24,8 +24,8 @@ struct JingScene: View {
         return TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || layers.isEmpty)) { tl in
             let t = clock.time(at: tl.date, playing: mixer.isPlaying)
             Canvas { ctx, size in
-                // 底色：1.23.447 统一中性深海军蓝渐变，不再按声音主色染色
-                drawTint(&ctx, size)
+                // 1001 不再铺底色盖设计底：下层 JingSage.bg 深灰 #0E0F12 直接透出
+                // （入睡模式下层纯黑同理）；这里只画粒子层。
                 for (id, vol) in layers {
                     let k = (0.35 + 0.65 * vol) * strength
                     var c = ctx
@@ -37,15 +37,6 @@ struct JingScene: View {
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .animation(.easeInOut(duration: 1.2), value: layers.map { $0.0 })
-    }
-
-    /// 1.23.447 助眠场景底：中性深海军蓝（#171937 → 更深）满铺，
-    /// 不再跟随声音 tint；strength 只影响粒子层，不影响底色（切声音不跳色）。
-    private func drawTint(_ ctx: inout GraphicsContext, _ size: CGSize) {
-        let rect = CGRect(origin: .zero, size: size)
-        ctx.fill(Path(rect), with: .linearGradient(
-            Gradient(colors: [NeutralNavy447.top, NeutralNavy447.mid, NeutralNavy447.bottom]),
-            startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
     }
 }
 
@@ -457,6 +448,6 @@ enum JingSceneLayer {
 #Preview {
     let m = JingMixer()
     return JingScene().environmentObject(m)
-        .background(Color(jhex: 0x171937))
+        .background(JingSage.bg)   // 1001 预览底同设计底深灰 #0E0F12
         .onAppear { m.toggle(JingSound.all[0]); m.toggle(JingSound.all[4]) }
 }

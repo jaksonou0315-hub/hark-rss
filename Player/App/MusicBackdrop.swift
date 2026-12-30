@@ -19,10 +19,18 @@ enum MusicBGStyle: String {
     static func albumCover() -> String? { nil }
 }
 
-/// 影视页面背景：中性深海军蓝（TimeMeshBackground）
+/// 影视页面背景兜底（1001）：无海报/引擎无帧时中性深灰→近黑渐变，
+/// 不再海军蓝（原 TimeMeshBackground/MusicNavyBackdrop，音乐等其他
+/// 通道不走这里、不受影响）。主页/详情/品牌/分类页与 942 五 sheet
+/// 全经 VideoSharedBackdrop565/VideoPosterBackdrop566 露这一层。
 struct VideoBackdrop: View {
     init() { RandomBG.migrate() }
-    var body: some View { TimeMeshBackground() }
+    var body: some View {
+        NeutralGray1001.gradient
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
 
 /// 1.23.447 静态中性深海军蓝背景：根垫底 / sheet / 播放队列与音乐浏览页统一

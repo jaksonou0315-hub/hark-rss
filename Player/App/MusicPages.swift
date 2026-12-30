@@ -3365,6 +3365,8 @@ struct MorphPress: ButtonStyle {
 struct M3VolumeBar: View {
     var tint: UIColor? = nil
     var plain656 = false   // 656 播放页照完整代码白色 Slider（默认关，其余调用 M3 样式不变）
+    var round1017 = false   // 1017 有声书666版音量：自绘小圆thumb（系统Slider大白椭圆），逻辑同plain656
+    var dark1018 = false    // 1018 手机有声书浅色版音量墨色轨（默认关，iPad不变）
     @State private var vol = Double(AVAudioSession.sharedInstance().outputVolume)
     @State private var drag = false
     @State private var dragEndedAt = Date.distantPast
@@ -3385,12 +3387,20 @@ struct M3VolumeBar: View {
         return find(host)
     }
     var body: some View {
-        if plain656 {
-            Slider(value: Binding(get: { vol }, set: { vol = $0; apply($0) }), in: 0...1) { editing in
-                drag = editing
-                if !editing { dragEndedAt = Date() }
+        if plain656 || round1017 {
+            Group {
+                if round1017 {
+                    RoundSlider1017(fraction: vol, enabled: !unavailable, dark1018: dark1018,
+                                    onScrub: { vol = $0; apply($0) },
+                                    onCommit: { dragEndedAt = Date() })
+                } else {
+                    Slider(value: Binding(get: { vol }, set: { vol = $0; apply($0) }), in: 0...1) { editing in
+                        drag = editing
+                        if !editing { dragEndedAt = Date() }
+                    }
+                    .tint(Color.white)
+                }
             }
-            .tint(Color.white)
             .disabled(unavailable)   // 851 失效时禁用，thumb 不停在假位置
             .opacity(unavailable ? 0.4 : 1)
             .frame(height: 34)

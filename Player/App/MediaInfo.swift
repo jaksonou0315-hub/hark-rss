@@ -232,6 +232,17 @@ struct MediaInfoCards: View {
     let file: LibraryFile
     var runtimeMin: Int? = nil          // TMDB 片长，用来估算码率
     @ObservedObject private var store = MediaInfoStore.shared
+    @Environment(\.horizontalSizeClass) private var hSize1004   // 1004 iPad regular 卡宽闸门
+
+    /// 1004 卡宽：原固定 270，iPad 竖屏三卡 270×3+间距24+边距40=874>834，
+    /// 第三张被切一半（横滚设计能滑，但看着像误切）。iPad regular 按内容列
+    /// 宽（封顶 1120，同详情页 978）均分收窄到整排刚好放下（竖屏≈256）；
+    /// 手机与分屏窄窗原 270 横滚不变。
+    private func cardWidth1004(count: Int) -> CGFloat {
+        guard Device.isPad, hSize1004 == .regular, count > 1 else { return 270 }
+        let contentW = min(Device.windowSize.width, 1120)
+        return min(270, (contentW - 40 - 12 * CGFloat(count - 1)) / CGFloat(count))
+    }
 
     private func bitrate(_ m: MediaInfo) -> String {
         guard m.size > 0, let rt = runtimeMin, rt > 0 else { return "" }
@@ -242,6 +253,8 @@ struct MediaInfoCards: View {
 
     var body: some View {
         let m = store.info(file)
+        let cardCount1004 = 1 + (m.audios.isEmpty ? 0 : 1) + ((!m.subs.isEmpty || store.isProbing(file.id)) ? 1 : 0)
+        let cardW1004 = cardWidth1004(count: cardCount1004)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("媒体信息").font(.title2.bold())
@@ -251,7 +264,7 @@ struct MediaInfoCards: View {
             .padding(.horizontal, 20)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
-                    card("视频", "film") {
+                    card("视频", "film", width1004: cardW1004) {
                         row("色彩范围", m.colorRange)
                         row("文件大小", m.size > 0 ? ByteCountFormatter.string(fromByteCount: m.size, countStyle: .file) : "")
                         row("编码", m.codec)
@@ -262,7 +275,7 @@ struct MediaInfoCards: View {
                     }
                     // 1.23.39：没有音频 / 字幕信息就不显示空卡
                     if !m.audios.isEmpty {
-                        card(m.audios.count > 1 ? "音频（\(m.audios.count) 条音轨）" : "音频", "music.note") {
+                        card(m.audios.count > 1 ? "音频（\(m.audios.count) 条音轨）" : "音频", "music.note", width1004: cardW1004) {
                             ForEach(Array(m.audios.enumerated()), id: \.offset) { i, a in
                                 if m.audios.count > 1 {
                                     Text("音轨 \(i + 1)" + (a.language.isEmpty ? "" : " · \(a.language)")).font(.footnote.bold()).padding(.top, i == 0 ? 0 : 6)
@@ -276,7 +289,7 @@ struct MediaInfoCards: View {
                         }
                     }
                     if !m.subs.isEmpty || store.isProbing(file.id) {
-                    card(m.subs.isEmpty ? "字幕" : "字幕（\(m.subs.count)）", "captions.bubble") {
+                    card(m.subs.isEmpty ? "字幕" : "字幕（\(m.subs.count)）", "captions.bubble", width1004: cardW1004) {
                         if m.subs.isEmpty {
                             Text(m.probed ? "没有字幕" : "读取中…").font(.subheadline).foregroundStyle(.white.opacity(0.6))
                         }
@@ -300,14 +313,14 @@ struct MediaInfoCards: View {
         .task(id: file.id) { await store.probe(file) }
     }
 
-    private func card<C: View>(_ title: String, _ icon: String, @ViewBuilder _ content: () -> C) -> some View {
+    private func card<C: View>(_ title: String, _ icon: String, width1004: CGFloat = 270, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: icon).font(.headline)
             VStack(alignment: .leading, spacing: 7) { content() }
             Spacer(minLength: 0)
         }
         .padding(16)
-        .frame(width: 270, alignment: .topLeading)
+        .frame(width: width1004, alignment: .topLeading)
         .frame(minHeight: 120, alignment: .topLeading)
         .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }

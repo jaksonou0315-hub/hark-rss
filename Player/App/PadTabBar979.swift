@@ -95,6 +95,18 @@ struct PadBottomBar979: View {
 
     private let titles979 = ["媒体库", "直播", "来源", "设置"]
 
+    /// 1002 菜单栏看不清（用户 iPad 影视截图：清玻璃胶囊压海报，
+    /// 「来源」被海报颜色吞掉）：玻璃后垫实衬底——白字深页垫黑 58%、
+    /// 深字浅页垫白 72%，任何海报/内容滚到栏下标签都读得清。
+    /// 衬底在玻璃之后（background 在 glass 外层），玻璃边光保留；
+    /// 尺寸/标签/选中口径 979 不变。本组件只在 iPad regular 出现，
+    /// 共用处同批受益：根层四 tab+搜索、846 壳（阅读/Jing）。
+    private var backing1002: Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(fg).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (r + g + b) / 3 > 0.5 ? Color.black.opacity(0.58) : Color.white.opacity(0.72)
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 2) {
@@ -104,6 +116,8 @@ struct PadBottomBar979: View {
             }
             .padding(4)
             .glass(in: Capsule(), interactive: false)   // 846 玻璃只作背景不吞点按
+            .background(Capsule().fill(backing1002))   // 1002 实衬底垫玻璃后，压海报也看得清
+            .shadow(color: .black.opacity(0.25), radius: 12, y: 4)   // 1002 与海报拉开层次
 
             Button {
                 withAnimation(.snappy(duration: 0.25)) { onSelect(4) }
@@ -119,6 +133,8 @@ struct PadBottomBar979: View {
             }
             .buttonStyle(.plain)
             .glass(in: Circle(), interactive: false)
+            .background(Circle().fill(backing1002))   // 1002 搜索圆同胶囊实衬底
+            .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
             .accessibilityLabel("搜索")
             .accessibilityAddTraits(selection == 4 ? [.isSelected] : [])
         }

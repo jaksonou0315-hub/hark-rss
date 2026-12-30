@@ -105,7 +105,7 @@ struct MYZPersonView: View {
             .allowsHitTesting(false)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ReadingHeroImage(url: hero.map { Store.cover($0.id) }, placeholder: NeutralNavy447.mid, version: hero?.coverVersion ?? 0)
+                    ReadingHeroImage(url: hero.map { Store.cover($0.id) }, placeholder: Color(white: 0.85), version: hero?.coverVersion ?? 0)
                         .containerRelativeFrame(.horizontal)
                         .frame(height: heroH)
                         .clipped()

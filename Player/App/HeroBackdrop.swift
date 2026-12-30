@@ -101,7 +101,8 @@ extension View {
     /// 942 影视弹窗统一（选集预览口径）：海报模糊底（566 引擎，poster 为 nil 用主页共用引擎
     /// 当前海报色）+ 暗罩渐变，分组卡白 7.5%（glassRows 走 isSheetGlass787 分支）圆角随
     /// 系统分组、分隔白 10%、边距 16；主字 15（ATV 菜单 917 条目字）、行高至少 48、字号锁定。
-    /// 取代旧 glassPage 海军蓝 #171937 底 + 逐行大玻璃行。
+    /// 取代旧 glassPage 海军蓝 #171937 底 + 逐行大玻璃行；
+    /// 1001 无海报时兜底为 VideoBackdrop 中性深灰，不再露海军蓝。
     func videoSheet942(poster: URL? = nil) -> some View {
         scrollContentBackground(.hidden)
             .background {

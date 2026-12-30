@@ -644,6 +644,14 @@ struct MusicHomeView: View {
                     Color.white.ignoresSafeArea().transition(.opacity)
                 } else if kind == .music && !radio && !podcast && !channelOn {
                     MusicUnifiedBackdrop().transition(.opacity)
+                } else if podcast {
+                    // 1000 根垫底按频道同色：原海军蓝 MusicBackdrop 在播客/电台/有声书
+                    // 顶部露成色条，改各频道背景基色，滑动间隙也不露海军蓝
+                    PodAddTheme.bg.ignoresSafeArea().transition(.opacity)
+                } else if radio {
+                    Color(red: 0.10, green: 0.06, blue: 0.04).ignoresSafeArea().transition(.opacity)
+                } else if bookPage {
+                    Color.black.ignoresSafeArea().transition(.opacity)
                 } else {
                     MusicBackdrop().transition(.opacity)
                 }
@@ -1244,18 +1252,19 @@ struct MusicHomeView: View {
             if abs(w - barW) > 0.5 { barW = w }
         }
         // 1.23.273 有声书背景只铺在有声书这一页后面，跟着页面左右滑（整屏，含顶部胶囊 / 导航栏后面）
-        // 970 clipped 必须在 ignoresSafeArea 之后：原直接 clipped 把背景内部
-        // ignoresSafeArea 的顶/底延伸一并裁掉，电台/播客/有声书在导航栏与底栏
-        // 后面露出色块接缝。先扩到全屏再裁，只裁横向滑移的模糊溢出。
-        .background { MusicChannelBookBackdrop(index: bookIndex).ignoresSafeArea().clipped() }
+        // 1000 clipped 全删：970 的 ignoresSafeArea().clipped() 实测把背景裁回
+        // channelBody 帧（导航栏以下），顶部状态栏+胶囊后露根部海军蓝垫底成色条
+        // （iPad 截图实证有声书/电台/播客三页，手机同理）。不裁，背景整屏铺到
+        // 状态栏与底栏后；横向滑移溢出由窗口边界自然裁。
+        .background { MusicChannelBookBackdrop(index: bookIndex).ignoresSafeArea() }
         // 1.23.279 电台：蓝湖整屏铺在电台这一页后面（含顶部胶囊 / 导航栏），跟着页面滑，和下面内容是同一张图
-        .background { RadioChannelBackdrop(index: radioIndex).ignoresSafeArea().clipped() }
+        .background { RadioChannelBackdrop(index: radioIndex).ignoresSafeArea() }   // 1000 去 clipped，背景到屏顶
         // 1.23.401 播客奶油背景整屏铺到顶部，去掉顶部深色颜色块（通道按钮结构不变）
-        .background { PodcastChannelBackdrop(index: podcastIndex).ignoresSafeArea().clipped() }
+        .background { PodcastChannelBackdrop(index: podcastIndex).ignoresSafeArea() }   // 1000 去 clipped，背景到屏顶
         // 1.23.361 音乐通道全部标签与主页统一毛玻璃放大专辑背景，跟着分页滑
         // 1.23.390 歌手页背景换歌手图 + 播放页标准（放大轻中度模糊 + 晕开），其他标签主页随机封面照旧
         .background { MusicHomeChannelBackdrop(index: musicIndex, on: true,
-                                               artistCover: kind == .music && tab == 1 && q.isEmpty ? artistBgCover : nil).ignoresSafeArea().clipped() }
+                                               artistCover: kind == .music && tab == 1 && q.isEmpty ? artistBgCover : nil).ignoresSafeArea() }   // 1000 去 clipped 同上
         .onAppear {
             if pageID == nil {
                 pageGuard.begin(cur)        // 首次布局时 scrollPosition 可能先报第一页，不能把选中改过去

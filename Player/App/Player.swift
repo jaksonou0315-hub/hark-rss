@@ -731,12 +731,6 @@ final class PlayerController: NSObject, ObservableObject {
                          request: PlayRequest(source: r.source, file: f, siblings: r.siblings), episode904: i + 1)
         }
     }()
-    var prevRequest: PlayRequest? {
-        guard let i = episodes.firstIndex(where: { $0.current }), i > 0 else { return nil }
-        return episodes[i - 1].request
-    }
-    func playPrev() { if let p = prevRequest, let f = onNext { f(p) } }
-
     func playNext() {
         guard let n = nextRequest, let f = onNext else { showToast888("没有下一集了"); return }
         if let k = playable?.resumeKey { Resume.clear(k) }

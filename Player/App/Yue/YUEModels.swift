@@ -662,7 +662,7 @@ enum YUEReaderTheme: String, CaseIterable, Identifiable {
 }
 
 enum YUEReadMode: String, CaseIterable, Identifiable {
-    case page = "翻页", scroll = "滚动"
+    case page = "翻页", curl = "卷页", scroll = "滚动"  // 999 Page Curl 卷页
     var id: String { rawValue }
 }
 

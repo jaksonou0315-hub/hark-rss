@@ -183,6 +183,11 @@ struct DetailView: View {
     @State private var shown = false
     @State private var heroScroll = DetailHeroScroll()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var hSize1004   // 1004 iPad regular 左右版式闸门
+
+    /// 1004 只 iPad regular 走左右版式（用户预览 v2 定版）；手机与
+    /// iPad 分屏窄窗（compact）原上下版式一行不动。
+    private var padDetail1004: Bool { Device.isPad && hSize1004 == .regular }
 
     private var item: LibraryItem? { library.item(library.resolve(itemId)) }
 
@@ -193,9 +198,10 @@ struct DetailView: View {
                 if let item {
                     ScrollView {
                         VStack(spacing: 0) {
-                            hero(item, width: geo.size.width, height: Device.isPad ? max(420, min(geo.size.width * 0.56, geo.size.height * 0.72)) : max(520, geo.size.height * 0.72))
+                            hero(item, width: geo.size.width, height: heroHeight1004(geo.size))
                             VStack(alignment: .leading, spacing: 26) {
-                                actionRow(item).staggerIn(shown, 3, reduceMotion)
+                                // 1004 iPad regular 三图标已移进 hero 右组，海报下不再重复一排
+                                if !padDetail1004 { actionRow(item).staggerIn(shown, 3, reduceMotion) }
                                 overview(item).staggerIn(shown, 4, reduceMotion)
                                 Group {
                                     if item.isTV { episodes(item) } else if item.files.count > 1 { versions(item) }
@@ -352,11 +358,36 @@ struct DetailView: View {
         VideoPosterBackdrop566(url: mainPosterURL567)
     }
 
+    /// 1004 hero 高：iPad regular 横屏约 45% 屏高、竖屏约 30%（预览 v2，
+    /// 11 寸横 1194×834≈375pt、竖 834×1194≈358pt）；原 iPad
+    /// max(420,min(w*0.56,h*0.72)) 横≈600pt/竖≈467pt。手机与分屏窄窗原公式。
+    private func heroHeight1004(_ size: CGSize) -> CGFloat {
+        if padDetail1004 {
+            let screenH = Device.windowSize.height
+            return max(300, screenH * (size.width > size.height ? 0.45 : 0.30))
+        }
+        return Device.isPad ? max(420, min(size.width * 0.56, size.height * 0.72)) : max(520, size.height * 0.72)
+    }
+
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
             DetailHeroLayer(scroll: heroScroll, height: height, depth: 1) {
             Group {
-                if Device.isPad, let b = item.backdrop {
+                if padDetail1004 {
+                    // 1004 同 1003 口径：同图模糊 38+黑25% 铺满填两侧，清晰图 fit
+                    // 完整露出不裁头不拉伸；无 backdrop 退竖版 poster 同样不裁。
+                    let u = item.backdrop ?? details?.backdrop ?? item.poster
+                    ZStack {
+                        PosterImage(url: u, title: "")
+                            .frame(width: width, height: height)
+                            .clipped()
+                            .blur(radius: 38)
+                            .overlay(Color.black.opacity(0.25))
+                        PosterImage(url: u, title: "", fit1003: true)
+                            .frame(width: width, height: height)
+                            .clipped()
+                    }
+                } else if Device.isPad, let b = item.backdrop {
                     PosterImage(url: b, title: "")      // iPad: wide backdrop, a 2:3 poster would be cropped to a strip
                 } else if let img = tone.image {
                     Image(uiImage: img).resizable().scaledToFill()
@@ -375,6 +406,9 @@ struct DetailView: View {
             }
 
             DetailHeroLayer(scroll: heroScroll, height: height, depth: 0) {
+            if padDetail1004 {
+                heroPadRow1004(item, width: width)
+            } else {
             VStack(spacing: 10) {
                 // 1.23.39：标题区固定高度（标题图 / 文字都一样高），换成标题图时下面的内容不跳
                 Group {
@@ -408,19 +442,79 @@ struct DetailView: View {
             .padding(.bottom, 4)
             .frame(maxWidth: 1120)   // 978 hero 图全宽不变，标题/播放钮列封顶 1120 居中（iPad 播放钮不再拉满 ~1300）
             }
+            }
         }
         .frame(width: width, height: height)
     }
 
-    private func titleText(_ item: LibraryItem) -> some View {
+    /// 1004 iPad regular 左右版式（预览 v2）：左片名 logo/标题+元信息+集数，
+    /// 右播放胶囊+收藏/想看/已观看三图标，两组底边距海报下边缘 22 锚底。
+    /// 数值照预览：片名横38/竖36、元信息13、播放胶囊横280×48/竖260×48字16、
+    /// 三图标直径44。功能与手机同一套（playMain/markButton 原样复用）。
+    private func heroPadRow1004(_ item: LibraryItem, width: CGFloat) -> some View {
+        let landscape = width > Device.windowSize.height
+        let capsuleW: CGFloat = landscape ? 280 : 260
+        return HStack(alignment: .bottom, spacing: 24) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let logo = item.logo ?? details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
+                    LogoImage(url: logo)
+                        .frame(maxWidth: landscape ? 340 : 300, maxHeight: 64, alignment: .leading)
+                        .shadow(color: .black.opacity(0.35), radius: 6)
+                } else {
+                    titleText(item, size1004: landscape ? 38 : 36)
+                }
+                metaLine(item, pad1004: true)
+                if let sub = countLine(item) {
+                    Text(sub).font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
+                        .shadow(color: .black.opacity(0.4), radius: 3)
+                }
+            }
+            .staggerIn(shown, 0, reduceMotion)
+            Spacer(minLength: 0)
+            VStack(alignment: .center, spacing: 12) {
+                if let f = firstPlayable(item) {
+                    Button { playMain(f, item) } label: {
+                        Label(resumeLabel(item, f), systemImage: "play.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                            .frame(width: capsuleW, height: 48)
+                            .background(.white.opacity(0.92), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                HStack(spacing: 0) {
+                    markButton(item, \.favorites, on: "heart.fill", off: "heart")
+                        .background(Circle().fill(Color.black.opacity(0.35)))
+                    Spacer(minLength: 0)
+                    markButton(item, \.watchlist, on: "text.badge.checkmark", off: "text.badge.plus")
+                        .background(Circle().fill(Color.black.opacity(0.35)))
+                    Spacer(minLength: 0)
+                    markButton(item, \.watched, on: "flag.fill", off: "flag")
+                        .background(Circle().fill(Color.black.opacity(0.35)))
+                }
+                .font(.system(size: 20))
+                .frame(width: capsuleW)
+            }
+            .staggerIn(shown, 2, reduceMotion)
+        }
+        .padding(.horizontal, landscape ? 48 : 28)
+        .padding(.bottom, 22)
+    }
+
+    /// size1004 非 nil = iPad regular 左组标题（左对齐、横38/竖36）；
+    /// nil = 手机原样（34 居中、左右 padding 24）。
+    private func titleText(_ item: LibraryItem, size1004: CGFloat? = nil) -> some View {
         Text(details?.title.isEmpty == false ? details!.title : item.title)
-            .font(.system(size: 34, weight: .heavy))
-            .multilineTextAlignment(.center).lineLimit(2)
-            .padding(.horizontal, 24)
+            .font(.system(size: size1004 ?? 34, weight: .heavy))
+            .multilineTextAlignment(size1004 == nil ? .center : .leading).lineLimit(2)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, size1004 == nil ? 24 : 0)
             .shadow(color: .black.opacity(0.5), radius: 6)
     }
 
-    private func metaLine(_ item: LibraryItem) -> some View {
+    /// pad1004 = iPad regular 左组元信息（13pt、无左右 padding）；默认手机原样。
+    private func metaLine(_ item: LibraryItem, pad1004: Bool = false) -> some View {
         var parts: [String] = []
         if let d = details?.date { parts.append(d) } else if let y = item.year { parts.append(String(y)) }
         if let c = details?.countries, !c.isEmpty { parts.append(c.joined(separator: ",")) }
@@ -440,9 +534,9 @@ struct DetailView: View {
                 Text(p)
             }
         }
-        .font(.subheadline.weight(.semibold))
+        .font(pad1004 ? .system(size: 13, weight: .semibold) : .subheadline.weight(.semibold))
         .lineLimit(1).minimumScaleFactor(0.7)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, pad1004 ? 0 : 20)
         .shadow(color: .black.opacity(0.4), radius: 3)
     }
 
@@ -962,7 +1056,9 @@ struct DetailView: View {
             Button { dismiss() } label: {
                 Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 44, height: 44)
             }
-            .glass(in: Circle(), interactive: true).accessibilityLabel("返回")
+            .glass(in: Circle(), interactive: true)
+            .background { if padDetail1004 { Circle().fill(Color.black.opacity(0.58)) } }   // 1004 同 1002 口径，压海报看得清
+            .accessibilityLabel("返回")
             Spacer()
             LockedMenu {
                 // 1.23.50 菜单统一顺序：版本播放 → 观看状态 → 整理 → 扫描 → 下载·分享 → 移除（红色最后）
@@ -1016,7 +1112,9 @@ struct DetailView: View {
             } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(width: 44, height: 44)
             }
-            .glass(in: Circle(), interactive: true).accessibilityLabel("更多")
+            .glass(in: Circle(), interactive: true)
+            .background { if padDetail1004 { Circle().fill(Color.black.opacity(0.58)) } }   // 1004 同 1002 口径，压海报看得清
+            .accessibilityLabel("更多")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)

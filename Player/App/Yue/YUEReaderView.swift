@@ -128,6 +128,10 @@ struct YUEReaderView: View {
     @State private var paginateTask990: Task<Void, Never>?
     @State private var pendingPage990: YUEPendingPage990? = nil
     @State private var truncated990 = false                  // M12 分页截断明说，不静默丢后文
+    // 999 Page Curl：卷页进度/方向/动画中（图层变换，不重排版）
+    @State private var curlProgress999: CGFloat = 0
+    @State private var curlDir999 = 0          // 1 下一页卷走，-1 上一页卷入，0 静止
+    @State private var curlBusy999 = false
     @FocusState private var focused: Bool
     @StateObject private var narrator = YUENarrator()
 
@@ -172,7 +176,7 @@ struct YUEReaderView: View {
                 theme.bg.ignoresSafeArea()
 
                 Group {
-                    if mode == .page { pageReader } else { scrollReader }
+                    if mode == .scroll { scrollReader } else if mode == .curl { curlReader999 } else { pageReader }
                 }
                 .padding(.horizontal, hInset)
                 .padding(.top, 44).padding(.bottom, 36)
@@ -215,7 +219,7 @@ struct YUEReaderView: View {
                 }
 
                 // 990 M12 分页截断明说（原 paginate 5000 页保险静默丢后文）；点按切滚动读完
-                if truncated990 && mode == .page && !chrome {
+                if truncated990 && mode != .scroll && !chrome {
                     VStack {
                         Spacer()
                         Button { mode = .scroll } label: {
@@ -397,8 +401,148 @@ struct YUEReaderView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+
+    // MARK: 999 Page Curl 卷页（iBooks 式）：拖动卷边跟手、背面透下一页、松手完成/回弹
+    // 图层变换实现：下层=目标页，当前页平面部分裁剪，卷起部分镜像作纸背+渐变阴影；不重排版。
+    private var canCurlNext999: Bool { basePage + 1 < pages.count || chapter + 1 < book.chapters.count }
+    private var canCurlPrev999: Bool { basePage > 0 || chapter > 0 }
+
+    private var curlReader999: some View {
+        GeometryReader { g in
+            let w = max(g.size.width, 1), h = max(g.size.height, 1)
+            let p = min(max(curlProgress999, 0), 1)
+            ZStack(alignment: .topLeading) {
+                theme.bg
+                if curlDir999 == 0 {
+                    pageText(basePage)
+                } else if curlDir999 > 0 {
+                    // 下层：下一页（章界时下一章未分页，先显章名页，卷完落真页）
+                    if basePage + 1 < pages.count { pageText(basePage + 1) } else { curlChapterCard999(chapter + 1) }
+                    // 当前页未卷起的平面部分
+                    pageText(basePage).background(theme.bg)
+                        .mask(alignment: .leading) { Rectangle().frame(width: w * (1 - p)) }
+                    // 纸背：当前页镜像，贴在折线右侧，宽随进度长
+                    pageText(basePage).background(theme.bg)
+                        .scaleEffect(x: -1, y: 1)
+                        .frame(width: w, height: h, alignment: .topLeading)
+                        .mask(alignment: .leading) { Rectangle().frame(width: w * p) }
+                        .offset(x: w * (1 - p))
+                        .overlay(alignment: .leading) {
+                            LinearGradient(colors: [.black.opacity(0.28), .black.opacity(0.05), .clear],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .frame(width: w * p).offset(x: w * (1 - p))
+                        }
+                    // 折线阴影落到下层页
+                    LinearGradient(colors: [.black.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 26).offset(x: w * (1 - p))
+                } else {
+                    // 上一页卷入：下层当前页，卷入页平面部分在左，纸背在折线左侧
+                    pageText(basePage)
+                    Group {
+                        if basePage > 0 { pageText(basePage - 1) } else { curlChapterCard999(chapter - 1) }
+                    }
+                    .background(theme.bg)
+                    .mask(alignment: .leading) { Rectangle().frame(width: w * p) }
+                    pageText(basePage).background(theme.bg)
+                        .scaleEffect(x: -1, y: 1)
+                        .frame(width: w, height: h, alignment: .topLeading)
+                        .mask(alignment: .trailing) { Rectangle().frame(width: w * (1 - p)) }
+                        // 纸背区 [w*p, w]：镜像层右部即纸背，无需位移
+                        .overlay(alignment: .leading) {
+                            LinearGradient(colors: [.clear, .black.opacity(0.05), .black.opacity(0.28)],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .frame(width: w * (1 - p)).offset(x: w * p)
+                        }
+                    LinearGradient(colors: [.clear, .black.opacity(0.22)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 26).offset(x: w * p - 26)
+                }
+            }
+            .frame(width: w, height: h)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                SpatialTapGesture().onEnded { t in
+                    guard Date.now.timeIntervalSince(lastLongPress990) > 0.6, !curlBusy999 else { return }
+                    lastActive937 = .now
+                    if chrome { chrome = false; return }
+                    if t.location.x < w / 3 { prev() }
+                    else if t.location.x > w * 2 / 3 { next() }
+                    else { chrome = true }
+                }
+            )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 14)
+                    .onChanged { v in
+                        guard !chrome, !curlBusy999, selecting == nil,
+                              abs(v.translation.width) > abs(v.translation.height) * 1.4 else { return }
+                        if curlDir999 == 0 {
+                            if v.translation.width < 0, canCurlNext999 { curlDir999 = 1 }
+                            else if v.translation.width > 0, canCurlPrev999 { curlDir999 = -1 }
+                            else { return }
+                            lastActive937 = .now
+                        }
+                        let d = curlDir999 > 0 ? -v.translation.width : v.translation.width
+                        curlProgress999 = min(max(d / w, 0), 1)
+                    }
+                    .onEnded { v in
+                        guard curlDir999 != 0, !curlBusy999 else { return }
+                        let predicted = curlDir999 > 0 ? -v.predictedEndTranslation.width : v.predictedEndTranslation.width
+                        if curlProgress999 > 0.25 || predicted > w * 0.55 {
+                            curlFinish999(commit: true)
+                        } else {
+                            curlFinish999(commit: false)   // 回弹
+                        }
+                    }
+            )
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.45).onEnded { _ in beginSelection() }
+            )
+        }
+        .onChange(of: page) { _, _ in save() }
+    }
+
+    private func curlChapterCard999(_ c: Int) -> some View {
+        VStack {
+            Spacer()
+            Text(book.chapters.indices.contains(c) ? book.chapters[c].displayTitle491 : "")
+                .font(font.font(fontSize + 4).weight(.semibold)).foregroundStyle(theme.fg.opacity(0.75))
+                .multilineTextAlignment(.center).padding(.horizontal, 24)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 点按/键盘卷一页：动画走完再提交真翻页（章界/进度/读完口径全走原 next/prev 本体）
+    private func curlTurn999(_ dir: Int) {
+        guard dir > 0 ? canCurlNext999 : canCurlPrev999 else {
+            if dir > 0 { checkFinished() }
+            return
+        }
+        curlDir999 = dir; curlProgress999 = 0
+        curlFinish999(commit: true)
+    }
+
+    private func curlFinish999(commit: Bool) {
+        guard curlDir999 != 0, !curlBusy999 else { return }
+        curlBusy999 = true
+        let dir = curlDir999
+        withAnimation(.easeInOut(duration: commit ? 0.38 : 0.28)) {
+            curlProgress999 = commit ? 1 : 0
+        } completion: {
+            if commit {
+                // 提交瞬间先归零再翻页，避免新页还带着卷起图层闪一帧
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { curlDir999 = 0; curlProgress999 = 0 }
+                if dir > 0 { next() } else { prev() }   // curlDir 已 0，next/prev 不再拦截
+            } else {
+                curlDir999 = 0; curlProgress999 = 0
+            }
+            curlBusy999 = false
+        }
+    }
+
     private var footerText: String {
-        guard mode == .page else { return "\(chapter + 1) / \(book.chapters.count) 章" }
+        guard mode != .scroll else { return "\(chapter + 1) / \(book.chapters.count) 章" }
         let last = min(basePage + step, pages.count)
         let pct = Int(Double(last) / Double(max(pages.count, 1)) * 100)
         let range = spread && basePage + 1 < pages.count ? "\(basePage + 1)–\(basePage + 2)" : "\(basePage + 1)"
@@ -728,7 +872,7 @@ struct YUEReaderView: View {
 
     private func beginSelection() {
         lastLongPress990 = .now   // 990 M17 记长按时刻，松手点按守卫据此拦截
-        guard mode == .page, !chrome else { return }
+        guard mode != .scroll, !chrome else { return }
         var text = pages.indices.contains(basePage) ? pages[basePage] : ""
         if spread, pages.indices.contains(basePage + 1) { text += "\n" + pages[basePage + 1] }
         guard !text.isEmpty else { return }
@@ -795,13 +939,13 @@ struct YUEReaderView: View {
         guard !paginating990, !suppressFinished937, chapter == book.chapters.count - 1 else { return }
         // 937 打开即恢复到末页不算当场读完（手滑翻到末页 page 已离开恢复页，照常算）
         if !moved937 && chapter == restoredChapter937 && page == restoredPage937 { return }
-        if mode == .page && basePage + step >= pages.count { stats.markFinished(book) }
+        if mode != .scroll && basePage + step >= pages.count { stats.markFinished(book) }
     }
 
     // MARK: 书签
 
     private var currentPageText: String {
-        if mode == .page { return pages.indices.contains(page) ? pages[page] : "" }
+        if mode != .scroll { return pages.indices.contains(page) ? pages[page] : "" }
         let i = min(max(visiblePara851, 0), max(paragraphs.count - 1, 0))   // 851 真实可见段，不再章首
         return paragraphs.indices.contains(i) ? paragraphs[i] : (paragraphs.first ?? "")
     }
@@ -812,7 +956,7 @@ struct YUEReaderView: View {
     }
 
     private func toggleBookmark() {
-        let ratio851 = mode == .page
+        let ratio851 = mode != .scroll
             ? Double(page) / Double(max(pages.count, 1))
             : scrollRatio990   // 990 M10 屏顶段+段内比例，不再段首粗比例
         library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.displayTitle491,
@@ -854,7 +998,7 @@ struct YUEReaderView: View {
             return chapterText
         }
         // 851 从当前阅读位置开始读（翻页=当前页首句，滚动=当前可见段首句；按句号定位不靠片段搜索）
-        let prefix851 = mode == .page
+        let prefix851 = mode != .scroll
             ? pages.prefix(max(page, 0)).joined(separator: "\n")
             : paragraphs.prefix(max(visiblePara851, 0)).joined(separator: "\n")
         narrator.start(text: chapterText, fromSentenceIndex851: YUENarrator.split(prefix851).count)
@@ -903,7 +1047,7 @@ struct YUEReaderView: View {
         guard narrator.isActive else { return }
         let key = String(narrator.current.replacingOccurrences(of: "\u{2029}", with: "").prefix(8))
         guard !key.isEmpty else { return }
-        if mode == .page {
+        if mode != .scroll {
             guard !(pages.indices.contains(page) && pages[page].contains(key)),
                   let i = pages.firstIndex(where: { $0.contains(key) }) else { return }
             withAnimation { page = i }
@@ -952,6 +1096,8 @@ struct YUEReaderView: View {
     private func switchMode990(from oldMode: YUEReadMode, to newMode: YUEReadMode) {
         guard oldMode != newMode, didRestore937 else { return }
         lastActive937 = .now
+        curlDir999 = 0; curlProgress999 = 0; curlBusy999 = false   // 999 切方式取消进行中卷页
+        if oldMode != .scroll, newMode != .scroll { repaginate(keep: true); return }   // 999 平移↔卷页保位（iPad 双页/单页列宽变，重排保锚）
         if newMode == .scroll {
             // 翻页→滚动：当前页首片段所在段为锚，段内比例按页内位置估
             var para990 = min(Int(Double(page) / Double(max(pages.count, 1)) * Double(paragraphs.count)),
@@ -1127,6 +1273,7 @@ struct YUEReaderView: View {
     }
 
     private func next() {
+        if mode == .curl, !curlBusy999, curlDir999 == 0 { curlTurn999(1); return }   // 999 点按/键盘也卷
         lastActive937 = .now
         suppressFinished937 = false   // 937 真往后翻页后到达末页算读完
         pendingPage990 = nil         // 990 用户手动翻页，取消分页完成自动落页
@@ -1154,6 +1301,7 @@ struct YUEReaderView: View {
     }
 
     private func prev() {
+        if mode == .curl, !curlBusy999, curlDir999 == 0 { curlTurn999(-1); return }
         lastActive937 = .now
         pendingPage990 = nil
         if mode == .scroll {
@@ -1176,16 +1324,16 @@ struct YUEReaderView: View {
 
     private func save(forceOffset990: Double? = nil) {
         // 990 M12 分页中页数未定，页比例不可信：除换章明确偏移外不写（完成落页后补写）
-        if paginating990, mode == .page, forceOffset990 == nil { return }
+        if paginating990, mode != .scroll, forceOffset990 == nil { return }
         // 990 H9 滚动落位抑制期不写（恢复/跳转途中），落位后由 saveScroll990 补
         if mode == .scroll, scrollSettling990, forceOffset990 == nil { return }
-        let off = forceOffset990 ?? (mode == .page
+        let off = forceOffset990 ?? (mode != .scroll
             ? Double(page) / Double(max(pages.count, 1))
             : scrollRatio990)   // 990 M10 屏顶段+段内比例
         // 937 打开不顶最近：还没真动过且位置就是恢复处，不写 lastRead
         // （页数少时 page/pages 与恢复 offset 差可超 0.02，按恢复页号判更准）
         if forceOffset990 == nil, !moved937, chapter == restoredChapter937
-            && (mode == .page ? page == restoredPage937 : abs(off - restoredOffset937) < 0.02) { return }
+            && (mode != .scroll ? page == restoredPage937 : abs(off - restoredOffset937) < 0.02) { return }
         moved937 = true
         track990.lastSavedRatio = off
         library.update(book, chapter: chapter, offset: min(max(off, 0), 1))
@@ -1358,7 +1506,7 @@ struct YUEReaderSettings: View {
 
     private var modeBlock958: some View {
         block("翻页方式") {
-            Picker("", selection: $mode) { Text("左右翻页").tag(YUEReadMode.page); Text("上下滚动").tag(YUEReadMode.scroll) }
+            Picker("", selection: $mode) { Text("左右翻页").tag(YUEReadMode.page); Text("卷页").tag(YUEReadMode.curl); Text("上下滚动").tag(YUEReadMode.scroll) }   // 999
                 .pickerStyle(.segmented)
         }
     }

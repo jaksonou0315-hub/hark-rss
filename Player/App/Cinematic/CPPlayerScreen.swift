@@ -52,9 +52,9 @@ struct CPPlayerScreen: View {
             }
         }
     }
-    @AppStorage("ctl.shotButton") private var shotButton840 = true   // 840 更多面板截图格跟随操控设置
+    // 1012 截图按钮开关改由 ATVControls917 顶栏读（ctl.shotButton 键不变）
     @AppStorage("ctl.btnSkipMarks") private var btnSkipMarks851 = true   // 851 片头片尾按钮开关
-    @AppStorage("ctl.nextButton") private var nextButton851 = true       // 851 更多面板上下集格跟随
+    @AppStorage("ctl.rotateButton") private var rotateButton1013 = true // 1013 右中转屏钮跟随（操控设置「显示转屏按钮」，存储键沿用，原只管画面设置子页转屏行）
 
     private enum PendingSecondary818 {
         case sheet(CPSheet)
@@ -92,12 +92,12 @@ struct CPPlayerScreen: View {
             ZStack {
                 Color.black.ignoresSafeArea()
 
-                // 840 画面比例/旋转真接：强制比例时容器按目标比例居中（内核拉伸铺满），
-                // 旋转 90/270 时容器宽高互换再转，画面仍铺满屏不留黑边溢出
+                // 840 画面比例真接：强制比例时容器按目标比例居中（内核拉伸铺满）。
+                // 1013 面板 ⟳ 视频画面 90° 旋转已删（用户「面板里的旋转删掉」），
+                // 容器不再宽高互换/rotationEffect
                 VideoSurface(view: vm.backend.videoView)
                     .frame(width: videoFrame840(geometry.size).width,
                            height: videoFrame840(geometry.size).height)
-                    .rotationEffect(.degrees(Double(vm.moreState840.rotation)))
                     .position(x: geometry.size.width / 2, y: geometry.size.height / 2 + swipeY)
 
                 if let c = vm.controller { PipPlaceholder873(c: c) }   // 873 PiP 接管时主画面占位，不双画面
@@ -169,13 +169,13 @@ struct CPPlayerScreen: View {
                     .allowsHitTesting(false)
                 }
 
-                // 917 ATV 控制层：抽屉/更多面板打开时整体隐藏，玻璃菜单/选集标签在控制层内
+                // 917 ATV 控制层：抽屉打开时整体隐藏，玻璃菜单/选集标签在控制层内
+                // 1016 三点更多面板整删，控制层不再有 onMore
                 if vm.controlsVisible && !vm.locked && vm.activePanel == nil {
                     ATVControls917(vm: vm, backStep: backStep, fwdStep: fwdStep,
                                    bufferPause983: bufferPause983,
                                    onToggle983: { togglePlayback983() },
-                                   onClose: { close() },
-                                   onMore: { vm.togglePanel(.more) })
+                                   onClose: { close() })
                         .transition(.opacity)
                 }
 
@@ -195,15 +195,64 @@ struct CPPlayerScreen: View {
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
 
-                if vm.locked && vm.controlsVisible {
+                // 1011 锁屏钮移播放页左边中间（用户确认）：原只在三点面板里有
+                // 锁定格、锁定后左中出 52 解锁钮；现锁/解锁同一钮同位置——
+                // 未锁显开锁图标点按锁定，锁定显闭锁图标点按解锁。尺寸同
+                // 1007 右下钮口径（手机 36/图标15、iPad 44/图标18），左距
+                // 控制层边距 28 与安全区取大，垂直居中（ZStack 居中）。
+                // 显隐随控制层：未锁定时 controlsVisible 才显、自动隐藏跟随
+                // 收起不常驻遮画面；锁定时点画面唤出 controlsVisible 即可点
+                // 解锁（原解锁钮口径）。更多/抽屉面板与选集展开时不显，不压
+                // 面板与选集标签行；五菜单在右侧不冲突，照常显。
+                if vm.controlsVisible && vm.activePanel == nil && !vm.showEpisodes917 {
+                    let pm1011 = PM917(phone1007: !Device.isPad)
                     HStack {
-                        CPCircleButton(symbol: "lock.fill", size: 52) {
-                            vm.locked = false
-                            vm.showControls()
+                        RoundGlassButton917(symbol: vm.locked ? "lock.fill" : "lock.open",
+                                            small1007: true,
+                                            label983: vm.locked ? "解锁" : "锁定屏幕") {
+                            if vm.locked {
+                                vm.locked = false
+                                vm.showControls()
+                            } else {
+                                vm.atvMenu917 = nil
+                                vm.locked = true
+                                vm.controlsVisible = true
+                                vm.scheduleAutoHide()
+                            }
                         }
-                        .accessibilityLabel("解锁")
-                        .padding(.leading, 42)
+                        .environment(\.pm917, pm1011)
+                        .hit44(4)   // 手机视觉 36，命中扩到 44
+                        .padding(.leading, max(pm1011.margin, CPLayout.safeInsets.left))
                         Spacer()
+                    }
+                    .foregroundStyle(.white)
+                    .transition(.opacity)
+                }
+
+                // 1013 屏幕旋转钮放右边中间（用户确认）：原横竖切换只在画面
+                // 设置子页一行（仅手机），现右中圆钮直达，复用 vm.rotate()
+                // 同一逻辑（toggle landscape + applyOrientation：横屏点→竖屏、
+                // 竖屏点→横屏强制，974 口径）。只手机显：iPad 方向跟系统
+                // （OrientationLock.mask=.all、set 直接 return，974 不强制），
+                // 钮点了转不了界面，不做假钮。尺寸同 1011 左中锁钮口径
+                // （手机 36/图标15），右距控制层边距 28 与安全区取大，垂直
+                // 居中。显隐随控制层，锁定/面板/选集/五菜单展开时不显
+                // （菜单右侧锚定、钮在右中会压菜单；锁定下只留解锁钮）。
+                // 操控设置「显示转屏按钮」关掉不显。
+                if !Device.isPad && rotateButton1013 && vm.controlsVisible && !vm.locked
+                    && vm.activePanel == nil && !vm.showEpisodes917 && vm.atvMenu917 == nil {
+                    let pm1013 = PM917(phone1007: true)
+                    HStack {
+                        Spacer()
+                        RoundGlassButton917(symbol: vm.landscape ? "iphone.gen3" : "iphone.gen3.landscape",
+                                            small1007: true,
+                                            label983: vm.landscape ? "切换为竖屏" : "切换为横屏") {
+                            vm.atvMenu917 = nil
+                            vm.rotate()
+                        }
+                        .environment(\.pm917, pm1013)
+                        .hit44(4)   // 手机视觉 36，命中扩到 44
+                        .padding(.trailing, max(pm1013.margin, CPLayout.safeInsets.right))
                     }
                     .foregroundStyle(.white)
                     .transition(.opacity)
@@ -224,8 +273,8 @@ struct CPPlayerScreen: View {
                     .transition(.opacity)
                 }
 
-                if let panel = vm.activePanel, panel != .more {
-                    // 917 抽屉只剩播放信息/字幕搜索中心/画面设置，点空白关闭
+                if let panel = vm.activePanel {
+                    // 917 抽屉只剩字幕搜索中心/画面设置（1010 播放信息已删），点空白关闭
                     Color.black.opacity(0.001)
                         .ignoresSafeArea()
                         .contentShape(Rectangle())
@@ -234,30 +283,7 @@ struct CPPlayerScreen: View {
                         .transition(.move(edge: .bottom))
                 }
 
-                // 840 更多面板（横屏右侧340 / 竖屏底部弹窗，点空白关闭）
-                VideoMorePanel(
-                    isPresented: Binding(
-                        get: { vm.activePanel == .more },
-                        set: { if !$0 { vm.closePanel() } }),
-                    state: $vm.moreState840,
-                    isLandscape: geometry.size.width >= geometry.size.height,
-                    portraitMaxHeight840: min(640, geometry.size.height * 0.82),
-                    landscapeWidth840: min(340, max(0, geometry.size.width - 20)),
-                    showScreenshot840: shotButton840,
-                    currentTime: { vm.currentTime },
-                    onScreenshot: { vm.saveScreenshot840() },
-                    onInfo: { vm.togglePanel(.source) },
-                    onLock: { vm.locked = true; vm.controlsVisible = true },
-                    onDanmakuSettings: { vm.activePanel = nil; vm.showEpisodes917 = false; vm.controlsVisible = true; vm.atvMenu917 = .danmaku },
-                    hasPrev840: vm.backend.hasPrev,
-                    hasNext840: vm.backend.hasNext,
-                    showEpisodeTiles851: nextButton851,
-                    pipUnavailable851: !vm.pipAvailable851,
-                    onPrev840: { vm.activePanel = nil; vm.backend.playPrev() },
-                    onNext840: { vm.activePanel = nil; vm.backend.playNext() },
-                    onDisplay840: { vm.togglePanel(.display) },
-                    onPiP840: { vm.togglePiP840() }
-                )
+                // 1016 更多面板整删：跳过片头片尾迁右上菜单，三点钮同删
 
                 // 975 缓冲提示并入中央播放钮转圈（ATVControls917）；控件隐藏时只留同尺寸中央转圈钮，忙碌仍可见
                 // 983 菜单/选集开着时中央三钮被收起，原条件只看 controlsVisible
@@ -379,7 +405,7 @@ struct CPPlayerScreen: View {
                 vm.finishSleepAtEnd840()
             } else { close() }
         }
-        // 840 更多面板状态落真实功能；打开时先读真实状态
+        // 840 状态落真实功能（跳过/比例/定时，1016 面板整删后入口在右上菜单与画面设置）
         .onChange(of: vm.moreState840) { old, new in vm.applyMoreState840(old: old, new: new) }
         .onChange(of: vm.hasError) { _, e in
             if e { vm.controlsVisible = true; bufferPause983 = false }
@@ -410,9 +436,7 @@ struct CPPlayerScreen: View {
             vm.showDanmakuSearch = false
             presentSecondary818(.danmakuCover)
         }
-        .onChange(of: vm.activePanel) { _, panel in
-            if panel == .more { vm.refreshMoreState840() }
-        }
+        // 1016 原打开更多面板时 refreshMoreState840，改跳过菜单打开时读（ATV 顶栏）
         // 820 单一 sheet(item:)：二级 sheet 与弹幕 cover 共用呈现槽，互斥不吞
         .sheet(item: sheetBinding820, onDismiss: { presentedDismissed820() }) { presented in
             switch presented {
@@ -512,7 +536,7 @@ struct CPPlayerScreen: View {
         drainQueue820()
     }
 
-    // MARK: 抽屉容器（917 只剩信息/搜索中心/画面三件）
+    // MARK: 抽屉容器（917 只剩搜索中心/画面两件，1010 播放信息已删）
 
     /// (a) 底部升起抽屉：固定高 = 屏高 45%（横屏）/ 50%（竖屏），左右 16，顶部圆角 22，贴底边，不盖画面上半部。
     /// 选集抽屉上方带一条进度条（控制层其余部分隐藏）。
@@ -540,10 +564,9 @@ struct CPPlayerScreen: View {
         .frame(width: size.width, height: size.height)
     }
 
-    /// 840 视频容器尺寸：强制比例按目标比例适配可用区；旋转 90/270 可用区宽高互换
+    /// 840 视频容器尺寸：强制比例按目标比例适配可用区（1013 画面旋转已删，不再宽高互换）
     private func videoFrame840(_ size: CGSize) -> CGSize {
-        let odd = vm.moreState840.rotation % 180 != 0
-        let avail = odd ? CGSize(width: size.height, height: size.width) : size
+        let avail = size
         guard let ratio = vm.moreState840.aspect.forcedRatio840, avail.width > 0, avail.height > 0 else {
             return avail
         }
@@ -566,7 +589,10 @@ struct CPPlayerScreen: View {
                 if vm.activePanel != nil {
                     vm.closePanel()
                 } else if vm.atvMenu917 != nil || vm.showEpisodes917 {
-                    withAnimation(.snappy) { vm.atvMenu917 = nil; vm.showEpisodes917 = false }
+                    // 1008 选集滑出与滑入统一 spring，不生硬不多套打架
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.9)) {
+                        vm.atvMenu917 = nil; vm.showEpisodes917 = false
+                    }
                     vm.scheduleAutoHide()
                 } else if vm.controlsVisible {
                     withAnimation(.easeOut(duration: 0.22)) { vm.controlsVisible = false }
@@ -708,7 +734,7 @@ struct CPDanmakuLayer: View {
     var body: some View {
         if !store.comments.isEmpty {
             DanmakuLayerView(comments: store.comments, timeMs: Int32(max(0, vm.currentTime) * 1000),
-                             playing: vm.isPlaying && vm.activePanel != .more, rate: vm.playbackRate)   // 840 更多面板打开暂停弹幕渲染
+                             playing: vm.isPlaying, rate: vm.playbackRate)   // 1016 更多面板整删，弹幕不再因面板暂停
                 .id(vm.danmakuLookKey)
                 .padding(.top, vm.videoInset.height)
                 .padding(.bottom, vm.videoInset.height)
@@ -717,32 +743,7 @@ struct CPDanmakuLayer: View {
     }
 }
 
-/// Phase3 circleButton
-struct CPCircleButton: View {
-    let symbol: String
-    let size: CGFloat
-    let action: () -> Void
-
-    var body: some View {
-        if size < 44 {
-            button443.hit44((44 - size) / 2)
-        } else {
-            button443
-        }
-    }
-
-    private var button443: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .frame(width: size, height: size)
-                .glass(in: Circle(), interactive: true)
-                .overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(IconA11y443.label(symbol))
-    }
-}
+// 1011 CPCircleButton 已删：唯一调用点原锁定后解锁钮，改走 RoundGlassButton917 同右下钮口径
 
 /// Phase3 actionPill（compact = 竖屏底栏横滑版：字号 / 内边距缩小，高度仍 44 保点击区，文字固定宽不截断）
 struct CPActionPill: View {

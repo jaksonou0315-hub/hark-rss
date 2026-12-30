@@ -93,7 +93,9 @@ struct PodDetailSecondaryStyle: ButtonStyle {
 
 /// 背景：1.23.524 封面颜色（用户指定，不再藏青）。与歌手/专辑/播放器同一套
 /// CinematicArtworkBackgroundEngine：封面模糊扩散 + 主辅色渐变 + 自适应暗度；
-/// 本页自有引擎实例，不污染音乐首页共享背景；无封面/加载中退回藏青不闪黑。
+/// 本页自有引擎实例，不污染音乐首页共享背景；无封面/加载中 1001 退回奶油色系
+/// 深棕兜底（PodAddTheme.ink 家族，原 AudiobookNavyBackdrop 藏青清理；
+/// 本页白字/清玻璃，不用浅奶油实底以免白字压浅底）。
 /// 引擎自带暗度之上再叠一层上下遮罩，白字在亮封面上也可读；玻璃仍液态玻璃 2.0。
 struct PodDetailBackdrop: View {
     var cover: String?
@@ -101,7 +103,18 @@ struct PodDetailBackdrop: View {
 
     var body: some View {
         ZStack {
-            AudiobookNavyBackdrop()
+            // 1001 无封面兜底：奶油色系深棕渐变 + RSS 橙极淡辉光（保白字可读）
+            ZStack {
+                LinearGradient(colors: [PodAddTheme.ink,
+                                        Color(red: 0.10, green: 0.075, blue: 0.055),
+                                        Color(red: 0.05, green: 0.04, blue: 0.03)] as [Color],
+                               startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [PodAddTheme.acc.opacity(0.16), Color.clear] as [Color],
+                               center: UnitPoint(x: 0.5, y: 0.10), startRadius: 0, endRadius: 420)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
             if engine.current != nil {
                 CinematicArtworkBackground(engine: engine)
                     .transition(.opacity)
@@ -117,7 +130,7 @@ struct PodDetailBackdrop: View {
             if let source = ArtworkSource.fromCover(cover) {
                 await engine.setArtwork(source)
             } else {
-                engine.clear() // 无封面清背景，露出藏青兜底，不留上一节目封面
+                engine.clear() // 无封面清背景，露出奶油色系深棕兜底，不留上一节目封面
             }
         }
     }
