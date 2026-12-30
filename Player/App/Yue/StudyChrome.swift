@@ -38,12 +38,14 @@ enum ReaderTop {
 // MARK: - 圆形透明玻璃按钮
 struct GlassCircleLabel: View {
     let systemName: String
+    var size994: CGFloat = StudyMetrics.buttonSize   // 994 iPad 竖屏顶钮可放大，默认 44 不变
+    var icon994: CGFloat = 17
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(size: icon994, weight: .semibold))
             .foregroundStyle(ink)
             .shadow(color: .white.opacity(0.6), radius: 2)
-            .frame(width: StudyMetrics.buttonSize, height: StudyMetrics.buttonSize)
+            .frame(width: size994, height: size994)
             .contentShape(.circle)
             .glass(in: Circle(), interactive: true)
     }
@@ -51,9 +53,11 @@ struct GlassCircleLabel: View {
 
 struct GlassCircleButton: View {
     let systemName: String
+    var size994: CGFloat = StudyMetrics.buttonSize
+    var icon994: CGFloat = 17
     var action: () -> Void = {}
     var body: some View {
-        Button(action: action) { GlassCircleLabel(systemName: systemName) }
+        Button(action: action) { GlassCircleLabel(systemName: systemName, size994: size994, icon994: icon994) }
             .buttonStyle(.plain)
     }
 }
@@ -64,6 +68,9 @@ struct GlassSegmented<T: Hashable>: View {
     @Binding var selection: T
     /// 798 切换前钩子（收键盘/预置根标记等宿主逻辑，默认无）
     var onSelect: ((T) -> Void)? = nil
+    var width994: CGFloat = 200   // 994 iPad 竖屏胶囊放大，默认 200×44 字16 不变
+    var height994: CGFloat = StudyMetrics.buttonSize
+    var font994: CGFloat = 16
     @Namespace private var ns
 
     var body: some View {
@@ -71,7 +78,7 @@ struct GlassSegmented<T: Hashable>: View {
             ForEach(items, id: \.0) { value, title in
                 let on = value == selection
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: font994, weight: .semibold))
                     .foregroundStyle(on ? .white : ink)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background {
@@ -91,7 +98,7 @@ struct GlassSegmented<T: Hashable>: View {
             }
         }
         .padding(4)
-        .frame(width: 200, height: StudyMetrics.buttonSize)
+        .frame(width: width994, height: height994)
         .glass(in: Capsule(), interactive: true)
     }
 }
@@ -103,6 +110,8 @@ struct StudyTopBar<Center: View, MenuContent: View>: View {
     /// 798 菜单触发钮可替换：原底部菜单口径（623/787）接原触发钮，不改系统 Menu；
     /// 为 nil 时用框架 Menu { menu() } + ellipsis 玻璃钮（用户原写法）
     var menuButton: AnyView? = nil
+    var buttonSize994: CGFloat = StudyMetrics.buttonSize
+    var sideMargin994: CGFloat = StudyMetrics.sideMargin
     @ViewBuilder var center: () -> Center
     @ViewBuilder var menu: () -> MenuContent
 
@@ -111,7 +120,7 @@ struct StudyTopBar<Center: View, MenuContent: View>: View {
             ZStack {
                 HStack {
                     if let onBack {
-                        GlassCircleButton(systemName: "chevron.left", action: onBack)
+                        GlassCircleButton(systemName: "chevron.left", size994: buttonSize994, icon994: buttonSize994 > 44 ? 19 : 17, action: onBack)
                             .accessibilityLabel("返回")   // 818 返回钮无障碍标签（原纯图标读不出）
                     }
                     Spacer()
@@ -119,7 +128,7 @@ struct StudyTopBar<Center: View, MenuContent: View>: View {
                         if let menuButton {
                             menuButton
                         } else {
-                            Menu { menu() } label: { GlassCircleLabel(systemName: "ellipsis") }
+                            Menu { menu() } label: { GlassCircleLabel(systemName: "ellipsis", size994: buttonSize994, icon994: buttonSize994 > 44 ? 19 : 17) }
                                 .accessibilityLabel("更多")   // 818 同返回钮补标签
                         }
                     }
@@ -127,8 +136,8 @@ struct StudyTopBar<Center: View, MenuContent: View>: View {
                 center()
             }
         }
-        .frame(height: StudyMetrics.buttonSize)
-        .padding(.horizontal, StudyMetrics.sideMargin)
+        .frame(height: buttonSize994)
+        .padding(.horizontal, sideMargin994)
         .padding(.top, StudyMetrics.topBarTop)
     }
 }
@@ -173,6 +182,8 @@ extension View {
     func studyChrome<C: View, M: View>(
         onBack: (() -> Void)? = nil,
         showsMenu: Bool = true,
+        buttonSize994: CGFloat = StudyMetrics.buttonSize,
+        sideMargin994: CGFloat = StudyMetrics.sideMargin,
         menuButton: AnyView? = nil,
         @ViewBuilder center: @escaping () -> C,
         @ViewBuilder menu: @escaping () -> M
@@ -184,6 +195,7 @@ extension View {
             .contentMargins(.bottom, StudyMetrics.tabBarClearance, for: .scrollContent)
             .overlay(alignment: .top) {
                 StudyTopBar(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,
+                            buttonSize994: buttonSize994, sideMargin994: sideMargin994,
                             center: center, menu: menu)
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -194,9 +206,13 @@ extension View {
     func studyChrome(
         onBack: (() -> Void)? = nil,
         showsMenu: Bool = true,
+        buttonSize994: CGFloat = StudyMetrics.buttonSize,
+        sideMargin994: CGFloat = StudyMetrics.sideMargin,
         menuButton: AnyView? = nil
     ) -> some View {
-        studyChrome(onBack: onBack, showsMenu: showsMenu, menuButton: menuButton,
+        studyChrome(onBack: onBack, showsMenu: showsMenu,
+                    buttonSize994: buttonSize994, sideMargin994: sideMargin994,
+                    menuButton: menuButton,
                     center: { EmptyView() }, menu: { EmptyView() })
     }
     // 961 删 958 center-only/menu-only 两死泛型重载（全工程零调用，全部调用走无参版）

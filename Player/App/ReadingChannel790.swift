@@ -57,12 +57,35 @@ struct ReadingChannel790: View {
 
     /// 797 当前态主页滚动偏移：胶囊 offset y = -scrollY797 与内容同速上移，
     /// 滚过约 52（798 顶距8+高44）整颗出屏消失，滑回顶部原样恢复；两态各自记。
+    /// 994 iPad 竖屏：顶部胶囊文字/尺寸适配（200×44字16→248×52字18），
+    /// 手机与 iPad 横屏保持原值。整窗判向，分屏窄窗 regular 仍按整窗。
+    private var padPortrait994: Bool {
+        Device.isPad && hSize791 == .regular && Device.windowSize.height > Device.windowSize.width
+    }
+
     private var scrollY797: CGFloat {
         mode == .ebook ? root790.ebookScroll797 : root790.comicScroll797
     }
 
+    /// 992 频道不透明底：cover 是透明底（813 右滑露出下层影视主页），
+    /// 垫当前态同款底整屏堵住影视主页海军蓝+右上角音乐/阅读/三点透出，
+    /// 右滑时底随内容一起移走、下层照常露出；电子书暖纸同口径防缝。
+    /// 996 漫画横竖屏顶部色块取消：分镜纸显式铺满安全区到屏顶，
+    /// 胶囊直接浮在纸面上（同电子书/手机），不再留顶部色条。
+    @ViewBuilder private var backdrop992: some View {
+        if mode == .comic {
+            MangaPaperBackground()
+                .ignoresSafeArea()
+                .overlay { Color.clear.contentShape(Rectangle()) }   // 纸面本身不吃点按，透明条点按不穿到下层主页按钮
+        } else {
+            Color(red: 0.965, green: 0.929, blue: 0.878)   // #F6EDE0 电子书暖纸
+                .ignoresSafeArea()
+        }
+    }
+
     var body: some View {
         ZStack {
+            backdrop992
             Group {
                 if visitedEbook {
                     YUEEbookChannel()
@@ -77,10 +100,11 @@ struct ReadingChannel790: View {
                         .accessibilityHidden(mode != .comic)
                 }
             }
-            // 795 iPad 胶囊不遮内容：regular 宽时主页顶部预留 56 条给胶囊，
-            // 内容整体下移（原顶54悬浮压详情栏一条）；推子页胶囊藏、预留同步收回。
-            // 手机胶囊照旧顶8悬浮在主页顶部，不预留、不改设计。
-            .padding(.top, Device.isPad && hSize791 == .regular && capsuleVisible && mode == .comic ? 56 : 0)   // 983 手机横屏 regular 不预留   // 977 电子书 iPad 已同步手机主页，胶囊同手机悬浮不预留；漫画口径不变
+            // 996 取消 795/994 iPad 漫画顶部预留条（横56/竖68）：预留条就是
+            // 截图里胶囊所在的顶部色块，内容下移后与分镜纸断成两截。
+            // 漫画主页顶栏只有左返回/右三点、中间空，iPad 横竖屏胶囊
+            // （200×44/竖248×52）居中悬浮不压钮，同电子书977/手机口径；
+            // 滚动时胶囊随797上移、主页797纸色衬底护顶，内容不钻胶囊下。
         }
         .overlay(alignment: .top) {
             if capsuleVisible {
@@ -89,11 +113,14 @@ struct ReadingChannel790: View {
                 // 页面树仍同帧整页互换不动画（797 无重影不回退）
                 GlassSegmented(items: [(.ebook, "电子书"), (.comic, "漫画")],
                                selection: $mode,
-                               onSelect: { m in select798(m) })
+                               onSelect: { m in select798(m) },
+                               width994: padPortrait994 ? 248 : 200,
+                               height994: padPortrait994 ? 52 : StudyMetrics.buttonSize,
+                               font994: padPortrait994 ? 18 : 16)
                     .padding(.top, StudyMetrics.topBarTop)   // 977 电子书无侧栏，胶囊居中同手机
                     .offset(x: 0,
-                            y: -min(scrollY797, 60))   // 797 随滚动同速上移出屏（798 高44+顶8=52 出屏，cap 56→60）
-                    .allowsHitTesting(scrollY797 < 26)   // 798 停触摸阈值随出屏距 48→52 同比 24→26
+                            y: -min(scrollY797, padPortrait994 ? 68 : 60))   // 994 竖屏出屏距顶8+高52=60，cap68   // 797 随滚动同速上移出屏（798 高44+顶8=52 出屏，cap 56→60）
+                    .allowsHitTesting(scrollY797 < (padPortrait994 ? 30 : 26))   // 798 停触摸阈值随出屏距 48→52 同比 24→26
                     // 797 只动画胶囊子树（选中底滑移/字色/iPad 横移），页面树同帧互换不动画；
                     // 时长与 GlassSegmented 内 snappy 0.28 对齐
                     .animation(.snappy(duration: 0.28), value: mode)

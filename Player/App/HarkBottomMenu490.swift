@@ -143,18 +143,23 @@ struct HarkRootTabShell846<Content: View>: View {
             Tab("媒体库", systemImage: "play.rectangle.fill", value: -1) {
                 content()
                     .background { TabReselect846 { onSelectRoot(0) } }
+                    // 992 藏系统栏必须挂在 tab 内容里（同根层 hideSystemTabBar979 口径）：
+                    // 原只挂 TabView 容器不生效，iPad 壳内系统栏浮到顶部成多余菜单
+                    // （阅读页顶 媒体库/直播/来源/设置+搜索 与电子书/漫画胶囊重叠）。
+                    // 不藏时 automatic 不压子页自己的藏栏（详情/选择模式）。
+                    .toolbar(pad979 || hidden ? .hidden : .automatic, for: .tabBar)
             }
-            Tab("直播", systemImage: "antenna.radiowaves.left.and.right", value: 1) { Color.clear }
-            Tab("来源", systemImage: "externaldrive.fill", value: 2) { Color.clear }
-            Tab("设置", systemImage: "gearshape", value: 3) { Color.clear }
-            Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear }
+            Tab("直播", systemImage: "antenna.radiowaves.left.and.right", value: 1) { Color.clear.toolbar(pad979 || hidden ? .hidden : .automatic, for: .tabBar) }
+            Tab("来源", systemImage: "externaldrive.fill", value: 2) { Color.clear.toolbar(pad979 || hidden ? .hidden : .automatic, for: .tabBar) }
+            Tab("设置", systemImage: "gearshape", value: 3) { Color.clear.toolbar(pad979 || hidden ? .hidden : .automatic, for: .tabBar) }
+            Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear.toolbar(pad979 || hidden ? .hidden : .automatic, for: .tabBar) }
         }
         .modifier(BottomBarPad928(enabled: bottomBarOnPad928 && pad979))
         .modifier(MinimizingPhone979(pad: pad979))   // 979 870 只留手机，iPad 胶囊常驻
         .noBars669()           // 与影视 RootView 同：去顶底色块/滚动边缘模糊
         // 979 iPad 藏系统栏换同款底部胶囊（媒体库选中，点其余退出切根 tab，
         // 搜索走频道内 onSearch 不串频道）；手机 compact 原系统栏口径不变
-        .toolbar(pad979 || hidden ? .hidden : .visible, for: .tabBar)
+        .toolbar(pad979 || hidden ? .hidden : .automatic, for: .tabBar)   // 992 容器侧保留双保险；不藏时 automatic 不压子页藏栏
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // 983 壳胶囊只被详情登记藏；两壳保活同挂（阅读切电子书/漫画）不再互藏丢底栏
             if pad979, !hidden, !padHide979.detailHidden979 {

@@ -133,6 +133,7 @@ struct EbookHomeView750: View {
     @EnvironmentObject var library: YUELibrary
     @Environment(\.horizontalSizeClass) private var hSize980
     @State private var paneW980: CGFloat = 0   // 983 窗格实宽，头图竖横素材按窗格判
+    @State private var paneH993: CGFloat = 0   // 993 窗格实高，iPad 竖屏全宽判据
     var recent: [YUEBook]
     /// 我的收藏：真实收藏书（无收藏整区隐藏，不拿书架书冒充）
     var favorites: [YUEBook]
@@ -146,6 +147,12 @@ struct EbookHomeView750: View {
     var footer750: () -> AnyView = { AnyView(EmptyView()) }
     /// 797 滚动偏移上报宿主：顶部衬底渐显 + 胶囊随滚动上移消失
     var onScrollY797: (CGFloat) -> Void = { _ in }
+
+    /// 993 iPad 竖屏全宽；995 横屏同口径铺满（用户横屏截图：640 居中两侧空）。
+    /// 分屏 regular 窗格同样按窗格实宽铺满；手机/compact 保持 640 封顶。
+    private var padFull995: Bool {
+        Device.isPad && hSize980 == .regular && paneW980 > 0
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -165,7 +172,9 @@ struct EbookHomeView750: View {
                 footer750().padding(.horizontal, EbookSize750.margin)
             }
             // 798 底部留白改宿主 studyChrome contentMargins 110（原 S750(110)≈124@440，去双倍）
-            .frame(maxWidth: 640, alignment: .topLeading)
+            // 993 iPad 竖屏全宽；995 横屏一并铺满（头图/书架卡/阅读状态/页脚同宽），
+            // 手机与 compact 分屏保持 640 封顶口径不变。
+            .frame(maxWidth: padFull995 ? .infinity : 640, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background {
@@ -192,8 +201,9 @@ struct EbookHomeView750: View {
             .ignoresSafeArea()
         }
         .ignoresSafeArea(edges: .top)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-            if abs(w - paneW980) > 0.5 { paneW980 = w }   // 983 分屏/旋转窗格宽跟随
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { sz in
+            if abs(sz.width - paneW980) > 0.5 { paneW980 = sz.width }   // 983 分屏/旋转窗格宽跟随
+            if abs(sz.height - paneH993) > 0.5 { paneH993 = sz.height } // 993 竖屏全宽跟随
         }
         .onScrollGeometryChange(for: CGFloat.self) { g in
             min(max((g.contentOffset.y + g.contentInsets.top).rounded(), 0), 64)
@@ -223,6 +233,7 @@ struct EbookHeroHeader750: View {
             // 983 竖横按窗格宽判（paneW980 由主页量 ScrollView 实宽传入）：
             // 分屏窄窗格用竖版素材，不按整窗方向选横版把猫裁掉
             let landscape980 = paneW980 > Device.windowSize.height
+            let topPad993 = ReaderTop.top791 - 6 + StudyMetrics.titleInset
             ZStack(alignment: .topLeading) {
                 Group {
                     if pad980, let img = landscape980
@@ -264,14 +275,7 @@ struct EbookHeroHeader750: View {
                         if pad980 { Color.clear } else { EbookHomeInk769.bg }
                     }
                 }
-                // 标题后面一层左浓右淡的奶油光晕，文字在任何背景上都清楚（两页一致）
-                .overlay(alignment: .topLeading) {
-                    LinearGradient(colors: [EbookHomeInk769.bg.opacity(0.7), EbookHomeInk769.bg.opacity(0)],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .frame(width: S750(280), height: S750(96))
-                        .blur(radius: S750(10))
-                        .offset(y: S750(84))
-                }
+                // 997 文字不用加背景：删标题后奶油光晕衬底，标题直接压头图。
 
                 // 841 标题区+书架卡改用户代码结构：同一 VStack，副题距标题 4、
                 // 书架卡距副题 14（删原 offset S750(182) 绝对定位，不再压英文副题）；
@@ -279,27 +283,44 @@ struct EbookHeroHeader750: View {
                 // 本 hero 随滚动贴物理顶，titleInset 76 以安全区顶为原点，故外加安全区
                 // 高补齐（ReaderTop.top791=安全区+6），标题顶=安全区+76 不变。
                 VStack(alignment: .leading, spacing: 0) {
+                    // 994 iPad 竖屏全宽后标题/副题同步放大（30/14→36/16），手机/横屏原值
                     Text("阅读 · 让生活更有温度")
-                        .font(.custom("Songti SC", size: 30).weight(.bold))
+                        .font(.custom("Songti SC", size: pad980 && !landscape980 ? 36 : 30).weight(.bold))
                         .foregroundStyle(Color(red: 0.17, green: 0.13, blue: 0.09))
 
                     Text("Read More, Live Better")
-                        .font(.system(size: 14))
+                        .font(.system(size: pad980 && !landscape980 ? 16 : 14))
                         .foregroundStyle(Color(red: 0.43, green: 0.38, blue: 0.32))
                         .padding(.top, 4)
 
-                    ShelfCard750(count: shelfCount, action: onShelf)
-                        .padding(.top, 14)
+                    // 997 iPad 书架卡移出标题摞，单独压头图/背景分界线（见下）；
+                    // 手机仍副题下 14 不变。
+                    if !pad980 {
+                        ShelfCard750(count: shelfCount, action: onShelf)
+                            .padding(.top, 14)
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.top, ReaderTop.top791 - 6 + StudyMetrics.titleInset)
+                .frame(maxWidth: .infinity,
+                       maxHeight: pad980 ? max(padHeroH980 - topPad993, 0) : nil,
+                       alignment: .topLeading)
+                .padding(.horizontal, pad980 && !landscape980 ? 24 : 16)   // 994 竖屏标题边距与顶钮24对齐
+                .padding(.top, topPad993)
+
+                // 997 iPad 书架卡中心压在头图底边（头图与窗影背景分界线）上：
+                // 卡高 S750(60)，上沿 = 头图高 - 半卡高，上下各一半；
+                // hero 框高同步加半卡高给下半截留位，不压下一分区。
+                if pad980 {
+                    ShelfCard750(count: shelfCount, action: onShelf)
+                        .padding(.horizontal, landscape980 ? 16 : 24)
+                        .padding(.top, padHeroH980 - S750(30))
+                }
             }
             .frame(width: w, alignment: .topLeading)
         }
         // 841 hero 固定高按用户代码加 24：卡片下沿仍落在大图渐隐带里；
         // 980 iPad hero 高改屏高 42%（padHeroH980），手机口径不变。
-        .frame(height: Device.isPad && hSize980 == .regular ? padHeroH980 : S750(182) + S750(60) + S750(24))
+        // 997 iPad hero 框高 = 头图高 + 半卡高，下半截卡落在分界线下不压下一分区
+        .frame(height: Device.isPad && hSize980 == .regular ? padHeroH980 + S750(30) : S750(182) + S750(60) + S750(24))
     }
 }
 
@@ -517,17 +538,22 @@ struct CategorySection750: View {
 struct SectionHeader750: View {
     var title: String
     var action: (() -> Void)?
+    @Environment(\.horizontalSizeClass) private var hSize994
+    /// 994 iPad 竖屏分区标题与右上「全部」文字放大，手机/横屏原值
+    private var padPortrait994: Bool {
+        Device.isPad && hSize994 == .regular && Device.windowSize.height > Device.windowSize.width
+    }
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.system(size: S750(17), weight: .bold, design: .serif)).foregroundStyle(EbookHomeInk769.primary)   // 767 首页分区标题（section 共用不动）
+            Text(title).font(.system(size: padPortrait994 ? 21 : S750(17), weight: .bold, design: .serif)).foregroundStyle(EbookHomeInk769.primary)   // 767 首页分区标题（section 共用不动）
             Spacer()
             if let action {
                 Button(action: action) {
                     HStack(spacing: S750(2)) {
                         Text("全部")
-                        Image(systemName: "chevron.right").font(.system(size: S750(12), weight: .semibold))
+                        Image(systemName: "chevron.right").font(.system(size: padPortrait994 ? 14 : S750(12), weight: .semibold))
                     }
-                    .font(.system(size: S750(13)))
+                    .font(.system(size: padPortrait994 ? 16 : S750(13)))
                     .foregroundStyle(EbookHomeInk769.tertiary)
                 }
                 .buttonStyle(.plain)

@@ -25,6 +25,7 @@ struct YUEPhoneHome: View {
     @State private var editingGoal = false
     @State private var showMenu613 = false
     @State private var pendingRemove737: YUEBook?   // 737 长按移除先确认
+    @Environment(\.horizontalSizeClass) private var hSize994
     @State private var scrolled797 = false   // 797 滚动后顶部衬底渐显，封面残片不露状态栏/胶囊下
     /// 导入后自动联网补全（与书架「＋」菜单同一 UserDefaults 键）
     @AppStorage("autoFetchMetadata") private var autoFetchMetadata = true
@@ -39,6 +40,11 @@ struct YUEPhoneHome: View {
     // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
     private var pendingRemoveBinding958: Binding<Bool> {
         Binding<Bool>(get: { pendingRemove737 != nil }, set: { if !$0 { pendingRemove737 = nil } })
+    }
+
+    /// 994 iPad 竖屏顶栏适配：返回/右上三点 44→52、边距16→24，手机/横屏不变
+    private var padPortrait994: Bool {
+        Device.isPad && hSize994 == .regular && Device.windowSize.height > Device.windowSize.width
     }
 
     var body: some View {
@@ -94,8 +100,12 @@ struct YUEPhoneHome: View {
         // 110 + 隐藏导航栏 + 字号锁定（原 dynamicTypeSize/toolbar 重复行删除）。
         // 空状态同套顶栏（返回/三点保留）。797 衬底在顶栏之下、滚动上报不变。
         .studyChrome(onBack: { onExit613() },
+                     buttonSize994: padPortrait994 ? 52 : StudyMetrics.buttonSize,
+                     sideMargin994: padPortrait994 ? 24 : StudyMetrics.sideMargin,
                      menuButton: AnyView(
-                        GlassCircleButton(systemName: "ellipsis") {
+                        GlassCircleButton(systemName: "ellipsis",
+                                          size994: padPortrait994 ? 52 : StudyMetrics.buttonSize,
+                                          icon994: padPortrait994 ? 19 : 17) {
                             withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showMenu613 = true }
                         }
                         .accessibilityLabel("更多")))

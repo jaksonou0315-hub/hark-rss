@@ -29,9 +29,23 @@ struct YUEPDFReaderView: View {
     @State private var moved937 = false
     @State private var suppressFinished937 = false
     @State private var lastActive937 = Date.now
+    @State private var wide990 = false                       // 990 宽屏双页（spread 步进/吸附用）
+    @State private var pendingJump990: (target: Int, token: Int)? = nil   // 990 跳转中守卫（中间页不回写）
 
     private var pageCount: Int { document?.pageCount ?? (book.pageCount ?? 0) }
     private var accent: Color { Color.bookAccent(book, dark: theme.isDark) }
+    /// 990 双页一 spread 两页：点按/键盘/工具栏步进与页码吸附都按 spread，进度 = spread 起始页
+    private var step990: Int { wide990 ? 2 : 1 }
+    private func isWide990(_ size: CGSize) -> Bool { size.width >= 700 && size.width > size.height * 1.1 }
+    private func snap990(_ p: Int) -> Int {
+        let c = max(0, min(p, max(pageCount - 1, 0)))
+        return wide990 ? c - c % 2 : c   // displaysAsBook=false 固定配对 (0,1)(2,3)…
+    }
+    private func isLastSpread990(_ p: Int) -> Bool { pageCount > 0 && p + step990 - 1 >= pageCount - 1 }
+    private var pageLabel990: String {
+        wide990 && page + 1 < pageCount ? "第 \(page + 1)–\(page + 2) / \(pageCount) 页"
+                                        : "第 \(page + 1) / \(pageCount) 页"
+    }
 
     // 958 内联 Binding 抽显式类型计算属性（减 body 类型推断负担，逻辑不变）
     private var pageSliderBinding958: Binding<Double> {
@@ -48,13 +62,17 @@ struct YUEPDFReaderView: View {
                     Group {
                         YUEYuePDFView(document: doc, page: page, jumpToken: jumpToken,
                                    paged: mode == .page,
-                                   wide: geo.size.width >= 700 && geo.size.width > geo.size.height * 1.1,
+                                   wide: isWide990(geo.size),
                                    background: UIColor(theme.bg),
+                                   chromeOpen990: chrome,
                                    onPageChange: { pageChanged($0) },
                                    onTapCenter: { chrome.toggle() },
-                                   onPrevPage937: { jump(to: page - 1) },   // 937 左右点按翻页
-                                   onNextPage937: { jump(to: page + 1) },
-                                   onTapAny937: { lastActive937 = .now })
+                                   onPrevPage937: { tapTurn990(-step990) },   // 937 左右点按翻页；990 双页 ±1 spread
+                                   onNextPage937: { tapTurn990(step990) },
+                                   onTapAny937: { lastActive937 = .now },
+                                   onCloseChrome990: { chrome = false },
+                                   onJumpSettled990: { jumpSettled990($0, token: $1) },
+                                   onRelayout990: { let t = page; DispatchQueue.main.async { armJumpGuard990(target: t) } })
                         if theme.isDark {
                             Color(white: 0.92).blendMode(.difference).allowsHitTesting(false)
                         }
@@ -76,7 +94,7 @@ struct YUEPDFReaderView: View {
                 if !chrome && pageCount > 0 {
                     VStack {
                         Spacer()
-                        Text("第 \(page + 1) / \(pageCount) 页")
+                        Text(pageLabel990)
                             .font(.caption2.monospacedDigit()).foregroundStyle(theme.fg.opacity(0.45))
                             .padding(.bottom, 8)
                     }
@@ -84,6 +102,11 @@ struct YUEPDFReaderView: View {
                 }
 
                 if chrome || loadFailed { chromeOverlay.transition(.opacity) }
+            }
+            .task(id: isWide990(geo.size)) {
+                // 990 进出双页：页码吸附到可见 spread 起始（只对齐显示，旋转不写进度顶最近）
+                wide990 = isWide990(geo.size)
+                if document != nil { page = snap990(page) }
             }
         }
         .onAppear { migrateFormatPrefs937(); open() }
@@ -94,8 +117,8 @@ struct YUEPDFReaderView: View {
         .animation(.easeOut(duration: 0.2), value: chrome)
         .background {
             Group {
-                Button("") { jump(to: page + 1) }.keyboardShortcut(.rightArrow, modifiers: [])
-                Button("") { jump(to: page - 1) }.keyboardShortcut(.leftArrow, modifiers: [])
+                Button("") { jump(to: page + step990) }.keyboardShortcut(.rightArrow, modifiers: [])
+                Button("") { jump(to: page - step990) }.keyboardShortcut(.leftArrow, modifiers: [])
                 Button("") { showTOC = true; chrome = true }.keyboardShortcut("t")
                 Button("") { chrome = false }.keyboardShortcut(.escape, modifiers: [])
             }
@@ -114,7 +137,7 @@ struct YUEPDFReaderView: View {
             ZStack {
                 VStack(spacing: 2) {
                     Text(book.title).font(.system(.subheadline, design: .serif).weight(.semibold)).lineLimit(1)
-                    Text(pageCount > 0 ? "第 \(page + 1) / \(pageCount) 页" : "PDF")
+                    Text(pageCount > 0 ? pageLabel990 : "PDF")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 60)
@@ -137,7 +160,7 @@ struct YUEPDFReaderView: View {
             if pageCount > 0 || loadFailed {
                 VStack(spacing: 11) {
                     HStack(spacing: 12) {
-                        Button("上一页") { jump(to: page - 1) }.disabled(page == 0 || loadFailed)
+                        Button("上一页") { jump(to: page - step990) }.disabled(page == 0 || loadFailed)
                         // 937 页码滑杆防抖：拖动只预览页码，松手才跳（原逐格跳页+写进度）
                         Slider(value: pageSliderBinding958,
                             in: 0...Double(max(pageCount - 1, 1)), step: 1,
@@ -148,7 +171,7 @@ struct YUEPDFReaderView: View {
                                 }
                             })
                             .disabled(loadFailed || pageCount <= 1)
-                        Button("下一页") { jump(to: page + 1) }.disabled(page + 1 >= pageCount || loadFailed)
+                        Button("下一页") { jump(to: page + step990) }.disabled(isLastSpread990(page) || loadFailed)
                     }
                     .font(.footnote)
                     .opacity(loadFailed ? 0.4 : 1)   // 937 失败态禁用看得出来
@@ -282,39 +305,85 @@ struct YUEPDFReaderView: View {
                     return
                 }
                 // 937 打开不写进度顶最近：只恢复页码，真翻页后才写
+                // 990 恢复页吸附到 spread 起始；跳转守卫挡住 go(to:) 途中的中间页回写
                 page = max(0, min(savedPage937, doc.pageCount - 1))
+                if wide990 { page -= page % 2 }
                 lastActive937 = .now
                 document = doc
                 jumpToken += 1
+                armJumpGuard990(target: page)
             }
+        }
+    }
+
+    /// 990 工具栏开时点两侧先关菜单不翻页（同 TXT）；关着才翻
+    private func tapTurn990(_ delta: Int) {
+        if chrome { chrome = false; return }
+        jump(to: page + delta)
+    }
+
+    /// 990 跳转守卫：go(to:) 途中 PDFViewPageChanged 会报中间页——守卫期间一律不回写
+    /// 进度/不清 suppressFinished937/不标读完；到达目标页或落点对账（jumpSettled990）才解除。
+    /// 1.5 秒兜底解除，防落点通知丢失后守卫卡死挡住真翻页。
+    private func armJumpGuard990(target: Int) {
+        let token = jumpToken
+        pendingJump990 = (target: target, token: token)
+        Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if pendingJump990?.token == token { pendingJump990 = nil }
         }
     }
 
     /// viaJump937：滑杆/目录跳页（跳末页不算读完）；顺序翻页不带标记
     private func jump(to p: Int, viaJump937: Bool = false) {
         guard document != nil, pageCount > 0 else { return }
-        let target937 = max(0, min(p, pageCount - 1))
+        let target937 = snap990(p)   // 990 双页吸附 spread 起始，进度与可见 spread 一致
         lastActive937 = .now
-        suppressFinished937 = viaJump937 && target937 == pageCount - 1
+        suppressFinished937 = viaJump937 && isLastSpread990(target937)
         let changed937 = target937 != page
         page = target937
         jumpToken += 1
+        armJumpGuard990(target: target937)
         // 937 跳回恢复页不写进度顶最近；真换页才写
         if changed937 || moved937 {
             moved937 = true
             library.update(book, chapter: page, offset: 0)
         }
-        if !viaJump937 && page >= pageCount - 1 && changed937 { stats.markFinished(book) }
+        if !viaJump937 && isLastSpread990(page) && changed937 { stats.markFinished(book) }
     }
 
     private func pageChanged(_ idx: Int) {
-        guard pageCount > 0, idx >= 0, idx < pageCount, idx != page else { return }
-        page = idx
+        guard pageCount > 0, idx >= 0, idx < pageCount else { return }
+        let snapped990 = snap990(idx)
+        // 990 跳转中：中间页不回写、不清 suppress（滑杆跳末页不误标读完）；
+        // 到达目标页只解除守卫——进度与读完判定 jump() 已做，不重复写
+        if let pending = pendingJump990 {
+            if snapped990 == pending.target { pendingJump990 = nil }
+            return
+        }
+        guard snapped990 != page else { return }
+        page = snapped990
         moved937 = true
         lastActive937 = .now
-        if idx < pageCount - 1 { suppressFinished937 = false }   // 937 离开末页后再翻回算真读完
-        library.update(book, chapter: idx, offset: 0)
-        if idx >= pageCount - 1 && !suppressFinished937 { stats.markFinished(book) }
+        if !isLastSpread990(snapped990) { suppressFinished937 = false }   // 937 离开末页后再翻回算真读完
+        library.update(book, chapter: snapped990, offset: 0)
+        if isLastSpread990(snapped990) && !suppressFinished937 { stats.markFinished(book) }
+    }
+
+    /// 990 go(to:) 落点对账（Coordinator 0.7 秒后报实际 currentPage）：
+    /// 与目标不一致（连续滚动停位偏移/用户已滑走）以可见页为准回写；
+    /// suppress 仍在且落在末 spread 不标读完（滑杆跳末页），离开末 spread 才清 suppress
+    private func jumpSettled990(_ idx: Int, token: Int) {
+        guard pendingJump990?.token == token, pageCount > 0, idx >= 0, idx < pageCount else { return }
+        pendingJump990 = nil
+        let snapped990 = snap990(idx)
+        guard snapped990 != page else { return }
+        page = snapped990
+        moved937 = true
+        lastActive937 = .now
+        if !isLastSpread990(snapped990) { suppressFinished937 = false }
+        library.update(book, chapter: snapped990, offset: 0)
+        if isLastSpread990(snapped990) && !suppressFinished937 { stats.markFinished(book) }
     }
 }
 
@@ -326,11 +395,15 @@ struct YUEYuePDFView: UIViewRepresentable {
     let paged: Bool
     let wide: Bool
     let background: UIColor
+    var chromeOpen990: Bool = false
     var onPageChange: (Int) -> Void
     var onTapCenter: () -> Void
     var onPrevPage937: () -> Void = {}
     var onNextPage937: () -> Void = {}
     var onTapAny937: () -> Void = {}
+    var onCloseChrome990: () -> Void = {}
+    var onJumpSettled990: (Int, Int) -> Void = { _, _ in }
+    var onRelayout990: () -> Void = {}   // 990 翻页/滚动/双页切换重排也走跳转守卫
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -338,6 +411,7 @@ struct YUEYuePDFView: UIViewRepresentable {
         let v = PDFView()
         v.document = document
         v.autoScales = true
+        v.displaysAsBook = false   // 990 固定配对 (0,1)(2,3)…，spread 吸附数学与可见页一致
         let c = context.coordinator
         c.pdfView = v
         NotificationCenter.default.addObserver(c, selector: #selector(Coordinator.pageChanged),
@@ -373,11 +447,19 @@ struct YUEYuePDFView: UIViewRepresentable {
             v.displayDirection = paged ? .horizontal : .vertical
             v.autoScales = true
             c.lastJump = -1
+            c.parent.onRelayout990()
         }
         if jumpToken != c.lastJump {
             c.lastJump = jumpToken
             if let target = document.page(at: page) {
                 DispatchQueue.main.async { v.go(to: target) }
+            }
+            // 990 落点对账：0.7 秒后报实际 currentPage（期间又有新跳转则作废）
+            let token990 = jumpToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak c] in
+                guard let c, c.lastJump == token990, let v = c.pdfView,
+                      let cur = v.currentPage, let doc = v.document else { return }
+                c.parent.onJumpSettled990(doc.index(for: cur), token990)
             }
         }
     }
@@ -412,6 +494,8 @@ struct YUEYuePDFView: UIViewRepresentable {
             // 937 左右点按翻页（原左右点按无反应），中间呼出工具栏；
             // 放大状态下左右点按不翻页（正在看细节/平移），只认中间
             let zoomed937 = v.scaleFactor > v.scaleFactorForSizeToFit * 1.05
+            // 990 工具栏开时点两侧先关菜单不翻页（放大态也先关，同 TXT）
+            if parent.chromeOpen990 && (x <= 0.25 || x >= 0.75) { parent.onCloseChrome990(); return }
             if x <= 0.25 {
                 if !zoomed937 { parent.onPrevPage937() }
             } else if x >= 0.75 {

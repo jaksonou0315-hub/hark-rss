@@ -202,6 +202,21 @@ private final class YUESaveGen941: @unchecked Sendable {
     func isCurrent(_ gen: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return gen == value }
 }
 
+/// 990 后台保活盒：写盘在串行队列异步完成，保活到写完为止（过期/完成只 end 一次）
+private final class YUEBGTask990: @unchecked Sendable {
+    private let lock = NSLock()
+    private var id: UIBackgroundTaskIdentifier = .invalid
+    func begin() {
+        let newID = UIApplication.shared.beginBackgroundTask(withName: "yue-save990") { [weak self] in self?.end() }
+        lock.lock(); id = newID; lock.unlock()
+    }
+    func end() {
+        lock.lock(); let cur = id; id = .invalid; lock.unlock()
+        guard cur != .invalid else { return }
+        DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(cur) }
+    }
+}
+
 @MainActor
 final class YUELibrary: ObservableObject {
     @Published var books: [YUEBook] = []
@@ -224,27 +239,45 @@ final class YUELibrary: ObservableObject {
     private var saveTask937: Task<Void, Never>?
     private let saveGen937 = YUESaveGen941()   // 941 锁保护代次（后台复检不占主线程）
     private static let saveQueue937 = DispatchQueue(label: "yue.library.save937", qos: .utility)
+    // 990 进度拆文件：翻页/书签/高亮只写 progress.json（KB 级），不再整库编码含 TXT 全文；
+    // 整库写时同快照先写 progress.json 再写 library.json，进度文件永不旧于书库文件
+    private var progressTask990: Task<Void, Never>?
+    private let progressGen990 = YUESaveGen941()
+    private var wholeDirty990 = false       // save() 结构变更待写（失活只刷脏的部分）
+    private var progressDirty990 = false
+    private var progressSaveBlocked990 = false   // progress.json 损坏且备份失败：暂停写它，不覆盖原件
 
     /// 供 Wi‑Fi 传书等非 SwiftUI 代码访问当前书库
     static weak var current: YUELibrary?
 
     private let url = YUEFileLocations.documents     // Hark 影音：Application Support/Yue（不放文档根目录）
         .appendingPathComponent("library.json")
+    private let progressURL990 = YUEFileLocations.documents
+        .appendingPathComponent("progress.json")
 
     private struct Store: Codable {
         var books: [YUEBook]; var progress: [UUID: YUEProgress]; var bookmarks: [UUID: [YUEBookmark]]?
         var highlights: [UUID: [YUEHighlight]]?
     }
 
+    /// 990 progress.json 内容：进度+书签+高亮（都小）；library.json 内仍留一份同快照副本兼容旧版
+    private struct ProgressStore990: Codable {
+        var progress: [UUID: YUEProgress]; var bookmarks: [UUID: [YUEBookmark]]?
+        var highlights: [UUID: [YUEHighlight]]?
+    }
+
     init() {
         // 937 C1：文件不存在 = 首启（示例书）；文件在但读不出 = 损坏——备份原件、逐本抢救、
         // 明说提示，绝不再静默清库塞示例书再被下一次 save() 覆盖原件。
+        var loadedLibrary990 = false
         if let d = try? Data(contentsOf: url) {
             if let s = try? JSONDecoder().decode(Store.self, from: d) {
                 books = s.books; progress = s.progress; bookmarks = s.bookmarks ?? [:]; highlights = s.highlights ?? [:]
+                loadedLibrary990 = true
             } else {
                 let salvaged = Self.salvage937(d)
                 books = salvaged.0; progress = salvaged.1; bookmarks = salvaged.2; highlights = salvaged.3
+                loadedLibrary990 = true
                 do {
                     let bak = try YUECorruptBackup937.backup(url)
                     corruptNotice937 = "书库文件损坏，已备份原件（\(bak?.lastPathComponent ?? "备份")），抢救回 \(books.count) 本书。备份不会自动删除。"
@@ -262,13 +295,21 @@ final class YUELibrary: ObservableObject {
         } else {
             books = YUESampleBooks.all
         }
+        // 990 progress.json 覆盖书库内的进度副本（它更新或同快照）；首启示例书不合并
+        if loadedLibrary990 { mergeProgressFile990() }
         YUELibrary.current = self
         // 937 C2：进后台/被终止前把防抖中的写盘刷掉，进度不丢
-        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification,
+        // 990 失活/进后台只刷脏的部分（只有进度脏就只写 progress.json，后台编码不冻主线程）；
+        // 终止时进度文件小、主线程同步写完保底，整库仍走后台队列+保活
+        for name in [UIApplication.didEnterBackgroundNotification,
                      UIApplication.willResignActiveNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.flushSave937() }
+                MainActor.assumeIsolated { self?.flushDirty990(terminate: false) }
             }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushDirty990(terminate: true) }
         }
     }
 
@@ -296,20 +337,48 @@ final class YUELibrary: ObservableObject {
         return (books, progress, bookmarks, highlights)
     }
 
+    /// 990 读 progress.json 覆盖进度/书签/高亮；损坏先备份原件再退回书库内副本，
+    /// 备份失败暂停写 progress.json（不覆盖原件），与 library.json 同一套数据安全规则
+    private func mergeProgressFile990() {
+        guard FileManager.default.fileExists(atPath: progressURL990.path) else { return }
+        if let d = try? Data(contentsOf: progressURL990),
+           let s = try? JSONDecoder().decode(ProgressStore990.self, from: d) {
+            progress = s.progress; bookmarks = s.bookmarks ?? [:]; highlights = s.highlights ?? [:]
+            return
+        }
+        do {
+            let bak = try YUECorruptBackup937.backup(progressURL990)
+            noteCorrupt990("阅读进度文件损坏，已备份原件（\(bak?.lastPathComponent ?? "备份")），进度退回书库内副本。备份不会自动删除。")
+        } catch {
+            progressSaveBlocked990 = true
+            noteCorrupt990("阅读进度文件损坏且备份失败（\(error.localizedDescription)），已暂停写入进度文件以免覆盖原件。")
+        }
+    }
+
+    private func noteCorrupt990(_ msg: String) {
+        corruptNotice937 = corruptNotice937.map { $0 + "；" + msg } ?? msg
+        if importError == nil { importError = corruptNotice937 }
+    }
+
     /// 937 用户确认损坏提示后调用：清提示；若此前因备份失败暂停写入，先重试备份，成功才恢复并落盘
     func acknowledgeCorrupt937() {
         if saveBlocked937 {
             do { _ = try YUECorruptBackup937.backup(url); saveBlocked937 = false }
             catch { corruptNotice937 = "备份仍失败（\(error.localizedDescription)），继续暂停写入以免覆盖原件。"; return }
         }
+        if progressSaveBlocked990 {
+            do { _ = try YUECorruptBackup937.backup(progressURL990); progressSaveBlocked990 = false }
+            catch { corruptNotice937 = "进度文件备份仍失败（\(error.localizedDescription)），继续暂停写入进度文件以免覆盖原件。"; return }
+        }
         corruptNotice937 = nil
         flushSave937()
     }
 
-    /// 937 C2 防抖后台写：翻页改进度不再每页同步全量编码（含 TXT 全文）冻主线程；
-    /// 1.2 秒内多次 save 合并成一次后台串行写，进后台/终止由 flushSave937 立即刷盘。
+    /// 937 C2 防抖后台写：结构变更（书目/收藏/同步应用）整库写，1.2 秒合并、后台串行编码；
+    /// 990 翻页进度走 saveProgress990 只写 progress.json，停顿防抖不再整库编码含 TXT 全文
     func save() {
         guard !saveBlocked937 else { return }
+        wholeDirty990 = true
         let gen = saveGen937.next()
         saveTask937?.cancel()
         saveTask937 = Task { [weak self] in
@@ -319,18 +388,71 @@ final class YUELibrary: ObservableObject {
         }
     }
 
-    /// 立即写盘（进后台/终止/用户确认损坏后）：取消防抖，进同一串行队列并等待——
-    /// 已在写的旧快照先写完、排队的旧快照复检作废，最新最后落盘，旧不覆盖新
-    /// （941 此前主线程直写与后台旧写竞态，后写完的旧快照会盖掉 flush 的新快照）
+    /// 990 进度/书签/高亮专用写：只编码 progress.json（KB 级），同样 1.2 秒防抖+后台串行队列
+    func saveProgress990() {
+        guard !progressSaveBlocked990 else { return }
+        progressDirty990 = true
+        let gen = progressGen990.next()
+        progressTask990?.cancel()
+        progressTask990 = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.writeProgressNow990(gen: gen)
+        }
+    }
+
+    /// 立即写盘（导入/编辑/删书/用户确认损坏后）：取消防抖，后台队列编码+保活写完，
+    /// 主线程不再 sync 等整库编码冻屏（990；此前 saveQueue.sync 阻塞主线程）
     func flushSave937() {
+        enqueueFlush990(whole: true, progress: true)
+    }
+
+    /// 990 失活/进后台/终止只刷脏的部分：只有进度脏就只写 progress.json，
+    /// 不再每次失活整库编码；终止时进度文件主线程同步写完保底（小文件不冻屏）
+    private func flushDirty990(terminate: Bool) {
+        if terminate, progressDirty990, !progressSaveBlocked990 {
+            progressTask990?.cancel(); progressTask990 = nil
+            progressDirty990 = false
+            _ = progressGen990.next()   // 作废队列里旧的进度快照
+            Self.writeFile990(progressSnapshot990(), to: progressURL990)
+        }
+        guard wholeDirty990 || progressDirty990 else { return }
+        enqueueFlush990(whole: wholeDirty990, progress: progressDirty990)
+    }
+
+    /// 990 统一入队：同快照先写 progress.json 再写 library.json（进度文件永不旧于书库文件，
+    /// 中途被杀重启合并到的仍是较新进度）；代次复检让排队旧快照作废，串行队列保序
+    private func enqueueFlush990(whole: Bool, progress: Bool) {
         saveTask937?.cancel(); saveTask937 = nil
-        guard !saveBlocked937 else { return }
-        let gen = saveGen937.next()
-        let genBox941 = saveGen937
-        let s = snapshot937(), url = url
-        Self.saveQueue937.sync {
-            guard genBox941.isCurrent(gen), let d = try? JSONEncoder().encode(s) else { return }
-            try? d.write(to: url, options: .atomic)
+        progressTask990?.cancel(); progressTask990 = nil
+        let writeWhole = whole && !saveBlocked937
+        let writeProgress = (progress || whole) && !progressSaveBlocked990
+        guard writeWhole || writeProgress else { return }
+        if writeWhole { wholeDirty990 = false }
+        if writeProgress { progressDirty990 = false }
+        let wholeGen = saveGen937.next()
+        let progressGen = progressGen990.next()
+        let store = writeWhole ? snapshot937() : nil
+        let prog = writeProgress ? progressSnapshot990() : nil
+        let url = url, progressURL = progressURL990
+        let wholeGenBox = saveGen937, progressGenBox = progressGen990
+        enqueueWrite990 {
+            if let prog, progressGenBox.isCurrent(progressGen) {
+                Self.writeFile990(prog, to: progressURL)
+            }
+            if let store, wholeGenBox.isCurrent(wholeGen) {
+                Self.writeFile990(store, to: url)
+            }
+        }
+    }
+
+    /// 990 入队写盘并保活到写完（进后台被挂起前写完最后一笔）
+    private func enqueueWrite990(_ work: @escaping () -> Void) {
+        let bg = YUEBGTask990()
+        bg.begin()
+        Self.saveQueue937.async {
+            work()
+            bg.end()
         }
     }
 
@@ -339,14 +461,37 @@ final class YUELibrary: ObservableObject {
         Store(books: books.filter { !YUEBridge.isBridged($0.id) }, progress: progress, bookmarks: bookmarks, highlights: highlights)
     }
 
+    private func progressSnapshot990() -> ProgressStore990 {
+        ProgressStore990(progress: progress, bookmarks: bookmarks, highlights: highlights)
+    }
+
+    nonisolated private static func writeFile990<T: Encodable>(_ value: T, to file: URL) {
+        guard let d = try? JSONEncoder().encode(value) else { return }
+        try? d.write(to: file, options: .atomic)
+    }
+
     private func writeNow937(gen: Int) {
-        let s = snapshot937(), url = url
+        wholeDirty990 = false
+        progressDirty990 = false   // 整库写同快照带 progress.json，进度脏一并清
+        let s = snapshot937(), prog = progressSnapshot990()
+        let url = url, progressURL = progressURL990
         let genBox941 = saveGen937
-        Self.saveQueue937.async {
-            // 941 串行队列 + 锁代次复检（不 main.sync，flush 在同队列 sync 等待不死锁）：
-            // 排队中的旧快照作废；已在写的旧快照写完后 flush 的新快照才落盘
-            guard genBox941.isCurrent(gen), let d = try? JSONEncoder().encode(s) else { return }
-            try? d.write(to: url, options: .atomic)
+        let writeProgress = !progressSaveBlocked990
+        enqueueWrite990 {
+            // 941 串行队列 + 锁代次复检（不 main.sync）：排队中的旧快照作废
+            guard genBox941.isCurrent(gen) else { return }
+            if writeProgress { Self.writeFile990(prog, to: progressURL) }   // 990 先进度后书库
+            Self.writeFile990(s, to: url)
+        }
+    }
+
+    private func writeProgressNow990(gen: Int) {
+        progressDirty990 = false
+        let prog = progressSnapshot990(), progressURL = progressURL990
+        let genBox = progressGen990
+        enqueueWrite990 {
+            guard genBox.isCurrent(gen) else { return }
+            Self.writeFile990(prog, to: progressURL)
         }
     }
 
@@ -361,7 +506,12 @@ final class YUELibrary: ObservableObject {
             return min(1, Double(p.chapter + 1) / Double(n))
         }
         guard !b.chapters.isEmpty else { return 0 }
-        return min(1, (Double(p.chapter) + p.offset) / Double(b.chapters.count))
+        // 991 offset 钳 0...1；非真读完（末章 offset≥0.999）封顶 0.994，
+        // 详情/书架四舍五入显示不再在 99.5%+ 冒充 100%（与阅读器页脚同口径）
+        let off991 = min(max(p.offset, 0), 1)
+        let whole991 = (Double(p.chapter) + off991) / Double(b.chapters.count)
+        if p.chapter >= b.chapters.count - 1 && off991 >= 0.999 { return 1 }
+        return min(0.994, max(0, whole991))
     }
 
     /// 编辑书籍信息（书名、作者、出版社、简介、封面）后整体替换并持久化。
@@ -389,7 +539,7 @@ final class YUELibrary: ObservableObject {
 
     func update(_ b: YUEBook, chapter: Int, offset: Double) {
         progress[b.id] = YUEProgress(chapter: chapter, offset: offset, lastRead: .now)
-        save()
+        saveProgress990()   // 990 翻页只写 progress.json，不整库编码
         YUEBridge.didSetProgress(b, chapter: chapter, offset: offset)   // Hark 影音：写回原来的电子书进度
     }
 
@@ -463,11 +613,11 @@ final class YUELibrary: ObservableObject {
             bookmarks[b.id, default: []].append(YUEBookmark(chapter: chapter, snippet: Self.snippet(page),
                                                              chapterTitle: chapterTitle, ratio851: ratio851))
         }
-        save()
+        saveProgress990()   // 990 书签在 progress.json 里
     }
 
     func deleteBookmark(_ m: YUEBookmark, in b: YUEBook) {
-        bookmarks[b.id]?.removeAll { $0.id == m.id }; save()
+        bookmarks[b.id]?.removeAll { $0.id == m.id }; saveProgress990()
     }
 
     /// 页首片段：去掉缩进后的前 24 个字

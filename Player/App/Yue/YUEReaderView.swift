@@ -21,6 +21,39 @@ extension View {
     }
 }
 
+/// 990 滚动位置跟踪盒：段落 frame（内容坐标）/偏移只存引用类型，
+/// 滚动中逐帧更新不触发 SwiftUI 重渲染；屏顶段与段内比例由此算（M10）
+private final class YUEScrollTrack990 {
+    var frames: [Int: CGRect] = [:]     // 段号 -> 在 LazyVStack 内容坐标里的 frame
+    var offsetY: CGFloat = 0            // 已滚距离（contentOffset.y + insets.top）
+    var contentH: CGFloat = 0
+    var viewportH: CGFloat = 0
+    var lastSavedRatio: Double = -1
+    var lastSaveAt = Date.distantPast
+}
+
+/// 990 滚动跳转命令：换章回顶 / 跳段（顶对齐或居中）统一走一条通道，
+/// 工具栏/滑杆/目录/听书/键盘/底部按钮全经 go() 或 jumpScroll851 发令（H8）
+private enum YUEScrollCmd990 {
+    case top
+    case para(Int, anchorTop: Bool, fraction: Double)   // fraction>0：落到段内该比例处（超长段恢复，M10）
+}
+
+/// 990 onScrollGeometryChange 采样值（Equatable 变化才回调）
+private struct YUEScrollGeo990: Equatable {
+    var offsetY: CGFloat
+    var contentH: CGFloat
+    var viewportH: CGFloat
+}
+
+/// 990 长章异步分页完成后的落页目标（M12：分页未完时先记下，完了一次落位）
+private enum YUEPendingPage990 {
+    case last
+    case anchor(String)
+    case ratio(Double)
+    case snippet(String)
+}
+
 // 页面 3：阅读器 —— 点屏幕中间呼出/隐藏工具栏；左右翻页或上下滚动
 // 页面 4：阅读设置（底部弹层）—— 字号、行距、字体、主题、翻页方式、亮度
 // 页面 5：目录（侧边弹层）
@@ -76,6 +109,25 @@ struct YUEReaderView: View {
     @State private var jumpAt937 = Date.distantPast   // 937 跳章落点布局事件不算真读，0.8 秒后才认翻页/滚动
     @State private var lastActive937 = Date.now
     @State private var lastListenSync519 = Date.distantPast   // 519 听书进度同步节流
+    // 990 TXT 翻页全修：章界滑动/模式保位/滚动回顶/恢复抑制/屏顶段/长章分页
+    @State private var scrollPos990 = ScrollPosition()
+    @State private var track990 = YUEScrollTrack990()
+    @State private var visibleParas990: Set<Int> = []        // 当前物化的段（屏顶段候选集）
+    @State private var scrollMounted990 = false
+    @State private var pendingScrollCmd990: YUEScrollCmd990? = nil   // 滚动视图未挂载时先记，onAppear 消费
+    @State private var scrollSettling990 = true              // 恢复/跳转落位中：抑制进度写（H9），默认真防首屏段抢写
+    @State private var settleToken990 = 0
+    @State private var saveAfterSettle990 = false            // 跳转落位后补写一次真进度
+    @State private var userScrolling990 = false              // 只有用户真滚才逐段写进度
+    @State private var scrollRatio990: Double = 0            // 屏顶段+段内比例 / 总段数（M10）
+    @State private var lastLongPress990 = Date.distantPast   // M17 长按松手不顺带翻页/呼菜单
+    @State private var lastEdgeCross990 = Date.distantPast   // H6 章界滑动防连跳
+    @State private var dragStartPage990: Int? = nil          // H6 手势起始页：章内滑到边界不顺带跨章
+    @State private var paginating990 = false                 // M12 长章分片分页中
+    @State private var paginateToken990 = 0
+    @State private var paginateTask990: Task<Void, Never>?
+    @State private var pendingPage990: YUEPendingPage990? = nil
+    @State private var truncated990 = false                  // M12 分页截断明说，不静默丢后文
     @FocusState private var focused: Bool
     @StateObject private var narrator = YUENarrator()
 
@@ -162,6 +214,21 @@ struct YUEReaderView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity).allowsHitTesting(false)
                 }
 
+                // 990 M12 分页截断明说（原 paginate 5000 页保险静默丢后文）；点按切滚动读完
+                if truncated990 && mode == .page && !chrome {
+                    VStack {
+                        Spacer()
+                        Button { mode = .scroll } label: {
+                            Text("本章过长，翻页只显示前段 · 点此用滚动读完")
+                                .font(.system(size: 13, weight: .medium))
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .background(theme.fg.opacity(0.12), in: Capsule())
+                                .foregroundStyle(theme.fg)
+                        }
+                        .padding(.bottom, 44)
+                    }
+                }
+
                 if chrome { chromeOverlay.transition(.opacity) }
 
                 if narrator.isActive && !chrome {
@@ -204,7 +271,7 @@ struct YUEReaderView: View {
         // 937 字号等滑杆防抖：拖动中不逐格全章重分页，停手约 0.28 秒再排一次
         .onChange(of: fontSize) { _, _ in scheduleRepaginate937() }
         .onChange(of: lineSpacing) { _, _ in scheduleRepaginate937() }
-        .onChange(of: mode) { _, _ in repaginate(keep: true) }
+        .onChange(of: mode) { oldMode990, newMode990 in switchMode990(from: oldMode990, to: newMode990) }   // 990 H7 模式切换保位
         .onChange(of: font) { _, _ in scheduleRepaginate937() }
         .onChange(of: conversion) { _, _ in scheduleRepaginate937() }
         .onChange(of: customFontName) { _, _ in if font == .custom { scheduleRepaginate937() } }
@@ -244,8 +311,14 @@ struct YUEReaderView: View {
             if narrator.index + 1 >= narrator.sentences.count { checkFinished() }
         }
         .onChange(of: chapter) { _, _ in narrator.nowPlaying = (book.title, current.displayTitle491) } // 491 锁屏章节名同样清理
+        .onChange(of: scenePhase) { _, phase990 in
+            if phase990 != .active { save() }   // 990 切后台补存真位置（save 内有打开不顶最近守卫）
+        }
         .onDisappear {
             repaginateTask937?.cancel()
+            paginateTask990?.cancel(); paginateToken990 += 1   // 990 M12 关阅读器停分片分页
+            // 990 关阅读器补存（无障碍滚动/落位未完也落盘；没真动过不顶最近）
+            if mode == .scroll, moved937 { save(forceOffset990: scrollRatio990) } else { save() }
             if narrator.isActive { library.update(book, chapter: chapter, offset: narrator.progress) }
             narrator.stop()   // 937 关阅读器必停听书（关闭钮处也先停，不等消失动画）
             ReadingStore.shared.touch()
@@ -275,13 +348,38 @@ struct YUEReaderView: View {
         .tabViewStyle(.page(indexDisplayMode: .never))
         .simultaneousGesture(
             SpatialTapGesture().onEnded { t in
+                // 990 M17 长按选字松手顺带触发点按：长按后 0.6 秒内的点按不翻页不呼菜单
+                guard Date.now.timeIntervalSince(lastLongPress990) > 0.6 else { return }
                 lastActive937 = .now
                 if chrome { chrome = false; return }
-                let w = area.width
+                // 990 M9 点按坐标在内容区（已扣左右边距）内，分区按实际内容宽三等分，
+                // 原按整屏宽算：左区偏大、右区被边距吃掉一块
+                let w = max(area.width - hInset * 2, 1)
                 if t.location.x < w / 3 { prev() }
                 else if t.location.x > w * 2 / 3 { next() }
                 else { chrome = true }
             }
+        )
+        // 990 H6 章界左右滑跨章：TabView 只在本章页间滑，末页左滑/首页右滑原地弹回。
+        // 并行拖动手势只认章界方向的大位移横滑（章内滑动仍归 TabView），跨章后冷却防连跳
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 28)
+                .onChanged { _ in if dragStartPage990 == nil { dragStartPage990 = basePage } }
+                .onEnded { v in
+                    let startPage990 = dragStartPage990
+                    dragStartPage990 = nil
+                    guard selecting == nil, startPage990 == basePage,
+                          Date.now.timeIntervalSince(lastLongPress990) > 0.6,
+                          Date.now.timeIntervalSince(lastEdgeCross990) > 0.7,
+                          abs(v.translation.width) > 56,
+                          abs(v.translation.width) > abs(v.translation.height) * 1.6 else { return }
+                    if v.translation.width < 0, basePage + step >= pages.count,
+                       chapter + 1 < book.chapters.count {
+                        lastEdgeCross990 = .now; next()
+                    } else if v.translation.width > 0, basePage == 0, chapter > 0 {
+                        lastEdgeCross990 = .now; prev()
+                    }
+                }
         )
         // 长按页面：弹出选择面板，选中文字后「高亮」或「笔记」
         .simultaneousGesture(
@@ -304,74 +402,204 @@ struct YUEReaderView: View {
         let last = min(basePage + step, pages.count)
         let pct = Int(Double(last) / Double(max(pages.count, 1)) * 100)
         let range = spread && basePage + 1 < pages.count ? "\(basePage + 1)–\(basePage + 2)" : "\(basePage + 1)"
+        // 990 M12 长章分片分页中页数还会长，明说不装总数已定
+        if paginating990 { return "第 \(range) / \(pages.count)+ 页 · 分页中…" }
         return "第 \(range) / \(pages.count) 页 · \(pct)%"
     }
 
     // MARK: 滚动模式：一章一屏连续滚动，到底可进下一章
 
     private var scrollReader: some View {
-        ScrollViewReader { proxy in
-            ScrollView(showsIndicators: false) {
-                // 937 H1 整章懒加载：原 VStack 一次建全部段落 Text，长章打开即卡
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    Text(current.displayTitle491).font(font.font(fontSize + 6).weight(.semibold))
-                        .foregroundStyle(theme.fg).padding(.bottom, 8).id("top")
-                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
-                        Text(highlighted("\u{3000}\u{3000}" + para))
-                            .font(font.font(fontSize)).kerning(kern).lineSpacing(lineSpacing)
-                            .foregroundStyle(theme.fg)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(flashPara851 == i ? Color.accentColor.opacity(0.22) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .id(i)
-                            .onLongPressGesture(minimumDuration: 0.45) {
-                                selecting = YUEPassageSelection(chapter: chapter, chapterTitle: current.displayTitle491,
-                                                             text: "\u{3000}\u{3000}" + para)
-                            }
-                            .onAppear {
-                                // 851 真实可见段回写（原只写进度不回 scrollTarget，书签恒存章首）
-                                visiblePara851 = i
-                                // 937 打开即写进度顶最近：停在恢复位置附近不写，真滚远了才写
-                                let off = Double(i) / Double(max(paragraphs.count, 1))
-                                if moved937 || chapter != restoredChapter937 || abs(off - restoredOffset937) >= 0.02 {
-                                    moved937 = true
-                                    // 937 真滚过内容后到底才算读完（跳章后首屏段落 onAppear 不清标记）
-                                    if Date.now.timeIntervalSince(jumpAt937) > 0.8 { suppressFinished937 = false }
-                                    lastActive937 = .now
-                                    library.update(book, chapter: chapter, offset: off)
-                                }
-                            }
-                    }
-                    if chapter + 1 < book.chapters.count {
-                        Button { go(to: chapter + 1, page: 0); proxy.scrollTo("top") } label: {
-                            Text("下一章 · \(book.chapters[chapter + 1].displayTitle491)")
+        ScrollView(showsIndicators: false) {
+            // 937 H1 整章懒加载：原 VStack 一次建全部段落 Text，长章打开即卡
+            LazyVStack(alignment: .leading, spacing: 18) {
+                Text(current.displayTitle491).font(font.font(fontSize + 6).weight(.semibold))
+                    .foregroundStyle(theme.fg).padding(.bottom, 8).id(-1)   // 990 标题 id 与段号同为 Int，ScrollPosition 按 id 跳转才认
+                ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, para in
+                    Text(highlighted("\u{3000}\u{3000}" + para))
+                        .font(font.font(fontSize)).kerning(kern).lineSpacing(lineSpacing)
+                        .foregroundStyle(theme.fg)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(flashPara851 == i ? Color.accentColor.opacity(0.22) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .id(i)
+                        // 990 M10 段 frame（内容坐标）存跟踪盒，屏顶段/段内比例据此算；
+                        // 内容坐标滚动中不变，只在布局时回调，不逐帧重渲染
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("yueScrollContent990")) } action: { f in
+                            if let old = track990.frames[i], abs(old.minY - f.minY) < 1, abs(old.height - f.height) < 1 { return }
+                            track990.frames[i] = f
                         }
-                        .buttonStyle(YUECapsuleButtonStyle(fill: .clear, foreground: theme.fg, width: .fill,
-                                                           stroke: theme.fg.opacity(0.25)))
-                        .padding(.vertical, 24)
-                    } else {
-                        Text("— 全书完 —").font(.footnote).foregroundStyle(theme.fg.opacity(0.5))
-                            .onAppear {
-                                // 937 滑杆/目录跳末章、打开即停在末章底部都不假读完
-                                if !suppressFinished937 && (moved937 || chapter != restoredChapter937) {
-                                    stats.markFinished(book)
-                                }
+                        .onLongPressGesture(minimumDuration: 0.45) {
+                            lastLongPress990 = .now   // 990 M17 松手不顺带呼菜单
+                            selecting = YUEPassageSelection(chapter: chapter, chapterTitle: current.displayTitle491,
+                                                         text: "\u{3000}\u{3000}" + para)
+                        }
+                        .onAppear { if !visibleParas990.contains(i) { visibleParas990.insert(i) } }
+                        .onDisappear { if visibleParas990.contains(i) { visibleParas990.remove(i) } }
+                }
+                if chapter + 1 < book.chapters.count {
+                    // 990 H8 回顶由 go() 统一发令（原只有这个按钮自己 scrollTo，
+                    // 工具栏/滑杆/目录/听书/键盘换章都停在旧偏移）
+                    Button { go(to: chapter + 1, page: 0) } label: {
+                        Text("下一章 · \(book.chapters[chapter + 1].displayTitle491)")
+                    }
+                    .buttonStyle(YUECapsuleButtonStyle(fill: .clear, foreground: theme.fg, width: .fill,
+                                                       stroke: theme.fg.opacity(0.25)))
+                    .padding(.vertical, 24)
+                } else {
+                    Text("— 全书完 —").font(.footnote).foregroundStyle(theme.fg.opacity(0.5))
+                        .onAppear {
+                            // 937 滑杆/目录跳末章、打开即停在末章底部都不假读完；
+                            // 990 恢复/跳转落位中（scrollSettling990）也不算
+                            if !scrollSettling990, !suppressFinished937,
+                               (moved937 || chapter != restoredChapter937) {
+                                stats.markFinished(book)
                             }
-                            .frame(maxWidth: .infinity).padding(.vertical, 32)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 32)
+                }
+            }
+            .scrollTargetLayout()   // 990 ScrollPosition.scrollTo(id:) 靠它认段 id
+            .coordinateSpace(.named("yueScrollContent990"))
+        }
+        .scrollPosition($scrollPos990)
+        .onTapGesture {
+            // 990 M17 长按选字松手不顺带呼出/隐藏工具栏
+            guard Date.now.timeIntervalSince(lastLongPress990) > 0.6 else { return }
+            lastActive937 = .now; chrome.toggle()
+        }
+        .onAppear {
+            scrollMounted990 = true
+            // 990 H9 恢复落位：先抑制进度写再滚（原首屏段 onAppear 抢先把进度写回章首）；
+            // scrollTarget=1 钳到末段（原 i=段数 无此 id，scrollTo 无效停章首再写 0）
+            if let cmd = pendingScrollCmd990 {
+                pendingScrollCmd990 = nil
+                performScrollCmd990(cmd)
+            } else {
+                let count990 = max(paragraphs.count, 1)
+                let pos990 = min(max(scrollTarget, 0), 1) * Double(count990)
+                let i = min(Int(pos990), count990 - 1)
+                if i > 0 || pos990 > 0.02 {
+                    performScrollCmd990(.para(i, anchorTop: true, fraction: pos990 - Double(i)))
+                } else {
+                    endSettling990(after: 0.3)
+                }
+            }
+        }
+        .onDisappear { scrollMounted990 = false }
+        // 990 只有用户真滚（拖动/惯性）才算移动；程序落位是 animating/idle，不写进度（H9）
+        .onScrollPhaseChange { _, newPhase990 in
+            let wasUser990 = userScrolling990
+            userScrolling990 = newPhase990 == .interacting || newPhase990 == .tracking
+                || newPhase990 == .decelerating
+            if userScrolling990 {
+                scrollSettling990 = false; settleToken990 += 1; saveAfterSettle990 = false
+                moved937 = true; lastActive937 = .now
+                if Date.now.timeIntervalSince(jumpAt937) > 0.8 { suppressFinished937 = false }
+            } else if wasUser990 && newPhase990 == .idle {
+                saveScroll990(force: true)   // 990 M10 停稳补写屏顶段精确位置
+            }
+        }
+        // 990 M10 屏顶段跟踪：偏移逐帧进跟踪盒，屏顶段变化才更新状态/写进度（节流）
+        .onScrollGeometryChange(for: YUEScrollGeo990.self) { g in
+            YUEScrollGeo990(offsetY: g.contentOffset.y + g.contentInsets.top,
+                            contentH: g.contentSize.height, viewportH: g.containerSize.height)
+        } action: { _, geo990 in
+            track990.offsetY = geo990.offsetY
+            track990.contentH = geo990.contentH
+            track990.viewportH = geo990.viewportH
+            updateScrollTop990()
+        }
+    }
+
+    /// 990 发滚动命令：已挂载直接执行，未挂载（模式刚切/刚打开）记下等 onAppear 消费
+    private func issueScrollCmd990(_ cmd: YUEScrollCmd990, saveAfter: Bool = false) {
+        scrollSettling990 = true
+        saveAfterSettle990 = saveAfter
+        if scrollMounted990 { performScrollCmd990(cmd) } else { pendingScrollCmd990 = cmd }
+    }
+
+    private func performScrollCmd990(_ cmd: YUEScrollCmd990) {
+        scrollSettling990 = true
+        switch cmd {
+        case .top:
+            visiblePara851 = 0; scrollRatio990 = 0
+            var t990 = Transaction(); t990.disablesAnimations = true
+            withTransaction(t990) { scrollPos990.scrollTo(id: -1, anchor: .top) }
+            endSettling990(after: 0.35)
+        case .para(let i, let anchorTop, let fraction):
+            guard paragraphs.indices.contains(i) else { endSettling990(after: 0.1); return }
+            visiblePara851 = i
+            scrollRatio990 = (Double(i) + fraction) / Double(max(paragraphs.count, 1))
+            if anchorTop {
+                var t990 = Transaction(); t990.disablesAnimations = true
+                withTransaction(t990) { scrollPos990.scrollTo(id: i, anchor: .top) }
+            } else {
+                withAnimation(.easeInOut(duration: 0.35)) { scrollPos990.scrollTo(id: i, anchor: .center) }
+            }
+            if anchorTop, fraction > 0.03 {
+                // 990 M10 超长段段内恢复：先落段首，等段物化量到高度再按比例下移
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(90))
+                    guard scrollSettling990, visiblePara851 == i else { return }
+                    if let f = track990.frames[i], f.height > 0 {
+                        scrollPos990.scrollTo(y: track990.offsetY + (f.height + 18) * fraction)
                     }
                 }
             }
-            .onTapGesture { lastActive937 = .now; chrome.toggle() }
-            .onAppear {
-                let i = Int(scrollTarget * Double(paragraphs.count))
-                if i > 0 { proxy.scrollTo(i, anchor: .top) }
-            }
-            // 851 搜索/笔记/书签/跟读跳转：已在滚动模式时 scrollTarget 变化也要真滚过去（原只 onAppear 消费）
-            .onChange(of: jumpToken851) { _, _ in
-                guard let i = jumpPara851, paragraphs.indices.contains(i) else { return }
-                withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(i, anchor: .center) }
-            }
+            endSettling990(after: anchorTop ? 0.45 : 0.55)
         }
+    }
+
+    /// 990 落位结束解除抑制；跳转类落位后补写一次真进度（恢复/换章不写，防顶最近）
+    private func endSettling990(after seconds: Double) {
+        settleToken990 += 1
+        let token990 = settleToken990
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard settleToken990 == token990, !userScrolling990 else { return }
+            scrollSettling990 = false
+            updateScrollTop990()
+            if saveAfterSettle990 { saveAfterSettle990 = false; saveScroll990(force: true) }
+        }
+    }
+
+    /// 990 M10 由偏移+段 frame 算屏顶段与段内比例（原记最后出现的段≈屏底，
+    /// 恢复把屏底段顶到屏顶，前移一屏；超长单段原进度全程不动）
+    private func updateScrollTop990() {
+        guard mode == .scroll, !paragraphs.isEmpty else { return }
+        let y990 = max(track990.offsetY, 0)
+        var top990: Int? = nil
+        for i in visibleParas990 {
+            guard paragraphs.indices.contains(i), let f = track990.frames[i] else { continue }
+            if f.minY <= y990 + 1, y990 < f.maxY + 18 { top990 = i; break }
+        }
+        let i = top990 ?? visibleParas990.filter { paragraphs.indices.contains($0) }.min() ?? visiblePara851
+        guard paragraphs.indices.contains(i) else { return }
+        var fraction990 = 0.0
+        if let f = track990.frames[i], f.height > 0 {
+            fraction990 = min(max((y990 - f.minY) / (f.height + 18), 0), 0.99)
+        }
+        let ratio990 = (Double(i) + fraction990) / Double(paragraphs.count)
+        if i != visiblePara851 { visiblePara851 = i }
+        if abs(ratio990 - scrollRatio990) > 0.0005 { scrollRatio990 = ratio990 }   // 逐帧回调不逐帧刷状态
+        if userScrolling990 { saveScroll990(force: false) }
+    }
+
+    /// 990 滚动进度写盘（节流：比例变化够大或停稳强制）；落位抑制期不写（H9）
+    private func saveScroll990(force: Bool) {
+        guard mode == .scroll, !scrollSettling990 else { return }
+        let ratio990 = min(max(scrollRatio990, 0), 1)
+        // 937 打开不顶最近：没真动过且还在恢复处不写
+        if !moved937, chapter == restoredChapter937, abs(ratio990 - restoredOffset937) < 0.02 { return }
+        if !force {
+            guard abs(ratio990 - track990.lastSavedRatio) >= 0.004
+                    || Date.now.timeIntervalSince(track990.lastSaveAt) >= 1.5 else { return }
+        }
+        track990.lastSavedRatio = ratio990
+        track990.lastSaveAt = .now
+        moved937 = true
+        library.update(book, chapter: chapter, offset: ratio990)
     }
 
     /// 937 H1 段落缓存：repaginate 时切一次存 paragraphs937，原计算属性每次访问都整章重切分
@@ -499,6 +727,7 @@ struct YUEReaderView: View {
     // MARK: 高亮 / 搜索定位（合并书斋）
 
     private func beginSelection() {
+        lastLongPress990 = .now   // 990 M17 记长按时刻，松手点按守卫据此拦截
         guard mode == .page, !chrome else { return }
         var text = pages.indices.contains(basePage) ? pages[basePage] : ""
         if spread, pages.indices.contains(basePage + 1) { text += "\n" + pages[basePage + 1] }
@@ -523,6 +752,10 @@ struct YUEReaderView: View {
         for key in keys937 where !key.isEmpty {
             if let i = pages.firstIndex(where: { $0.contains(key) }) { page = i; save(); found937 = true; break }
         }
+        // 990 M12 长章分页未完且目标不在已排部分：记下片段，分页完成自动落页
+        if !found937, paginating990, let key990 = keys937.first(where: { !$0.isEmpty }) {
+            pendingPage990 = .snippet(key990)
+        }
         for key in keys937 where !key.isEmpty {
             if let i = paragraphs.firstIndex(where: { $0.contains(key) }) {
                 scrollTarget = Double(i) / Double(max(paragraphs.count, 1))
@@ -535,10 +768,16 @@ struct YUEReaderView: View {
     }
 
     /// 851 滚动模式跳段（搜索/笔记/书签 flash=true，跟读 flash=false 只跟随）
+    /// 990 改走统一命令通道：居中落位、落位期抑制进度写、落位后补写真进度（跟读不补写，听书同步管）
     private func jumpScroll851(to i: Int, flash: Bool) {
         jumpPara851 = i
         jumpToken851 += 1
-        visiblePara851 = i
+        if mode == .scroll {
+            issueScrollCmd990(.para(i, anchorTop: false, fraction: 0), saveAfter: flash)
+        } else {
+            visiblePara851 = i
+            scrollTarget = Double(i) / Double(max(paragraphs.count, 1))
+        }
         if flash {
             flashPara851 = i
             Task { @MainActor in
@@ -552,7 +791,8 @@ struct YUEReaderView: View {
 
     private func checkFinished() {
         // 937 滑杆/目录/笔记跳到末章不算读完，真翻到末页（next 清标记）才算
-        guard !suppressFinished937, chapter == book.chapters.count - 1 else { return }
+        // 990 M12 分页中页数未定，翻到已排末页不算读完
+        guard !paginating990, !suppressFinished937, chapter == book.chapters.count - 1 else { return }
         // 937 打开即恢复到末页不算当场读完（手滑翻到末页 page 已离开恢复页，照常算）
         if !moved937 && chapter == restoredChapter937 && page == restoredPage937 { return }
         if mode == .page && basePage + step >= pages.count { stats.markFinished(book) }
@@ -574,7 +814,7 @@ struct YUEReaderView: View {
     private func toggleBookmark() {
         let ratio851 = mode == .page
             ? Double(page) / Double(max(pages.count, 1))
-            : Double(visiblePara851) / Double(max(paragraphs.count, 1))
+            : scrollRatio990   // 990 M10 屏顶段+段内比例，不再段首粗比例
         library.toggleBookmark(in: book, chapter: chapter, chapterTitle: current.displayTitle491,
                                page: currentPageText, ratio851: ratio851)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -585,8 +825,10 @@ struct YUEReaderView: View {
         guard book.chapters.indices.contains(m.chapter) else { return }   // 937 书签章号越界防护
         go(to: m.chapter, page: 0, viaJump937: true)
         if let i = pages.firstIndex(where: { $0.contains(m.snippet) }) { page = i; save() }
+        else if paginating990 { pendingPage990 = .snippet(m.snippet) }   // 990 M12 分页完自动落页
         // 851 滚动模式：优先按存的比例落段，其次 snippet；真滚过去并闪烁
-        let target851 = m.ratio851.map { Int($0 * Double(paragraphs.count)) }
+        // 990 比例钳到末段（原 ratio=1 时 i=段数越界直接不跳）
+        let target851 = m.ratio851.map { min(Int($0 * Double(paragraphs.count)), max(paragraphs.count - 1, 0)) }
             ?? paragraphs.firstIndex(where: { $0.contains(m.snippet.prefix(10)) })
         if let i = target851, paragraphs.indices.contains(i) {
             scrollTarget = Double(i) / Double(max(paragraphs.count, 1))
@@ -681,12 +923,18 @@ struct YUEReaderView: View {
         chapter = book.chapters.isEmpty ? 0 : max(0, min(p.chapter, book.chapters.count - 1))
         let off937 = min(max(p.offset, 0), 1)
         scrollTarget = off937
+        scrollRatio990 = off937
         restoredChapter937 = chapter
         restoredOffset937 = off937
         lastActive937 = .now
+        scrollSettling990 = true   // 990 H9 恢复落位前先抑制，首屏段不抢写章首进度
         repaginate(keep: false)
+        // 990 M12 长章分页未完：先按已排页落位，分页完成再按比例校正
+        if paginating990 { pendingPage990 = .ratio(off937) }
         page = max(0, min(pages.count - 1, Int(off937 * Double(pages.count))))
         restoredPage937 = page
+        let count990 = max(paragraphs.count, 1)
+        visiblePara851 = min(Int(off937 * Double(count990)), count990 - 1)
     }
 
     /// 937 防抖重分页（字号滑杆/旋转等高频触发合并成一次）
@@ -699,9 +947,58 @@ struct YUEReaderView: View {
         }
     }
 
+    /// 990 H7 翻页↔滚动切换保位（原切换只 repaginate(keep:true)，
+    /// 滚动→翻页停在旧 page、翻页→滚动停在旧 scrollTarget，常跳章首）
+    private func switchMode990(from oldMode: YUEReadMode, to newMode: YUEReadMode) {
+        guard oldMode != newMode, didRestore937 else { return }
+        lastActive937 = .now
+        if newMode == .scroll {
+            // 翻页→滚动：当前页首片段所在段为锚，段内比例按页内位置估
+            var para990 = min(Int(Double(page) / Double(max(pages.count, 1)) * Double(paragraphs.count)),
+                              max(paragraphs.count - 1, 0))
+            if pages.indices.contains(basePage) {
+                let anchor990 = String(YUELibrary.snippet(pages[basePage]).prefix(12))
+                if !anchor990.isEmpty,
+                   let i = paragraphs.firstIndex(where: { $0.contains(anchor990) }) { para990 = i }
+            }
+            scrollTarget = Double(para990) / Double(max(paragraphs.count, 1))
+            scrollRatio990 = scrollTarget
+            issueScrollCmd990(.para(para990, anchorTop: true, fraction: 0))
+        } else {
+            // 滚动→翻页：屏顶段回写 page（段首片段找页，找不到按比例）
+            let anchor990 = paragraphs.indices.contains(visiblePara851)
+                ? String(paragraphs[visiblePara851].prefix(12)) : ""
+            if paginating990 {
+                pendingPage990 = anchor990.isEmpty ? .ratio(scrollRatio990) : .anchor(anchor990)
+            } else if !anchor990.isEmpty,
+                      let i = [anchor990, String(anchor990.prefix(8)), String(anchor990.prefix(5))]
+                        .compactMap({ key990 in pages.firstIndex(where: { $0.contains(key990) }) }).first {
+                var t990 = Transaction(); t990.disablesAnimations = true
+                withTransaction(t990) { page = i }
+            } else {
+                var t990 = Transaction(); t990.disablesAnimations = true
+                withTransaction(t990) {
+                    page = max(0, min(pages.count - 1, Int(scrollRatio990 * Double(pages.count))))
+                }
+            }
+        }
+    }
+
     private func repaginate(keep: Bool) {
+        paginateTask990?.cancel()
+        paginateToken990 += 1
+        let token990 = paginateToken990
+        pendingPage990 = nil
+        truncated990 = false
+        // 990 不清段 frame/可见集：换章时同 id 段视图被复用、onAppear/onGeometryChange
+        // 未必重发，清了屏顶段跟踪会瞎；旧 frame 在新布局回调时自然覆盖，越界段在算屏顶时过滤
         let ratio = pages.count > 1 ? Double(page) / Double(pages.count) : 0
-        let box = CGSize(width: max(columnWidth, 200), height: max(area.height - 80, 300))
+        // 990 M11 分页尺寸=实际显示尺寸（原宽至少 200、高至少 300：
+        // 小窗口/分屏时按大尺寸排、按小尺寸显示，末行被裁丢行）。
+        // area 未就绪（首帧）才用兜底尺寸，geo 变化会再排一次
+        let box = (area.width > 80 && area.height > 120)
+            ? CGSize(width: max(columnWidth, 51), height: max(area.height - 80, 51))
+            : CGSize(width: 340, height: 560)
         let anchor = keep && pages.indices.contains(page) ? String(YUELibrary.snippet(pages[page]).prefix(12)) : ""
         let text = YUEChineseConverter.convertPreservingLength(current.text, mode: conversion)
         chapterText = text
@@ -709,7 +1006,90 @@ struct YUEReaderView: View {
         paragraphs937 = text.components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        pages = paginate(text, size: box, font: font, fontSize: fontSize, lineSpacing: lineSpacing, kern: kern)
+        // 990 M12 长章分片分页：整章同步 TextKit 会冻主线程，且 paginate 5000 页保险静默截断。
+        // 按段切成约 1.2 万字一片，第一片同步出首屏，其余逐片让出主线程追加；
+        // 每片远低于 5000 页上限，截断不再发生。普通章走原同步路径不变
+        let chunks990 = chunkParagraphs990(paragraphs937)
+        if chunks990.count <= 1 {
+            paginating990 = false
+            pages = paginate(text, size: box, font: font, fontSize: fontSize, lineSpacing: lineSpacing, kern: kern)
+            finishPagination990(keep: keep, anchor: anchor, ratio: ratio)
+            return
+        }
+        paginating990 = true
+        pages = paginate(chunks990[0], size: box, font: font, fontSize: fontSize, lineSpacing: lineSpacing, kern: kern)
+        page = 0
+        let font990 = font, size990 = fontSize, spacing990 = lineSpacing, kern990 = kern
+        paginateTask990 = Task { @MainActor in
+            for chunk990 in chunks990.dropFirst() {
+                try? await Task.sleep(for: .milliseconds(8))   // 让出一帧，滚动/点按不冻
+                guard !Task.isCancelled, paginateToken990 == token990 else { return }
+                pages += paginate(chunk990, size: box, font: font990, fontSize: size990,
+                                  lineSpacing: spacing990, kern: kern990)
+            }
+            guard paginateToken990 == token990 else { return }
+            paginating990 = false
+            finishPagination990(keep: keep, anchor: anchor, ratio: ratio)
+        }
+    }
+
+    /// 990 M12 按段分片（片界在段界，paginate 对每段加缩进的规则不变）
+    private func chunkParagraphs990(_ paras: [String]) -> [String] {
+        let total990 = paras.reduce(0) { $0 + $1.count }
+        guard total990 > 24000 else { return [paras.joined(separator: "\n")] }
+        // 超长单段先按句读切开（切口处下一片首行多一个缩进，换不冻/不截断）
+        var units990: [String] = []
+        for para990 in paras {
+            var rest990 = para990[...]
+            while rest990.count > 12000 {
+                let cut990 = rest990.index(rest990.startIndex, offsetBy: 12000)
+                let head990 = rest990[..<cut990]
+                let break990 = head990.lastIndex(where: { "。！？；…".contains($0) })
+                    .map { head990.index(after: $0) } ?? cut990
+                units990.append(String(rest990[..<break990]))
+                rest990 = rest990[break990...]
+            }
+            if !rest990.isEmpty { units990.append(String(rest990)) }
+        }
+        var chunks990: [String] = []
+        var cur990: [String] = []
+        var len990 = 0
+        for para990 in units990 {
+            cur990.append(para990); len990 += para990.count
+            if len990 >= 12000 {
+                chunks990.append(cur990.joined(separator: "\n")); cur990 = []; len990 = 0
+            }
+        }
+        if !cur990.isEmpty { chunks990.append(cur990.joined(separator: "\n")) }
+        return chunks990
+    }
+
+    /// 990 分页完成落页：pending 目标（末页/锚/比例/片段）优先，其次 keep 锚/比例；
+    /// 并核对章尾是否真排到（截断明说，M12）
+    private func finishPagination990(keep: Bool, anchor: String, ratio: Double) {
+        if let tail990 = paragraphs937.last, tail990.count >= 6 {
+            let tailKey990 = String(tail990.suffix(12))
+            truncated990 = !pages.suffix(3).joined(separator: "\n").contains(tailKey990)
+        }
+        if let pending990 = pendingPage990 {
+            pendingPage990 = nil
+            switch pending990 {
+            case .last: page = max(pages.count - 1, 0)
+            case .anchor(let a990):
+                page = [a990, String(a990.prefix(8)), String(a990.prefix(5))]
+                    .compactMap { key990 in pages.firstIndex(where: { $0.contains(key990) }) }.first
+                    ?? max(0, min(pages.count - 1, Int(ratio * Double(pages.count))))
+            case .ratio(let r990):
+                page = max(0, min(pages.count - 1, Int(r990 * Double(pages.count))))
+                if chapter == restoredChapter937, !moved937 { restoredPage937 = page }
+            case .snippet(let s990):
+                if let i = [s990, String(s990.prefix(8)), String(s990.prefix(5))]
+                    .compactMap({ key990 in pages.firstIndex(where: { $0.contains(key990) }) }).first { page = i }
+            }
+            if moved937 { save() }   // 恢复/切模式的自动落页不顶最近
+            checkFinished()
+            return
+        }
         // 尽量停在同一段：先按页首片段找，找不到再按比例
         if keep, !anchor.isEmpty, let i = pages.firstIndex(where: { $0.contains(anchor) }) { page = i; return }
         page = keep ? max(0, min(pages.count - 1, Int(ratio * Double(pages.count)))) : 0
@@ -723,11 +1103,25 @@ struct YUEReaderView: View {
         lastActive937 = .now
         suppressFinished937 = viaJump937 && chapter == book.chapters.count - 1
         if viaJump937 { jumpAt937 = .now }
-        scrollTarget = 0
+        scrollTarget = p == -1 ? 1 : 0
         visiblePara851 = 0
+        scrollRatio990 = p == -1 ? 1 : 0
+        track990.lastSavedRatio = -1
         repaginate(keep: false)
-        page = p == -1 ? max(pages.count - 1, 0) : 0
-        save()
+        if p == -1 {
+            // 990 上一章末尾：翻页落末页（长章分页完再落），滚动落末段
+            if paginating990 { pendingPage990 = .last; page = max(pages.count - 1, 0) }
+            else { page = max(pages.count - 1, 0) }
+            visiblePara851 = max(paragraphs.count - 1, 0)
+            if mode == .scroll {
+                issueScrollCmd990(.para(visiblePara851, anchorTop: false, fraction: 0))
+            }
+        } else {
+            page = 0
+            // 990 H8 换章回顶部统一发令：工具栏/滑杆/目录/听书/键盘/底部按钮全走这里
+            if mode == .scroll { issueScrollCmd990(.top) }
+        }
+        save(forceOffset990: p == -1 ? 0.99 : 0)
         // 937 顺序翻进只有一页的末章即读完（page 值可能没变，onChange 不会触发 checkFinished）
         if !viaJump937 { checkFinished() }
     }
@@ -735,25 +1129,65 @@ struct YUEReaderView: View {
     private func next() {
         lastActive937 = .now
         suppressFinished937 = false   // 937 真往后翻页后到达末页算读完
+        pendingPage990 = nil         // 990 用户手动翻页，取消分页完成自动落页
+        if mode == .scroll {
+            // 990 键盘/空格在滚动模式滚一屏（原改不可见的 page）；已到底则进下一章
+            let maxY990 = max(track990.contentH - track990.viewportH, 0)
+            if track990.contentH > 0, track990.offsetY >= maxY990 - 4 {
+                if chapter + 1 < book.chapters.count { go(to: chapter + 1, page: 0) }
+                else if !suppressFinished937 { stats.markFinished(book) }
+            } else {
+                moved937 = true
+                scrollSettling990 = true
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    scrollPos990.scrollTo(y: min(track990.offsetY + max(area.height - 140, 200), maxY990))
+                }
+                endSettling990(after: 0.4)
+                saveAfterSettle990 = true
+            }
+            return
+        }
         if basePage + step < pages.count { withAnimation { page = basePage + step } }
+        else if paginating990 { return }   // 990 已排末页不是章末，分页中不误跨章
         else if chapter + 1 < book.chapters.count { go(to: chapter + 1, page: 0) }
         else { checkFinished() }
     }
 
     private func prev() {
         lastActive937 = .now
+        pendingPage990 = nil
+        if mode == .scroll {
+            if track990.offsetY <= 4 {
+                if chapter > 0 { go(to: chapter - 1, page: -1) }
+            } else {
+                moved937 = true
+                scrollSettling990 = true
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    scrollPos990.scrollTo(y: max(track990.offsetY - max(area.height - 140, 200), 0))
+                }
+                endSettling990(after: 0.4)
+                saveAfterSettle990 = true
+            }
+            return
+        }
         if basePage > 0 { withAnimation { page = basePage - step } }
         else if chapter > 0 { go(to: chapter - 1, page: -1) }
     }
 
-    private func save() {
-        let off = mode == .page ? Double(page) / Double(max(pages.count, 1))
-                                : Double(visiblePara851) / Double(max(paragraphs.count, 1))   // 851 滚动进度真位置
+    private func save(forceOffset990: Double? = nil) {
+        // 990 M12 分页中页数未定，页比例不可信：除换章明确偏移外不写（完成落页后补写）
+        if paginating990, mode == .page, forceOffset990 == nil { return }
+        // 990 H9 滚动落位抑制期不写（恢复/跳转途中），落位后由 saveScroll990 补
+        if mode == .scroll, scrollSettling990, forceOffset990 == nil { return }
+        let off = forceOffset990 ?? (mode == .page
+            ? Double(page) / Double(max(pages.count, 1))
+            : scrollRatio990)   // 990 M10 屏顶段+段内比例
         // 937 打开不顶最近：还没真动过且位置就是恢复处，不写 lastRead
         // （页数少时 page/pages 与恢复 offset 差可超 0.02，按恢复页号判更准）
-        if !moved937 && chapter == restoredChapter937
+        if forceOffset990 == nil, !moved937, chapter == restoredChapter937
             && (mode == .page ? page == restoredPage937 : abs(off - restoredOffset937) < 0.02) { return }
         moved937 = true
+        track990.lastSavedRatio = off
         library.update(book, chapter: chapter, offset: min(max(off, 0), 1))
     }
 }

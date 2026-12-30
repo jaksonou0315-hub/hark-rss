@@ -73,6 +73,8 @@ struct YUEEPUBReaderView: View {
     // 原 go 立刻写进度+换章态，目标章文件缺失/加载失败时进度已记到
     // 打不开的章、下次打开还落在坏章。
     @State private var pendingGo941: PendingGo941? = nil
+    @State private var loading990 = true   // 990 H1 加载/定位闩：工具栏上/下一章/滑杆禁用
+    @State private var finishedMarked990 = false   // 990 M6 末章读完只记一次（连点不重复写）
     @State private var pendingGoTask941: Task<Void, Never>? = nil
 
     private var current: YUEChapter {
@@ -229,6 +231,7 @@ struct YUEEPUBReaderView: View {
                         onPageInfo937: onPageInfo963,
                         onLoadError: onLoadError963,
                         onLoadSuccess941: onLoadSuccess963,
+                        onLoading990: onLoading990,
                         onHighlight: onHighlight963)
                 .ignoresSafeArea(edges: .bottom))
         }
@@ -239,6 +242,8 @@ struct YUEEPUBReaderView: View {
     // 963 回调抽命名方法（原 13 个内联闭包直接给 @State 赋值，与桥接页 frontend 崩同型；逻辑不变）
     private func onTapCenter963() { lastActive937 = .now; chrome.toggle() }
     private func onScroll963(_ c: Int, _ ratio: Double) {
+        // 990 H2 父层校验：旧章防抖消息不写新章，未落账事务期间不写进度
+        guard c == chapter, pendingGo941 == nil else { return }
         currentRatio851 = ratio
         if moved937 || c != restoredChapter937 || abs(ratio - restoredOffset937) >= 0.02 {
             moved937 = true
@@ -247,13 +252,23 @@ struct YUEEPUBReaderView: View {
         }
     }
     private func onReachEnd963(_ c: Int) {
-        if c == book.chapters.count - 1 && moved937 && !suppressFinished937 { stats.markFinished(book) }
+        guard c == chapter, pendingGo941 == nil else { return }   // 990 H2
+        if c == book.chapters.count - 1 && moved937 && !suppressFinished937 && !finishedMarked990 {
+            finishedMarked990 = true   // 990 M6 只记一次
+            stats.markFinished(book)
+        }
     }
-    private func onPrevChapter963() { if chapter > 0 { go(to: chapter - 1, atEnd: mode == .page) } }
+    // 990 M2 跨章向上落上一章底部（分页末页/滚动章底统一 atEnd；工具栏上一章仍回章首）
+    private func onPrevChapter963() { if chapter > 0 { go(to: chapter - 1, atEnd: true) } }
     private func onNextChapter963() {
         if chapter + 1 < book.chapters.count { go(to: chapter + 1) }
-        else if chapter == book.chapters.count - 1 {
+        else if chapter == book.chapters.count - 1 && !finishedMarked990 {
             suppressFinished937 = false
+            finishedMarked990 = true
+            // 991 真翻过末章末尾才落 offset=1（短末章 ratio 恒 0 时百分比也到 100，
+            // 与已读完一致；没翻到尾不写，不误标）
+            currentRatio851 = 1
+            library.update(book, chapter: chapter, offset: 1)
             stats.markFinished(book)
         }
     }
@@ -261,32 +276,60 @@ struct YUEEPUBReaderView: View {
     private func onExternalLink963(_ u: URL) { externalURL937 = u }
     private func onNotice963(_ t: String) { showNotice937(t) }
     private func onNonSpine963(_ b: Bool) { onNonSpine937 = b }
-    private func onPageInfo963(_ pg: Int, _ pgs: Int) { page937 = pg; pages937 = pgs }
-    private func onLoadError963(_ msg941: String) {
-        if msg941.isEmpty { loadError936 = nil }
+    private func onPageInfo963(_ pg: Int, _ pgs: Int) {
+        guard pendingGo941 == nil else { return }   // 990 H2 旧章页码不盖新章页脚
+        page937 = pg; pages937 = pgs
+    }
+    private func onLoading990(_ loading: Bool, _ token: Int) {
+        guard token == jumpToken else { return }   // 990 H1 旧导航闩回报不解新章的闩
+        loading990 = loading
+    }
+    private func onLoadError963(_ msg941: String, _ token: Int) {
+        guard token == jumpToken else { return }   // 990 H1 旧导航失败不回滚/不弹层
+        if msg941.isEmpty { loadError936 = nil }   // 成功清错但闩等定位完成（onLoading990）才解
         else if pendingGo941 != nil {
+            loading990 = false
             let target941 = pendingGo941!.targetChapter
             rollbackGo941()
             showNotice937("第 \(target941 + 1) 章没打开，已回到原来的位置")
-        } else { loadError936 = msg941 }
+        } else { loading990 = false; loadError936 = msg941 }
     }
-    private func onLoadSuccess963(_ loaded941: Int) { commitGo941(loaded941) }
+    private func onLoadSuccess963(_ loaded941: Int, _ token: Int) {
+        // 990 H1/M4 落账比 token；成功后清 find/anchor 不带进后续重载
+        guard token == jumpToken else { return }
+        findText = nil
+        anchor937 = nil
+        commitGo941(loaded941)
+    }
     private func onHighlight963(_ c: Int, _ text: String) {
+        guard c == chapter, !onNonSpine937 else { return }   // 990 M7 章号校验
         library.addHighlight(to: book, chapter: c, text: text)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
+    /// 991 全书百分比（与 YUELibrary.percent(of:) 同口径：(章序+章内比例)/总章数）；
+    /// 原页脚显章内比例，章末即 100% 与真实位置不符。非真读完（末章末尾）
+    /// 封顶 99，不四舍五入冒充 100%。
+    private var wholePercent991: Int {
+        let n991 = max(book.chapters.count, 1)
+        let r991 = min(max(currentRatio851, 0), 1)
+        if chapter >= n991 - 1 && r991 >= 0.999 { return 100 }
+        let whole991 = (Double(chapter) + r991) / Double(n991)
+        return min(99, Int((whole991 * 100).rounded()))
+    }
+
     private var pageFooter958: AnyView {
         // 937 页码页脚（原 EPUB 无页脚）：分页显章内页码，滚动显章号+百分比
-        guard ready && !chrome && loadError936 == nil && !book.chapters.isEmpty else { return AnyView(EmptyView()) }
+        // 991 加载/定位中不显页脚（旧页还在屏上，章号/页码/百分比都是目标章的，对不上画面）
+        guard ready && !chrome && !loading990 && loadError936 == nil && !book.chapters.isEmpty else { return AnyView(EmptyView()) }
         return AnyView(VStack {
                 Spacer()
                 HStack {
                     Text(current.displayTitle491).lineLimit(1)
                     Spacer()
                     Text(mode == .page && pages937 > 0
-                         ? "第 \(page937) / \(pages937) 页 · 第 \(chapter + 1) / \(book.chapters.count) 章"
-                         : "第 \(chapter + 1) / \(book.chapters.count) 章 · \(Int(currentRatio851 * 100))%")
+                         ? "第 \(page937) / \(pages937) 页 · 第 \(chapter + 1) / \(book.chapters.count) 章 · \(wholePercent991)%"
+                         : "第 \(chapter + 1) / \(book.chapters.count) 章 · \(wholePercent991)%")
                         .monospacedDigit()
                 }
                 .font(.caption2).foregroundStyle(theme.fg.opacity(0.45))
@@ -303,6 +346,8 @@ struct YUEEPUBReaderView: View {
                 Button {
                     onNonSpine937 = false
                     anchor937 = nil
+                    findText = nil
+                    loading990 = true
                     startRatio = currentRatio851   // 937 回到点脚注前的位置，不回章首
                     jumpToken += 1   // 强制重载当前章
                 } label: {
@@ -396,18 +441,20 @@ struct YUEEPUBReaderView: View {
             VStack(spacing: 11) {
                 HStack(spacing: 12) {
                     Button("上一章") { if chapter > 0 { go(to: chapter - 1) } }
-                        .disabled(chapter == 0)
+                        .disabled(chapter == 0 || loading990 || pendingGo941 != nil || onNonSpine937)
                     // 937 章节滑杆防抖：拖动只预览，松手才加载目标章（原逐格换章重载 WebView）
                     Slider(value: chapterSliderBinding958,
                         in: 0...Double(max(book.chapters.count - 1, 1)), step: 1,
                         onEditingChanged: sliderEditing963)
                         .tint(Color(red: 0.92, green: 0.58, blue: 0.36))
-                        .disabled(book.chapters.count <= 1)
+                        .disabled(book.chapters.count <= 1 || loading990 || pendingGo941 != nil || onNonSpine937)
                     Button("下一章") { if chapter + 1 < book.chapters.count { go(to: chapter + 1) } }
-                        .disabled(chapter + 1 >= book.chapters.count)
+                        .disabled(chapter + 1 >= book.chapters.count || loading990 || pendingGo941 != nil || onNonSpine937)
                 }
                 .font(.footnote)
-                if let v = sliderChapter937, book.chapters.indices.contains(Int(v.rounded())) {
+                if loading990 || pendingGo941 != nil {
+                    Text("加载中…").font(.caption2).foregroundStyle(.secondary)   // 990 灰钮写明原因
+                } else if let v = sliderChapter937, book.chapters.indices.contains(Int(v.rounded())) {
                     Text(book.chapters[Int(v.rounded())].displayTitle491)
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -448,6 +495,7 @@ struct YUEEPUBReaderView: View {
     private func sliderEditing963(_ editing: Bool) {
         if !editing, let v = sliderChapter937 {
             sliderChapter937 = nil
+            guard Int(v.rounded()) != chapter else { return }   // 990 M6 滑回本章无-op 不重载不写进度
             anchor937 = nil
             go(to: Int(v.rounded()), viaJump937: true)
         }
@@ -545,6 +593,7 @@ struct YUEEPUBReaderView: View {
         restoredChapter937 = chapter
         restoredOffset937 = startRatio
         lastActive937 = .now
+        loading990 = true
         ready = true
     }
 
@@ -564,6 +613,9 @@ struct YUEEPUBReaderView: View {
                                     prevMoved: pendingGo941?.prevMoved ?? moved937,
                                     prevSuppressFinished: pendingGo941?.prevSuppressFinished ?? suppressFinished937)
         chapter = target941
+        loading990 = true   // 990 H1 落账+定位完成前工具栏换章禁用
+        page937 = 1; pages937 = 0   // 990 H2 页脚不留旧章页码
+        if target941 != book.chapters.count - 1 { finishedMarked990 = false }
         startRatio = ratio941
         currentRatio851 = startRatio
         findText = find941
@@ -586,7 +638,8 @@ struct YUEEPUBReaderView: View {
 
     /// 941 目标章加载成功才落进度
     private func commitGo941(_ loadedChapter941: Int) {
-        guard let p941 = pendingGo941, p941.targetChapter == loadedChapter941 else { return }
+        guard let p941 = pendingGo941, p941.targetChapter == loadedChapter941,
+              p941.token == jumpToken else { return }   // 990 H1
         pendingGo941 = nil
         pendingGoTask941?.cancel(); pendingGoTask941 = nil
         library.update(book, chapter: p941.targetChapter, offset: p941.targetRatio)
@@ -606,6 +659,8 @@ struct YUEEPUBReaderView: View {
         suppressFinished937 = p941.prevSuppressFinished
         onNonSpine937 = false
         loadError936 = nil
+        loading990 = true
+        page937 = 1; pages937 = 0
         jumpToken += 1   // 强制重载出发章（目标章可能已把页面弄成空白/错误页）
     }
 
