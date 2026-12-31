@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import UIKit
 
 // MARK: - Palette
 
@@ -37,16 +38,24 @@ func dedup1031(_ xs: [URL?]) -> [URL?] {
     var seen = Set<URL>()
     return xs.filter { u in guard let u else { return false }; return seen.insert(u).inserted }
 }
+/// 1036 竖海报链：同图多尺寸兜底（w780/w342），绝不拿横图放大裁顶替。
+func posterChain1036(poster: URL?, posterHi: URL? = nil) -> [URL?] {
+    let hiFirst = posterHi != nil && (poster == nil || sameArt1023(posterHi, poster))
+    return dedup1031([hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi,
+                      tmdbSize1023(poster, "w780"), tmdbSize1023(poster, "w342")])
+}
 func artChain1031(poster: URL?, backdrop: URL?, posterHi: URL? = nil, detailsBackdrop: URL? = nil) -> [URL?] {
     // 1034 同通道多尺寸兜底：分通道后手机链只剩 poster 一张、iPad 只剩 backdrop，
     // 单张一次下载失败/被失败账封禁就整卡占位（1033 全屏图片加载失败，
     // 以前跨通道兜底把 poster 的失败盖住了）。同一张图的其它尺寸档仍是本通道：
     // 手机竖图 w780/w342、iPad 横图 w780，链首失败落下一档，不跨通道。
     if Device.isPad { return dedup1031([backdrop, detailsBackdrop, tmdbSize1023(backdrop, "w780")]) }
-    let hiFirst = posterHi != nil && (poster == nil || sameArt1023(posterHi, poster))
-    return dedup1031([hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi,
-                      tmdbSize1023(poster, "w780"), tmdbSize1023(poster, "w342")])
+    return posterChain1036(poster: poster, posterHi: posterHi)
 }
+/// 1036 iPad 首页卡片竖海报（用户定：首页电影竖海报，只有顶部大图 hero 用横图）：
+/// 首页卡片两端都走竖海报链；hero/详情 iPad 横图口径不变，手机原本就是竖图不变。
+func homeCardChain1036(_ it: LibraryItem) -> [URL?] { posterChain1036(poster: it.poster) }
+func homeCardURL1036(_ it: LibraryItem) -> URL? { firstArt1031(homeCardChain1036(it)) }
 /// 1032 R2 链首图：预取/取色/背景与显示同一张。
 func firstArt1031(_ chain: [URL?]) -> URL? { chain.lazy.compactMap { $0 }.first }
 func itemArtChain1031(_ it: LibraryItem) -> [URL?] { artChain1031(poster: it.poster, backdrop: it.backdrop) }
@@ -1228,19 +1237,19 @@ struct HomeView: View {
         let heroURLs: [URL] = shelves.hero.compactMap { heroFirstArt1032($0) }
         urls += heroURLs
         let contURLs: [URL] = shelves.cont.compactMap { entry in
-            entry.file.still ?? itemArtURL1031(entry.item)
+            entry.file.still ?? homeCardURL1036(entry.item)
         }
         urls += contURLs
-        let recentURLs: [URL] = shelves.recent.prefix(30).compactMap { itemArtURL1031($0) }
+        let recentURLs: [URL] = shelves.recent.prefix(30).compactMap { homeCardURL1036($0) }
         urls += recentURLs
         let rows: [[LibraryItem]] = [shelves.movies, shelves.animeMovies, shelves.shows, shelves.anime,
                                      shelves.variety, shelves.docs, shelves.concerts, shelves.bl, shelves.other]
         for row in rows {
-            let rowURLs: [URL] = row.prefix(12).compactMap { itemArtURL1031($0) }
+            let rowURLs: [URL] = row.prefix(12).compactMap { homeCardURL1036($0) }
             urls += rowURLs
         }
         for bucket in shelves.genres.prefix(12) {
-            let bucketURLs: [URL] = bucket.items.prefix(3).compactMap { itemArtURL1031($0) }
+            let bucketURLs: [URL] = bucket.items.prefix(3).compactMap { homeCardURL1036($0) }
             urls += bucketURLs
         }
         return urls
@@ -1277,7 +1286,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var homeRows1026: some View {
-                            HeroCarousel(items: shelves.hero, sync: heroSync, topInset: scrollTopInset, paused796: splashActive796)
+                            HeroCarousel(items: shelves.hero, sync: heroSync, topInset: scrollTopInset, paused796: splashActive796, padHero1038: true)
                             // 925 空库扫描中 hero 无高度：内容原顶到状态栏下与三卡/胶囊/圆钮叠压。
                             // 无 hero 时先留安全区+顶栏高，扫描面板占位，统计卡正常排在下方。
                             if shelves.hero.isEmpty {
@@ -1583,7 +1592,7 @@ struct HomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(list) { e in
-                            Button { play(e.file, e.item) } label: { ContinueCard(entry: e) }
+                            Button { play(e.file, e.item) } label: { ContinueCard(entry: e, home1036: true) }
                                 .buttonStyle(.plain)
                                 .lockedContextMenu {
                                     Section { Button { Resume.clear(e.file.id); ItemMarks.shared.watched.remove(e.file.id); play(e.file, e.item) } label: { Label("从头播放", systemImage: "arrow.counterclockwise") } }
@@ -1604,7 +1613,7 @@ struct HomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items.prefix(30)) { it in
-                            NavigationLink(value: DetailRoute(it, "shelf|" + title)) { PosterTile(item: it, width: Device.isPad ? 112 : 104, zoomID: DetailRoute(it, "shelf|" + title).src) }.buttonStyle(.plain).categoryMenu(it)
+                            NavigationLink(value: DetailRoute(it, "shelf|" + title)) { PosterTile(item: it, width: Device.isPad ? 112 : 104, zoomID: DetailRoute(it, "shelf|" + title).src, home1036: true) }.buttonStyle(.plain).categoryMenu(it)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1645,7 +1654,7 @@ struct HomeView: View {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(items.prefix(30)) { it in
                             // 1.23.206：点「最近更新」进不了详情页 → 直接压入导航栈，整张卡可点
-                            Button { path.append(DetailRoute(it, "wide|" + title)) } label: { WideTile(item: it, zoomID: DetailRoute(it, "wide|" + title).src).contentShape(Rectangle()) }.buttonStyle(.plain).categoryMenu(it)
+                            Button { path.append(DetailRoute(it, "wide|" + title)) } label: { WideTile(item: it, zoomID: DetailRoute(it, "wide|" + title).src, home1036: true).contentShape(Rectangle()) }.buttonStyle(.plain).categoryMenu(it)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -1662,7 +1671,7 @@ struct HomeView: View {
                     LazyHStack(spacing: 12) {
                         ForEach(buckets) { b in
                             NavigationLink(value: ShelfRoute.items(b.name, b.items.map(\.id))) {
-                                GenreCard(bucket: b).frame(width: 198)
+                                GenreCard(bucket: b, home1036: true).frame(width: 198)
                             }
                             .buttonStyle(.plain)
                         }
@@ -1753,6 +1762,87 @@ struct HomeView: View {
 
 // MARK: - Hero carousel
 
+
+/// 1038 iPad 顶部大海报竖图链（用户定版 2026-12-31，只此处用，
+/// 不影响 1031 通道规则与 1036 首页卡片竖海报）。
+func heroPosterChain1036(poster: URL?, posterHi: URL?) -> [URL?] {
+    let hiFirst = posterHi != nil && (poster == nil || sameArt1023(posterHi, poster))
+    return dedup1031([hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi])
+}
+
+/// 1038 界面方向（旋转时更新，分屏变窄不变）：方向取界面方向，
+/// 不看窗口宽高。effectiveGeometry 为 iOS 26 API、部署目标 18，
+/// 用等价的 scene.interfaceOrientation。
+@MainActor
+final class PadOrientation1036: ObservableObject {
+    static let shared = PadOrientation1036()
+    @Published private(set) var portrait = true
+    private init() {
+        refresh()
+        NotificationCenter.default.addObserver(forName: UIDevice.orientationDidChangeNotification,
+                                               object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { PadOrientation1036.shared.refresh() }
+        }
+    }
+    func refresh() {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard let o = scene?.interfaceOrientation, o != .unknown else { return }
+        let p = o.isPortrait
+        if p != portrait { portrait = p }
+    }
+}
+
+/// 1038 iPad 顶部大海报（用户定版，替代 1037 全横图）：竖屏竖海报
+/// posterHi/poster，高 = 宽 × 4/3，顶对齐只裁底部约 11%；横屏横图
+/// backdrop/detailsBackdrop，高 = 宽 × 9/16 整张不裁。底部渐隐到
+/// 页面底色，文字/按钮压渐隐区，下一区块紧接其后。
+struct PadHero1036<Overlay: View>: View {
+    var poster: URL?
+    var posterHi: URL?
+    var backdrop: URL?
+    var detailsBackdrop: URL?
+    var title: String
+    var pageColor: Color
+    @ViewBuilder var overlay: () -> Overlay
+    @ObservedObject private var orient = PadOrientation1036.shared
+
+    private var url: URL? {
+        orient.portrait
+            ? firstArt1031(heroPosterChain1036(poster: poster, posterHi: posterHi))
+            : firstArt1031(heroChain1023(poster: poster, backdrop: backdrop,
+                                         posterHi: posterHi, detailsBackdrop: detailsBackdrop))
+    }
+    private var ratio: CGFloat { orient.portrait ? 3 / 4 : 16 / 9 }   // 宽/高
+
+    var body: some View {
+        GeometryReader { g in
+            let w = g.size.width, h = w / ratio
+            ZStack(alignment: .bottom) {
+                PosterImage(url: url, title: title)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: w, height: h, alignment: .top)   // 竖图从顶对齐，只裁底部
+                    .clipped()
+                LinearGradient(stops: [
+                    .init(color: pageColor.opacity(0), location: orient.portrait ? 0.60 : 0.55),
+                    .init(color: pageColor.opacity(0.55), location: 0.82),
+                    .init(color: pageColor, location: 1.0)
+                ], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .center, endPoint: .bottom)
+                overlay()
+                    .padding(.horizontal, orient.portrait ? 26 : 44)
+                    .padding(.bottom, h * 0.04)
+            }
+            .frame(width: w, height: h)
+            .animation(.easeInOut(duration: 0.25), value: orient.portrait)
+        }
+        .aspectRatio(ratio, contentMode: .fit)
+        .ignoresSafeArea(edges: [.top, .horizontal])
+        .onAppear { orient.refresh() }
+    }
+}
+
 struct HeroCarousel: View {
     let items: [LibraryItem]
     /// 首页顶到状态栏下；品牌页放在 logo 下面，不顶上去
@@ -1765,6 +1855,9 @@ struct HeroCarousel: View {
     /// 796 开屏盖着期间暂停自动轮播并停在第一张（落位图同张同位，淡出不重影）；
     /// 开屏结束 paused 变 false，计时从头开始。品牌页不传、照常轮播。
     var paused796 = false
+    /// 1038 首页 iPad 顶部大海报（品牌页不传、原口径）
+    var padHero1038 = false
+    @ObservedObject private var orient1036 = PadOrientation1036.shared
     @State private var page = 0
     @State private var logos: [String: URL] = [:]
     @State private var precaching1023: Set<URL> = []
@@ -1780,6 +1873,11 @@ struct HeroCarousel: View {
         // 横屏1194×834≈537pt(64%屏高)竖版海报scaledToFill上下裁头、竖屏834×1194≈491pt(41%)占快半屏。
         // 改横屏 min(w*0.40, h*0.48)≈420pt、竖屏 min(w*0.44, h*0.36)≈391pt，图改完整显示（slide内fit+同图模糊铺底）。
         let s = Device.windowSize
+        // 1038 iPad 首页顶部大海报：竖屏高 = 宽×4/3（834≈1112）、
+        // 横屏高 = 宽×9/16（1194≈672）；分屏窄窗(<600)原手机口径。
+        if padHero1038, Device.isPad, s.width >= 600 {
+            return orient1036.portrait ? s.width * 4 / 3 : s.width * 9 / 16
+        }
         if Device.isPad {
             // 1023 M12 iPad 分屏窄窗（<600）按手机竖图口径并限高，原公式按整窗算
             // 高、图按窄宽 fill 裁成竖条；regular 原 1003 公式不动。
@@ -1834,7 +1932,7 @@ struct HeroCarousel: View {
                 let w = geo.size.width
                 ZStack(alignment: .bottom) {
                     pager1026(width: w)
-                    dots1026
+                    if !(padHero1038 && Device.isPad && w >= 600) { dots1026 }
                 }
             }
             .frame(height: heroH)
@@ -1953,15 +2051,54 @@ struct HeroCarousel: View {
             .padding(.bottom, 26)
     }
 
+    /// 1037 iPad 首页 overlay 元信息行：年 | 国家 | 类型（用户代码口径，无评分）
+    private func padMeta1037(_ it: LibraryItem, _ d: TMDBDetails?) -> String {
+        var parts: [String] = []
+        if let y = it.year { parts.append(String(y)) }
+        if let c = d?.countries.first ?? it.countries?.first { parts.append(c) }
+        if let g = (d?.genres ?? it.genres)?.first { parts.append(g) }
+        return parts.joined(separator: " | ")
+    }
+
     private func slide(_ it: LibraryItem, width: CGFloat) -> some View {
         let d = metas[it.id]
-        return ZStack(alignment: .bottom) {
+        // 1038 iPad 首页顶部大海报（用户定版代码）：竖屏竖图/横屏横图、
+        // 底部渐隐到 HomeStyle.bg、标题26/元信息13/简介11/圆点压渐隐区。
+        if padHero1038, Device.isPad, width >= 600 {
+            return AnyView(
+                PadHero1036(poster: it.poster, posterHi: d?.posterHi,
+                            backdrop: it.backdrop, detailsBackdrop: d?.backdrop,
+                            title: it.title, pageColor: HomeStyle.bg) {
+                    VStack(spacing: 10) {
+                        Text(it.title).font(.system(size: 26, weight: .bold)).lineLimit(2)
+                            .multilineTextAlignment(.center)
+                        let meta1037 = padMeta1037(it, d)
+                        if !meta1037.isEmpty {
+                            Text(meta1037).font(.system(size: 13, weight: .semibold)).opacity(0.9)
+                        }
+                        if let o = overview1026(it, d), !o.isEmpty {
+                            Text(o).font(.system(size: 11)).lineLimit(2)
+                                .multilineTextAlignment(.center).opacity(0.85)
+                                .frame(maxWidth: 820)
+                        }
+                        dots1026
+                    }
+                    .foregroundStyle(.white)
+                }
+                .frame(width: width, height: heroH)
+                .contentShape(Rectangle())
+                .detailZoomSource(DetailRoute(it, "hero").src, cornerRadius: 0)
+                .ignoresSafeArea(edges: .top)
+            )
+        }
+        return AnyView(ZStack(alignment: .bottom) {
             slideArt1026(it, d, width: width)
             slideText1026(it, d, width: width)
         }
         .frame(width: width, height: heroH)
         .contentShape(Rectangle())
         .ignoresSafeArea(edges: .top)
+        )
     }
     private func title(_ it: LibraryItem) -> some View {
         Text(it.title).font(.system(size: 26, weight: .heavy)).multilineTextAlignment(.center).lineLimit(2)
@@ -2111,6 +2248,7 @@ struct WideTile: View {
     let item: LibraryItem
     var width: CGFloat = Device.isPad ? 240 : 168      // 1.23.43 稍小（用户）
     var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
+    var home1036 = false            // 1036 首页卡：竖海报完整显示+同图模糊填两侧
     // 1026 编译修复：副标题集合表达式拆显式类型
     private var sub1026: String {
         let parts: [String?] = [item.year.map(String.init), (item.genres ?? item.dbGenres)?.first]
@@ -2118,8 +2256,8 @@ struct WideTile: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            // 1023 backdrop dead 回 poster（完整显示+模糊铺底，与详情选集同口径）
-            PosterChain1023(urls: itemArtChain1031(item), title: item.title)
+            PosterChain1023(urls: home1036 ? homeCardChain1036(item) : itemArtChain1031(item),
+                            title: item.title, strict1028: home1036 || !Device.isPad)
                 .frame(width: width, height: width * 0.5625)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2135,6 +2273,7 @@ struct PosterTile: View {
     let item: LibraryItem
     var width: CGFloat = 112
     var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
+    var home1036 = false            // 1036 首页卡：iPad 也走竖海报链
     // 1026 编译修复：角标拆命名子视图 + 副标题三元拆显式类型
     private var subtitle1026: String {
         if item.isTV { return "共\(max(1, item.seasons.count))季" }
@@ -2161,8 +2300,8 @@ struct PosterTile: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            // 1023 H3 poster nil/dead 回 backdrop（完整显示不再永久占位/竖条）
-            PosterChain1023(urls: itemArtChain1031(item), title: item.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
+            PosterChain1023(urls: home1036 ? homeCardChain1036(item) : itemArtChain1031(item), title: item.title,
+                            fillOnly1027: home1036 || !Device.isPad, strict1028: home1036 || !Device.isPad)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2181,6 +2320,7 @@ struct PosterTile: View {
 }
 struct ContinueCard: View {
     let entry: ContinueEntry
+    var home1036 = false            // 1036 首页卡：still 兜底走竖海报不走横图
     // 1026 编译修复：进度区拆命名子视图 + 比例拆显式类型
     private var fraction1026: CGFloat { CGFloat(min(1, Double(entry.ms) / Double(max(1, entry.total)))) }
     private var progress1026: some View {
@@ -2204,8 +2344,11 @@ struct ContinueCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack {
-                // 1023 H4 同口径链：still（M9 升 w780，404 回 w300）→backdrop→poster
-                PosterChain1023(urls: episodeArtChain1031(still: entry.file.still, poster: entry.item.poster, backdrop: entry.item.backdrop), title: entry.item.title)
+                // still（单集图）优先；1036 首页兜底竖海报，其余页原通道链
+                PosterChain1023(urls: home1036
+                    ? dedup1031([tmdbSize1023(entry.file.still, "w780"), entry.file.still] + homeCardChain1036(entry.item))
+                    : episodeArtChain1031(still: entry.file.still, poster: entry.item.poster, backdrop: entry.item.backdrop),
+                    title: entry.item.title)
                     .frame(width: 214, height: 120).clipped().contentShape(Rectangle())
                 Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
                     .frame(width: 46, height: 46).glass(in: Circle())
@@ -2225,19 +2368,19 @@ struct ContinueCard: View {
 struct GenreCard: View {
     let bucket: Bucket
     var height: CGFloat = 123
+    var home1036 = false            // 1036 首页类型卡：竖海报
 
     // 1026 编译修复：类型卡 body 拆命名子视图 + 取图集合显式类型
     private var artItems1026: [LibraryItem] {
-        // 1023 M14 backdrop-only 也进类型卡（有 poster 的优先排前补位），
-        // 每张走 poster→backdrop 链，dead 不再留空位
-        return Array(bucket.items.filter { hasArt1031($0) }.prefix(3))
+        // 1036 首页只认竖海报（无竖图不进卡，不拿横图顶）；其余页原通道口径
+        return Array(bucket.items.filter { home1036 ? $0.poster != nil : hasArt1031($0) }.prefix(3))
     }
 
     @ViewBuilder private var cardBG1026: some View {
         let artItems = artItems1026
             // 卡底：第一张海报放大模糊
             if let first = artItems.first {
-                PosterChain1023(urls: itemArtChain1031(first), bare1023: true)
+                PosterChain1023(urls: home1036 ? homeCardChain1036(first) : itemArtChain1031(first), bare1023: true)
                     .scaleEffect(1.6)
                     .blur(radius: 22)
                     .saturation(1.5)
@@ -2258,7 +2401,8 @@ struct GenreCard: View {
                     ForEach(Array(artItems.enumerated()), id: \.offset) { _, it in
                         // 恒按三格宽算 2:3，少于三张也不放大裁切
                         let pw: CGFloat = max(0, (width1026 - 4) / 3)
-                        PosterChain1023(urls: itemArtChain1031(it), title: it.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
+                        PosterChain1023(urls: home1036 ? homeCardChain1036(it) : itemArtChain1031(it), title: it.title,
+                                        fillOnly1027: home1036 || !Device.isPad, strict1028: home1036 || !Device.isPad)
                             .frame(width: pw, height: pw * 1.5)
                             .clipped()
                     }

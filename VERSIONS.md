@@ -1,3 +1,12 @@
+## 1.23.1038 (1223)
+iPad 顶部大海报竖屏竖图/横屏横图（本地攒批不出包，叠1037，用户发 PadHero1036 定版代码，替代1037全横图）。PadHero1036：竖屏 posterHi/poster 竖图链 heroPosterChain1036、高=宽×4/3（834≈1112）顶对齐只裁底部约11%，横屏 backdrop/detailsBackdrop 高=宽×9/16（1194≈672）整图不裁；方向取界面方向 PadOrientation1036（分屏变窄不切通道，effectiveGeometry 为 iOS26 API、部署18 改等价 scene.interfaceOrientation），渐隐 stops 竖0.60/横0.55、0.82、1.0，overlay 边距竖26横44底距h×0.04，旋转动画0.25；App 启动 beginGeneratingDeviceOrientationNotifications。接入首页轮播（padHero1038，overlay 沿1037标题26等）+详情头图（竖屏左标题块+其下三圆钮、右播放234×42；横屏沿1037左标题右播放252×44+三钮），旧 PadBackdropHero1035 整删。手机、iPad 卡片竖海报（1036）、分屏窄窗原口径不动。改动 HomeView/DetailView/HarkPlayerApp/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1037 (1222)
+iPad 完整横图 Hero（本地攒批不出包，叠1036，用户发 PadBackdropHero1035 定版代码）。整张16:9不裁、高=宽×9/16（竖834≈469/横1194≈672）、底部45%渐隐到页面底色（stops 0.55/0.80/1.0）、轻暗层、overlay边距44底距h×0.04。接入两处仅iPad：首页轮播（padHero1037闸门，品牌页不传原口径；url heroChain1023链首、标题26bold/年|国家|类型13semibold/简介11两行maxW820/圆点压渐隐区，替换1003限高fit+模糊填两侧）；详情页头图（padDetail1004，url channelArt=itemArtURL1031、pageColor=tone.color、左标题32bold+meta+集数右播放252×44+三钮行宽252，替换1004横45%/竖30%限高与280/260胶囊，播放版本选择/markButton/选集简介功能保留，logo偏好保留）。接口映射：PageDots=现行dots1026、pageBG首页=HomeStyle.bg详情=tone.color、channelArt=itemArtURL1031。手机与iPad分屏窄窗一行不动。改动 HomeView/DetailView/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1036 (1221)
+iPad 首页电影卡片竖海报（本地攒批不出包，叠1035，用户「ipad 首页的电影还是要竖屏海报的 除了大图用横图」）。收窄1031分通道：iPad 只有首页顶部大图 hero 用横 backdrop，首页其余卡片走竖海报链 posterChain1036（同图 w780/w342 多尺寸兜底保留，不跨通道拿横图放大裁）；详情页 iPad 横图、手机全竖、网格/搜索/品牌/相关推荐原通道口径不动。落地：PosterTile/WideTile/GenreCard/ContinueCard 加 home1036 开关，首页书架行/最近更新/类型卡/继续观看传 true（继续观看 still 单集图优先、兜底改竖海报；最近更新横框内竖海报完整显示+同图模糊填两侧；类型卡只认有竖图的条目）；首页预取卡片图同步改竖海报、hero 预取不变。改动 HomeView/project.yml/VERSIONS.md。未编译未真机验。
+
 ## 1.23.1035 (1220)
 声道数修复（本地攒批不出包，叠1034，用户发代码）。现行错处：probeLine 文件头声道优先于引擎（f.ch > 0 ? f.ch : ch），文件头读错就盖掉引擎真值；FLAC STREAMINFO 只读采样率/位深/总样本、声道压根没读，AudioProbe 写死 ch: 0。修：probeLine 改引擎声道优先 ch > 0 ? ch : f.ch，文件头兜底；MusicTags flacInfo 按 STREAMINFO 字节10..13 位段补声道 ((d[b+12] >> 1) & 0x07) + 1（采样率/位深/总样本公式与用户代码核对一致未动），FlacInfo 加 ch（默认0兼容旧解码），AudioProbe 传 f.ch；旧缓存 FLAC ch=0 不命中缓存、重探补声道。同类格式声道解析全查（MP4/ALAC/WAV/AIFF/APE/DSF/DFF/MP3/ADTS）无同错。改动 MusicPlayer/MusicTags/AudioProbe/project.yml/VERSIONS.md。未编译未真机验。
 

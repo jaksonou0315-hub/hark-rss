@@ -2948,7 +2948,7 @@ struct NowPlayingView: View {
             .accessibilityLabel("上一首")
             Button { player.toggle() } label: {
                 ZStack {
-                    if player.loading || player.buffering973 { ProgressView().tint(.red) } else {   // 临时改红定位，验完改回 white
+                    if player.loading || player.buffering973 { ProgressView().tint(.white) } else {   // 1021 同上只留一处
                         Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 23)).foregroundStyle(.white)
                             .contentTransition(.symbolEffect(.replace))
                             .animation(MusicMotion.swap, value: player.playing)

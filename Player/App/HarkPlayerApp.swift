@@ -22,6 +22,7 @@ struct HarkPlayerApp: App {
             UserDefaults.standard.set(false, forKey: "ctl.followRotation")
             UserDefaults.standard.set(true, forKey: "ctl.followRotation.migrated791")
         }
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()   // 1038 iPad 顶部大海报方向
         ClearBars669.apply() // 669 全局导航/Tab/工具栏透明，无顶底色块
         URLCache.shared = URLCache(memoryCapacity: 64 << 20, diskCapacity: 800 << 20)
         _ = AppActivity.shared

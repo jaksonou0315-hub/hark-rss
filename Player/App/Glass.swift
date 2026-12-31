@@ -828,7 +828,7 @@ struct PosterImage: View {
                     LinearGradient(colors: [NeutralGray1001.top, NeutralGray1001.bottom], startPoint: .top, endPoint: .bottom) // 1001 占位底中性深灰（原海军蓝）
                     VStack(spacing: 6) {
                         if url != nil, phase1023 == 0 {
-                            ProgressView().tint(.white.opacity(0.85))
+                            ProgressView().tint(.red)   // 临时改红复现，验完改回
                         } else {
                             Image(systemName: phase1023 == 2 ? "photo.badge.exclamationmark" : "film").font(.title2)
                         }

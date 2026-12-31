@@ -214,6 +214,7 @@ struct DetailView: View {
     /// 1004 只 iPad regular 走左右版式（用户预览 v2 定版）；手机与
     /// iPad 分屏窄窗（compact）原上下版式一行不动。
     private var padDetail1004: Bool { Device.isPad && hSize1004 == .regular }
+    @ObservedObject private var orient1036 = PadOrientation1036.shared   // 1038 头图方向
 
     private var item: LibraryItem? { library.item(library.resolve(itemId)) }
 
@@ -403,8 +404,9 @@ struct DetailView: View {
     /// max(420,min(w*0.56,h*0.72)) 横≈600pt/竖≈467pt。手机与分屏窄窗原公式。
     private func heroHeight1004(_ size: CGSize) -> CGFloat {
         if padDetail1004 {
-            let screenH = Device.windowSize.height
-            return max(300, screenH * (size.width > size.height ? 0.45 : 0.30))
+            // 1038 iPad 顶部大海报：竖屏高 = 宽×4/3（834≈1112）、
+            // 横屏高 = 宽×9/16（1194≈672）。
+            return orient1036.portrait ? size.width * 4 / 3 : size.width * 9 / 16
         }
         return Device.isPad ? max(420, min(size.width * 0.56, size.height * 0.72)) : max(520, size.height * 0.72)
     }
@@ -412,6 +414,15 @@ struct DetailView: View {
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
             DetailHeroLayer(scroll: heroScroll, height: height, depth: 1) {
+            if padDetail1004 {
+                // 1038 iPad 顶部大海报（用户定版 PadHero1036）：竖屏竖图/
+                // 横屏横图、底部渐隐到 tone.color（页面取色底）；
+                // 文字层在下方 depth0 单独压渐隐区，滚动收缩不跟着缩放。
+                PadHero1036(poster: item.poster, posterHi: details?.posterHi,
+                            backdrop: item.backdrop, detailsBackdrop: details?.backdrop,
+                            title: item.title, pageColor: tone.color) { EmptyView() }
+                    .frame(width: width, height: height)
+            } else {
             // 1030 hero 原版口径：手机同图 posterHi（w780 竖海报）→poster→backdrop，
             // 比例失配完整显示+模糊铺底绝不 fill 裁人（1027/1029 fill 把 backdrop
             // 裁成一人，《冬季》截图），兜底上屏后仍重试竖海报换回；iPad regular
@@ -428,6 +439,7 @@ struct DetailView: View {
                                        .init(color: .black.opacity(0.55), location: 0.78), .init(color: .clear, location: 1.0)],
                                startPoint: .top, endPoint: .bottom)
             )
+            }
             }
 
             DetailHeroLayer(scroll: heroScroll, height: height, depth: 0) {
@@ -472,59 +484,88 @@ struct DetailView: View {
         .frame(width: width, height: height)
     }
 
-    /// 1004 iPad regular 左右版式（预览 v2）：左片名 logo/标题+元信息+集数，
-    /// 右播放胶囊+收藏/想看/已观看三图标，两组底边距海报下边缘 22 锚底。
-    /// 数值照预览：片名横38/竖36、元信息13、播放胶囊横280×48/竖260×48字16、
-    /// 三图标直径44。功能与手机同一套（playMain/markButton 原样复用）。
+    /// 1038 iPad regular 头图 overlay（用户定版代码）：竖屏左标题块+
+    /// 其下三圆钮、右播放胶囊234×42；横屏左标题块、右播放252×44+
+    /// 三钮行宽252。边距竖26横44、底距高×0.04 同 PadHero1036 口径。
+    /// 功能同一套（playMain 版本选择/markButton 原样），logo 偏好保留。
     private func heroPadRow1004(_ item: LibraryItem, width: CGFloat) -> some View {
-        let landscape = width > Device.windowSize.height
-        let capsuleW: CGFloat = landscape ? 280 : 260
+        let portrait = orient1036.portrait
+        let heroH = portrait ? width * 4 / 3 : width * 9 / 16
         return HStack(alignment: .bottom, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
                 if let logo = item.logo ?? details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
-                    LogoImage(url: logo) { titleText(item, size1004: landscape ? 38 : 36) }   // 1023 H5 失败回文字标题
-                        .frame(maxWidth: landscape ? 340 : 300, maxHeight: 64, alignment: .leading)
+                    LogoImage(url: logo) { titleText(item, size1004: 32) }
+                        .frame(maxWidth: portrait ? 300 : 340, maxHeight: 64, alignment: .leading)
                         .shadow(color: .black.opacity(0.35), radius: 6)
                 } else {
-                    titleText(item, size1004: landscape ? 38 : 36)
+                    titleText(item, size1004: 32)
                 }
                 metaLine(item, pad1004: true)
                 if let sub = countLine(item) {
                     Text(sub).font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
                         .shadow(color: .black.opacity(0.4), radius: 3)
                 }
+                if portrait {
+                    HStack(spacing: 22) {
+                        markButton(item, \.favorites, on: "heart.fill", off: "heart")
+                            .background(Circle().fill(Color.black.opacity(0.35)))
+                        markButton(item, \.watchlist, on: "text.badge.checkmark", off: "text.badge.plus")
+                            .background(Circle().fill(Color.black.opacity(0.35)))
+                        markButton(item, \.watched, on: "flag.fill", off: "flag")
+                            .background(Circle().fill(Color.black.opacity(0.35)))
+                    }
+                    .font(.system(size: 20))
+                    .padding(.top, 10)
+                }
             }
             .staggerIn(shown, 0, reduceMotion)
-            Spacer(minLength: 0)
-            VStack(alignment: .center, spacing: 12) {
+            Spacer(minLength: portrait ? 24 : 40)
+            if portrait {
                 if let f = firstPlayable(item) {
                     Button { playMain(f, item) } label: {
                         Label(resumeLabel(item, f), systemImage: "play.fill")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.black)
                             .lineLimit(1).minimumScaleFactor(0.8)
-                            .frame(width: capsuleW, height: 48)
+                            .frame(width: 234, height: 42)
                             .background(.white.opacity(0.92), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                    .staggerIn(shown, 2, reduceMotion)
                 }
-                HStack(spacing: 0) {
-                    markButton(item, \.favorites, on: "heart.fill", off: "heart")
-                        .background(Circle().fill(Color.black.opacity(0.35)))
-                    Spacer(minLength: 0)
-                    markButton(item, \.watchlist, on: "text.badge.checkmark", off: "text.badge.plus")
-                        .background(Circle().fill(Color.black.opacity(0.35)))
-                    Spacer(minLength: 0)
-                    markButton(item, \.watched, on: "flag.fill", off: "flag")
-                        .background(Circle().fill(Color.black.opacity(0.35)))
+            } else {
+                VStack(spacing: 14) {
+                    if let f = firstPlayable(item) {
+                        Button { playMain(f, item) } label: {
+                            Label(resumeLabel(item, f), systemImage: "play.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.black)
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .frame(width: 252, height: 44)
+                                .background(.white.opacity(0.92), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    HStack {
+                        markButton(item, \.favorites, on: "heart.fill", off: "heart")
+                            .background(Circle().fill(Color.black.opacity(0.35)))
+                        Spacer()
+                        markButton(item, \.watchlist, on: "text.badge.checkmark", off: "text.badge.plus")
+                            .background(Circle().fill(Color.black.opacity(0.35)))
+                        Spacer()
+                        markButton(item, \.watched, on: "flag.fill", off: "flag")
+                            .background(Circle().fill(Color.black.opacity(0.35)))
+                    }
+                    .font(.system(size: 20))
+                    .frame(width: 252)
                 }
-                .font(.system(size: 20))
-                .frame(width: capsuleW)
+                .staggerIn(shown, 2, reduceMotion)
             }
-            .staggerIn(shown, 2, reduceMotion)
         }
-        .padding(.horizontal, landscape ? 48 : 28)
-        .padding(.bottom, 22)
+        .foregroundStyle(.white)
+        .padding(.horizontal, portrait ? 26 : 44)
+        .padding(.bottom, heroH * 0.04)
+        .animation(.easeInOut(duration: 0.25), value: portrait)
     }
 
     /// size1004 非 nil = iPad regular 左组标题（左对齐、横38/竖36）；
