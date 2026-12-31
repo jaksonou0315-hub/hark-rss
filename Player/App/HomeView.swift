@@ -1074,6 +1074,37 @@ struct HomeView: View {
     @State private var scrollTopInset: CGFloat? = nil   // 1.23.254 海报顶边贴屏幕顶
     @Namespace private var detailNS      // 1.23.252 海报 ↔ 详情页 zoom 转场
 
+    // 1025 编译修复：预取 id/URL 拆显式类型，body 链不再内联复杂表达式
+    private var prefetchID1025: String {
+        let heroIDs: [String] = shelves.hero.map(\.id)
+        let recentIDs: [String] = shelves.recent.prefix(30).map(\.id)
+        return heroIDs.joined() + "|" + recentIDs.joined()
+    }
+    private var prefetchURLs1025: [URL] {
+        var urls: [URL] = []
+        let heroURLs: [URL] = shelves.hero.compactMap { item in
+            Device.isPad ? (item.backdrop ?? item.poster) : (item.poster ?? item.backdrop)
+        }
+        urls += heroURLs
+        let contURLs: [URL] = shelves.cont.compactMap { entry in
+            entry.file.still ?? entry.item.backdrop ?? entry.item.poster
+        }
+        urls += contURLs
+        let recentURLs: [URL] = shelves.recent.prefix(30).compactMap { item in item.backdrop ?? item.poster }
+        urls += recentURLs
+        let rows: [[LibraryItem]] = [shelves.movies, shelves.animeMovies, shelves.shows, shelves.anime,
+                                     shelves.variety, shelves.docs, shelves.concerts, shelves.bl, shelves.other]
+        for row in rows {
+            let rowURLs: [URL] = row.prefix(12).compactMap { item in item.poster ?? item.backdrop }
+            urls += rowURLs
+        }
+        for bucket in shelves.genres.prefix(12) {
+            let bucketURLs: [URL] = bucket.items.prefix(3).compactMap { item in item.poster ?? item.backdrop }
+            urls += bucketURLs
+        }
+        return urls
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ZStack(alignment: .top) {
@@ -1211,18 +1242,8 @@ struct HomeView: View {
             // 1023 M17 书架滚动预取：hero/继续观看/最近更新/各书架前排/类型卡的图
             // 一次合并提前解码进内存（prefetch 单代际，逐行调用会互相取消），
             // 滚动到时不闪占位；只读盘不发网络，缺图仍由卡片自己加载。
-            .task(id: shelves.hero.map(\.id).joined() + "|" + shelves.recent.prefix(30).map(\.id).joined()) {
-                var urls: [URL] = []
-                urls += shelves.hero.compactMap { Device.isPad ? ($0.backdrop ?? $0.poster) : ($0.poster ?? $0.backdrop) }
-                urls += shelves.cont.compactMap { $0.file.still ?? $0.item.backdrop ?? $0.item.poster }
-                urls += shelves.recent.prefix(30).compactMap { $0.backdrop ?? $0.poster }
-                for row in [shelves.movies, shelves.animeMovies, shelves.shows, shelves.anime,
-                            shelves.variety, shelves.docs, shelves.concerts, shelves.bl, shelves.other] {
-                    urls += row.prefix(12).compactMap { $0.poster ?? $0.backdrop }
-                }
-                for b in shelves.genres.prefix(12) {
-                    urls += b.items.prefix(3).compactMap { $0.poster ?? $0.backdrop }
-                }
+            .task(id: prefetchID1025) {
+                let urls: [URL] = prefetchURLs1025
                 if !urls.isEmpty { PosterCache.shared.prefetch(urls) }
             }
         }
