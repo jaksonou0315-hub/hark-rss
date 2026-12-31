@@ -65,6 +65,12 @@ struct PosterChain1023: View {
         return out
     }
 
+    // 1026 编译修复：链 id 拆显式类型，body 不再内联集合表达式
+    private var chainID1026: String {
+        let parts: [String] = chain.map(\.absoluteString)
+        return parts.joined(separator: "|")
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack {
@@ -81,7 +87,7 @@ struct PosterChain1023: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
         }
-        .task(id: chain.map(\.absoluteString).joined(separator: "|")) { await load1023() }
+        .task(id: chainID1026) { await load1023() }
         // 后台预缓存/重刮把链首图落盘了：当前显示的是兜底图或占位时换回链首
         .onReceive(PosterBus.channel(chain.first)) { u in
             guard loadedURL != u else { return }
@@ -813,7 +819,13 @@ enum Groupings {
 
     static func autoCategory(_ i: LibraryItem, ignoreBL: Bool = false) -> Category {
         // Regex-heavy, so memoise per item; the signature changes whenever the inputs do.
-        let sig = "\(ignoreBL)|\(i.title)|\(i.originalTitle ?? "")|\(i.tmdbId ?? 0)|\(i.kind)|\(i.keywords?.count ?? -1)|\(i.genres?.joined() ?? "")|\(i.files.count)|\(i.files.first?.id ?? "")|\(i.dbGenres?.joined() ?? "-")|\(i.collectionId ?? 0)|\(collStudioName(i.collectionId))|\(i.files.first?.file.meta["studios"] ?? "")|\(i.files.first?.file.meta["genres"] ?? "")"
+        // 1026 编译修复：签名拆显式类型分段拼接，字符串内容与原插值逐字一致
+        let sigParts1026: [String] = ["\(ignoreBL)", i.title, i.originalTitle ?? "", String(i.tmdbId ?? 0),
+                                      "\(i.kind)", String(i.keywords?.count ?? -1), i.genres?.joined() ?? "",
+                                      String(i.files.count), i.files.first?.id ?? "", i.dbGenres?.joined() ?? "-",
+                                      String(i.collectionId ?? 0), collStudioName(i.collectionId),
+                                      i.files.first?.file.meta["studios"] ?? "", i.files.first?.file.meta["genres"] ?? ""]
+        let sig = sigParts1026.joined(separator: "|")
         let key = (ignoreBL ? "b:" : "a:") + i.id
         memoLock.lock(); let hit = autoMemo[key]; memoLock.unlock()
         if let hit, hit.0 == sig { return hit.1 }
@@ -824,7 +836,11 @@ enum Groupings {
     private static func autoCategoryUncached(_ i: LibraryItem, ignoreBL: Bool) -> Category {
         // BL folders keep their own short dramas; every other 短剧/漫剧/AI 剧 (红果、ReelShort…) lives only in 短剧漫剧
         if !ignoreBL && autoBL(i) { return .bl }
-        if matches(i, shortRegex) || (i.keywords ?? []).contains(where: { k in shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) }) }) { return .shortDrama }
+        // 1026 编译修复：复杂集合/布尔表达式拆显式类型中间值
+        let shortKw1026: Bool = (i.keywords ?? []).contains(where: { k in
+            shortKeywords.contains(k) || (k.hasPrefix("net:") && shortPlatforms.contains { k.contains($0) })
+        })
+        if matches(i, shortRegex) || shortKw1026 { return .shortDrama }
         if !ignoreBL, let c = collectionCategory(i) { return c }
         if !ignoreBL, let b = autoBrand(i) { return b.category }
         if matches(i, concertRegex) || (i.keywords ?? []).contains(where: { concertKeywords.contains($0) }) { return .concert }
@@ -901,7 +917,13 @@ enum Groupings {
     }
     private static func autoBL(_ i: LibraryItem) -> Bool {
         let kw = i.keywords ?? []
-        if kw.contains(where: { blKeywords.contains($0) || $0.contains("boys' love") || $0.contains("boys’ love") || $0.contains("girls' love") || $0.contains("girls’ love") || $0.contains("yaoi") || $0.contains("lesbian") || $0.contains("lgbt") }) { return true }
+        // 1026 编译修复：长布尔链拆显式类型中间值
+        let blKw1026: Bool = kw.contains(where: { k in
+            blKeywords.contains(k) || k.contains("boys' love") || k.contains("boys’ love")
+                || k.contains("girls' love") || k.contains("girls’ love")
+                || k.contains("yaoi") || k.contains("lesbian") || k.contains("lgbt")
+        })
+        if blKw1026 { return true }
         // 豆瓣「同性」：1.23.37 起百合也算，一律归 BL
         if i.dbGenres?.contains("同性") == true { return true }
         for f in i.files.prefix(3) {
@@ -1105,18 +1127,37 @@ struct HomeView: View {
         return urls
     }
 
-    var body: some View {
-        NavigationStack(path: $path) {
-            ZStack(alignment: .top) {
-                VideoBackdrop()
-                if !shelves.hero.isEmpty { HeroBlurBackdrop(sync: heroSync) }   // 1.23.252 独立背景层
-                if !library.loaded && !library.preview {
-                    HomeSkeleton()
-                } else if library.items.isEmpty && !library.scanning {
-                    emptyState.padding(.top, 140)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 26) {
+    // 1026 编译修复：主页 body 拆命名子视图/显式类型中间值，只修编译不改布局颜色功能字号
+    private func groupCollections1026(_ t: String) -> Bool {
+        let named1026: Bool = t == "电影" || t == "动画电影"
+        let suffixed1026: Bool = t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")
+        return MetaPrefs.movieSeries && (named1026 || suffixed1026)
+    }
+
+    @ViewBuilder private func shelfDestination1026(_ r: ShelfRoute) -> some View {
+                switch r {
+                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: groupCollections1026(t))
+                case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
+                case .buckets(let t, let b): BucketListView(title: t, buckets: b)
+                case .bl: ItemGridView(title: "BL", ids: [], bl: true)
+                case .marvel: ItemGridView(title: "漫威", ids: [], disney: true, studio: .marvel)
+                case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
+                case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
+                case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
+                case .short: BrandPageView(studio: .short)     // 1.23.172 和迪斯尼一样：大海报 + 分类行 + 顶部 logo
+                case .music: MusicHomeView()
+                case .brand(let b): BrandPageView(studio: b)
+                }
+    }
+
+    @ViewBuilder private func readingDestination1026(_ r: ReadingRoute) -> some View {
+                switch r {
+                case .home: ReadingChannel790(initial: .ebook)   // 790 阅读频道电子书态（功能数据与漫画分开）
+                case .comic: ReadingChannel790(initial: .comic)  // 790 阅读频道漫画态
+                }
+    }
+
+    @ViewBuilder private var homeRows1026: some View {
                             HeroCarousel(items: shelves.hero, sync: heroSync, topInset: scrollTopInset, paused796: splashActive796)
                             // 925 空库扫描中 hero 无高度：内容原顶到状态栏下与三卡/胶囊/圆钮叠压。
                             // 无 hero 时先留安全区+顶栏高，扫描面板占位，统计卡正常排在下方。
@@ -1140,6 +1181,12 @@ struct HomeView: View {
                             shelfRow("其他", shelves.other)
                             bucketRow("类型", shelves.genres)
                             stats
+    }
+
+    private var homeScroll1026: some View {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 26) {
+                            homeRows1026
                         }
                         .padding(.bottom, 120)
                     }
@@ -1158,36 +1205,33 @@ struct HomeView: View {
                         else { return }
                         if show != barVisible { withAnimation(.easeInOut(duration: 0.2)) { barVisible = show } }
                     }
-                }
-                topBar
-                    .opacity(barVisible ? 1 : 0)
-                    .offset(y: barVisible ? 0 : -24)
-                    .allowsHitTesting(barVisible)
-            }
+    }
+
+    @ViewBuilder private var homeContent1026: some View {
+        if !library.loaded && !library.preview {
+            HomeSkeleton()
+        } else if library.items.isEmpty && !library.scanning {
+            emptyState.padding(.top, 140)
+        } else {
+            homeScroll1026
+        }
+    }
+
+    private var homeRoot1026: some View {
+        ZStack(alignment: .top) {
+            VideoBackdrop()
+            if !shelves.hero.isEmpty { HeroBlurBackdrop(sync: heroSync) }   // 1.23.252 独立背景层
+            homeContent1026
+            topBar
+                .opacity(barVisible ? 1 : 0)
+                .offset(y: barVisible ? 0 : -24)
+                .allowsHitTesting(barVisible)
+        }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: LibraryItem.self) { DetailView(itemId: $0.id) }
             .detailRouteDestination()
-            .navigationDestination(for: ShelfRoute.self) { r in
-                switch r {
-                case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影" || t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")))
-                case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
-                case .buckets(let t, let b): BucketListView(title: t, buckets: b)
-                case .bl: ItemGridView(title: "BL", ids: [], bl: true)
-                case .marvel: ItemGridView(title: "漫威", ids: [], disney: true, studio: .marvel)
-                case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
-                case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
-                case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
-                case .short: BrandPageView(studio: .short)     // 1.23.172 和迪斯尼一样：大海报 + 分类行 + 顶部 logo
-                case .music: MusicHomeView()
-                case .brand(let b): BrandPageView(studio: b)
-                }
-            }
-            .navigationDestination(for: ReadingRoute.self) { r in
-                switch r {
-                case .home: ReadingChannel790(initial: .ebook)   // 790 阅读频道电子书态（功能数据与漫画分开）
-                case .comic: ReadingChannel790(initial: .comic)  // 790 阅读频道漫画态
-                }
-            }
+            .navigationDestination(for: ShelfRoute.self) { r in shelfDestination1026(r) }
+            .navigationDestination(for: ReadingRoute.self) { r in readingDestination1026(r) }
             .onReceive(NotificationCenter.default.publisher(for: .readingOpenMusic)) { _ in
                 ReadingNav.fromReading = false
                 if !path.isEmpty { path.removeLast() }
@@ -1199,6 +1243,11 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showPending) { PendingMatchView().environmentObject(library).sheetSize623(.fixed) } // 608 无档位短列表补三分之一可上拉
             // progress only feeds the 继续观看 row: refresh that row alone, and not at all while the player is up
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            homeRoot1026
             .onReceive(NotificationCenter.default.publisher(for: .resumeChanged).throttle(for: .seconds(3), scheduler: RunLoop.main, latest: true)) { _ in
                 resumeTick += 1
                 if router.request != nil { contDirty = true } else { refreshContinue() }
@@ -1261,26 +1310,35 @@ struct HomeView: View {
     /// 一并垫底；手机（含横屏）原样清玻璃不动。
     private var padMenu1002: Bool { Device.isPad }
 
-    private var topBar: some View {
-        HStack {
-            if library.scanning || library.dirScan != nil || library.enrichLeft > 0 {
+    // 1026 编译修复：顶栏拆命名子视图 + 扫描文案显式类型
+    private var topScanning1026: Bool { library.scanning || library.dirScan != nil || library.enrichLeft > 0 }
+    private var scanText1026: String {
+        if library.scanning { return library.scanQueued933 ? "影视同步中 · 已排队再扫" : "影视同步中" }
+        return library.dirScan ?? "补全分类 剩余 \(library.enrichLeft)"
+    }
+
+    private var scanCapsule1026: some View {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill").foregroundStyle(.green)
-                    Text(library.scanning ? (library.scanQueued933 ? "影视同步中 · 已排队再扫" : "影视同步中") : library.dirScan ?? "补全分类 剩余 \(library.enrichLeft)").font(.subheadline.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)   // 924 只报影视自己的同步；925 长文案截断不挤圆钮
+                    Text(scanText1026).font(.subheadline.weight(.medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)   // 924 只报影视自己的同步；925 长文案截断不挤圆钮
                     ProgressView().controlSize(.small).tint(.green)
                 }
                 .padding(.horizontal, 16).frame(height: 44)
                 .glass(in: Capsule())
                 .background { if padMenu1002 { Capsule().fill(Color.black.opacity(0.58)) } }   // 1002 同三钮衬底
                 .transition(.opacity)
-            }
-            Spacer()
+    }
+
+    private var musicButton1026: some View {
             Button { path.append(ShelfRoute.music) } label: {
                 Image(systemName: "music.note").font(.headline).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
             .background { if padMenu1002 { Circle().fill(Color.black.opacity(0.58)) } }   // 1002 压海报看得清
             .accessibilityLabel("音乐")
+    }
+
+    private var readingButton1026: some View {
             // 790 阅读频道：电子书/漫画共用一个入口全屏打开，里面顶部胶囊切换，
             // 两边功能/数据/搜索/收藏/阅读器全分开不合并；打开回到上次看的那一态。
             Button { ReadingNav.fromReading = true; showReading790 = true } label: {
@@ -1289,6 +1347,9 @@ struct HomeView: View {
             .glass(in: Circle(), interactive: true)
             .background { if padMenu1002 { Circle().fill(Color.black.opacity(0.58)) } }   // 1002 压海报看得清
             .accessibilityLabel("阅读")
+    }
+
+    private var moreMenu1026: some View {
             LockedMenu {
                 // 1.23.50 整理：扫描 → 整理
                 Section {
@@ -1307,12 +1368,20 @@ struct HomeView: View {
             .glass(in: Circle(), interactive: true)
             .background { if padMenu1002 { Circle().fill(Color.black.opacity(0.58)) } }   // 1002 压海报看得清
             .accessibilityLabel("更多")
+    }
+
+    private var topBar: some View {
+        HStack {
+            if topScanning1026 { scanCapsule1026 }
+            Spacer()
+            musicButton1026
+            readingButton1026
+            moreMenu1026
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .animation(.easeInOut, value: library.scanning)
     }
-
     /// 925 影视主页顶部安全区（与 HeroCarousel.safeTop 同口径）
     private var safeTop925: CGFloat {
         (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 0
@@ -1332,6 +1401,14 @@ struct HomeView: View {
         .padding(.horizontal, 16)
     }
 
+    // 1026 编译修复：横幅显隐条件拆显式类型中间值
+    private var resultBanner1026: String? {
+        guard let r = library.lastResult, !library.scanning, library.dirScan == nil else { return nil }
+        let hit1026: Bool = r.hasPrefix("扫描失败") || r.contains("读取失败")
+            || r.contains("没在") || r.hasPrefix("「")
+        return hit1026 ? r : nil
+    }
+
     @ViewBuilder private var banners: some View {
         if let playNote933 {
             Label(playNote933, systemImage: "exclamationmark.triangle").font(.footnote).padding(12)
@@ -1340,8 +1417,7 @@ struct HomeView: View {
                 .onTapGesture { self.playNote933 = nil }
         }
         // 933 部分失败（扫描完成但有文件夹读失败）也显横幅，原只认失败/没找到前缀被吞
-        if let r = library.lastResult, !library.scanning, library.dirScan == nil,
-           r.hasPrefix("扫描失败") || r.contains("读取失败") || r.contains("没在") || r.hasPrefix("「") {
+        if let r = resultBanner1026 {
             Label(r, systemImage: r.hasPrefix("「") ? "checkmark.circle" : "exclamationmark.triangle").font(.footnote).padding(12)
                 .background(HomeStyle.card, in: RoundedRectangle(cornerRadius: 14))
                 .padding(.horizontal, 16)
@@ -1478,24 +1554,45 @@ struct HomeView: View {
         }
     }
 
-    private var stats: some View {
-        let movies = shelves.nMovies, shows = shelves.nShows, other = shelves.nOther
-        return VStack(spacing: 14) {
+    // 1026 编译修复：统计区拆命名子视图 + 集合表达式显式类型
+    private var fileCount1026: Int { library.items.reduce(0) { $0 + $1.files.count } }
+    private var perSource1026: [(String, Int, Int)] {
+                guard !library.scanning else { return [] }
+                var d: [UUID: (Set<String>, Int)] = [:]
+                for it in library.items { for f in it.files { d[f.sourceId, default: ([], 0)].0.insert(it.id); d[f.sourceId, default: ([], 0)].1 += 1 } }
+                return d.compactMap { k, v in SourceStore.shared.source(k).map { ($0.name, v.0.count, v.1) } }.sorted { $0.2 > $1.2 }
+    }
+
+    private func statsCards1026(movies: Int, shows: Int, other: Int) -> some View {
             HStack(spacing: 10) {
                 LibraryStatCard(title: "电影", count: movies)
                 LibraryStatCard(title: "电视剧", count: shows)
                 LibraryStatCard(title: "其他", count: other)
             }
             .padding(.horizontal, 16)
-            Text("共 \(library.items.count) 部影片 · \(library.items.reduce(0) { $0 + $1.files.count }) 个视频文件")
+    }
+
+    private var rescanButton1026: some View {
+            Button { Task { await library.scan(manual: true) } } label: {
+                HStack(spacing: 8) {
+                    if library.scanning { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
+                    Text(library.scanning ? "正在扫描…" : "重新扫描文件")
+                }
+                .font(.subheadline).padding(.horizontal, 22).frame(height: 40)
+                .background(HomeStyle.card, in: Capsule())
+            }
+            .buttonStyle(.plain).hit44(2)   // 663 重新扫描胶囊40扩命中44
+            .disabled(library.scanning)
+    }
+
+    private var stats: some View {
+        let movies = shelves.nMovies, shows = shelves.nShows, other = shelves.nOther
+        return VStack(spacing: 14) {
+            statsCards1026(movies: movies, shows: shows, other: other)
+            Text("共 \(library.items.count) 部影片 · \(fileCount1026) 个视频文件")
                 .font(.footnote).foregroundStyle(.white.opacity(0.6)).monospacedDigit()
             // 1.23.102：按网盘分开显示
-            let per: [(String, Int, Int)] = {
-                guard !library.scanning else { return [] }
-                var d: [UUID: (Set<String>, Int)] = [:]
-                for it in library.items { for f in it.files { d[f.sourceId, default: ([], 0)].0.insert(it.id); d[f.sourceId, default: ([], 0)].1 += 1 } }
-                return d.compactMap { k, v in SourceStore.shared.source(k).map { ($0.name, v.0.count, v.1) } }.sorted { $0.2 > $1.2 }
-            }()
+            let per: [(String, Int, Int)] = perSource1026
             if per.count > 1 || library.folders.contains(where: { $0.dir.meta["root"] == "1" }) {
                 ForEach(per, id: \.0) { p in
                     Text("\(p.0)：\(p.1) 部 · \(p.2) 个文件").font(.caption).foregroundStyle(.white.opacity(0.5)).monospacedDigit()
@@ -1507,21 +1604,11 @@ struct HomeView: View {
             }
             // 925 空库扫描中进度已在顶部面板显示，这里不重复
             if !(library.scanning && shelves.hero.isEmpty) { ScanCountLine(live: library.live) }   // 926 与面板同条件不重复
-            Button { Task { await library.scan(manual: true) } } label: {
-                HStack(spacing: 8) {
-                    if library.scanning { ProgressView().controlSize(.small) } else { Image(systemName: "arrow.clockwise") }
-                    Text(library.scanning ? "正在扫描…" : "重新扫描文件")
-                }
-                .font(.subheadline).padding(.horizontal, 22).frame(height: 40)
-                .background(HomeStyle.card, in: Capsule())
-            }
-            .buttonStyle(.plain).hit44(2)   // 663 重新扫描胶囊40扩命中44
-            .disabled(library.scanning)
+            rescanButton1026
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 6)
     }
-
     private var emptyState: some View {
         VStack(spacing: 14) {
             Image(systemName: "film.stack").font(.system(size: 52)).foregroundStyle(.pink)
@@ -1588,11 +1675,13 @@ struct HeroCarousel: View {
         return min(s.width, s.height) * 1.58
     }
 
-    var body: some View {
-        if !items.isEmpty {
-            GeometryReader { geo in
-                let w = geo.size.width
-                ZStack(alignment: .bottom) {
+    // 1026 编译修复：轮播 body 拆命名子视图 + id/内边距显式类型
+    private var heroIDs1026: [String] { items.map(\.id) }
+    private var autoID1026: String { "\(items.count)-\(paused796)" }
+    private var topPad1026: CGFloat { underStatusBar ? (topInset ?? safeTop) : 0 }
+    private var bgURLs1026: [URL?] { items.map(bgURL) }
+
+    private func pager1026(width w: CGFloat) -> some View {
                     TabView(selection: $page) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { i, it in
                             NavigationLink(value: DetailRoute(it, "hero")) { slide(it, width: w) }
@@ -1609,38 +1698,50 @@ struct HeroCarousel: View {
                     .tabViewStyle(.page(indexDisplayMode: .never))
                     .coordinateSpace(name: "heroPager")
                     .ignoresSafeArea(edges: .top)   // 1.23.211：分页 TabView 会给每页加状态栏内边距，海报被压到状态栏下方
+    }
+
+    private var dots1026: some View {
                     HStack(spacing: 7) {
                         ForEach(items.indices, id: \.self) { i in
                             Circle().fill(.white.opacity(i == page ? 0.95 : 0.35)).frame(width: 6, height: 6)
                         }
                     }
                     .padding(.bottom, 4)
+    }
+
+    var body: some View {
+        if !items.isEmpty {
+            GeometryReader { geo in
+                let w = geo.size.width
+                ZStack(alignment: .bottom) {
+                    pager1026(width: w)
+                    dots1026
                 }
             }
             .frame(height: heroH)
-            .padding(.top, -(underStatusBar ? (topInset ?? safeTop) : 0))
-            .task(id: items.map(\.id)) { sync?.set(items.map(bgURL)) }
+            .padding(.top, -topPad1026)
+            .task(id: heroIDs1026) { sync?.set(bgURLs1026) }
             .onChange(of: page) { _, p in
                 // 自动轮播 / 点到另一页：背景跟着同一段动画淡过去
                 guard let sync, abs(sync.pos - CGFloat(p)) > 0.01 else { return }
                 withAnimation(.easeInOut(duration: 0.6)) { sync.pos = CGFloat(p) }
             }
-            .task(id: items.map(\.id)) {
+            .task(id: heroIDs1026) {
                 for it in items where metas[it.id] == nil {
                     if let id = TMDB.detailsId(it), let d = await TMDB.details(id: id, tv: it.isTV) { metas[it.id] = d }   // 1.23.168 本地 NFO 条目用 NFO/路径里的 tmdb id
                 }
                 // 1023 M10 背景喂图跟 slide 同链首：posterHi 到位后背景同步换，
                 // 不再背景 poster 色 / hero posterHi 图对不上（poster nil 时尤其）。
-                sync?.set(items.map(bgURL))
+                sync?.set(bgURLs1026)
                 await precacheHero1023()
             }
-            .task(id: items.map(\.id)) { await precacheHero1023() }
+            .task(id: heroIDs1026) { await precacheHero1023() }
             .onChange(of: paused796) { _, p in
                 // 796 开屏开始/期间 items 换批（preview→完整片库）也钉回第一张，
                 // 与开屏落位图对齐；无动画，下层在黑盖下不露面
                 if p, page != 0 { var t = Transaction(); t.disablesAnimations = true; withTransaction(t) { page = 0 } }
             }
-            .task(id: "\(items.count)-\(paused796)") {
+            .task(id: autoID1026) {
                 guard !paused796 else { return }   // 796 开屏期不计时，结束才从头 7 秒
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 7_000_000_000)
@@ -1650,7 +1751,6 @@ struct HeroCarousel: View {
             }
         }
     }
-
     /// 1023 背景用的图 = slide 链首同一张（heroChain1023 同口径）
     private func bgURL(_ it: LibraryItem) -> URL? {
         heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: metas[it.id]?.posterHi,
@@ -1676,20 +1776,30 @@ struct HeroCarousel: View {
         }
     }
 
-    private func slide(_ it: LibraryItem, width: CGFloat) -> some View {
-        let d = metas[it.id]
-        return ZStack(alignment: .bottom) {
-            // 1.23.167（用户：多出一截很奇怪）：撤销 1.23.89，海报直接铺到屏幕最顶，不再有状态栏后的模糊延伸
-            // 1023 H3 兜底链：posterHi 失败回 w500、poster nil/dead 回 backdrop，
-            // backdrop-only 完整显示+模糊铺底不再竖条；iPad regular 横图优先、
-            // 分屏窄窗/手机横屏按宽高选链（M11/M12）。1003 完整显示口径由链视图承接。
-            let padWide = Device.isPad && width >= 600
-            let landscape = width > heroH
-            let chain = landscape && !padWide
-                ? [it.backdrop, d?.backdrop, d?.posterHi, it.poster]
-                : heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: d?.posterHi,
-                                detailsBackdrop: d?.backdrop, padWide: padWide)
-            ZStack(alignment: .top) {
+    // 1026 编译修复：slide 拆图层/文字层子视图 + 取图链/简介显式类型
+    private func chain1026(_ it: LibraryItem, _ d: TMDBDetails?, width: CGFloat) -> [URL?] {
+        let padWide: Bool = Device.isPad && width >= 600
+        let landscape: Bool = width > heroH
+        if landscape && !padWide { return [it.backdrop, d?.backdrop, d?.posterHi, it.poster] }
+        return heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: d?.posterHi,
+                             detailsBackdrop: d?.backdrop, padWide: padWide)
+    }
+
+    private func overview1026(_ it: LibraryItem, _ d: TMDBDetails?) -> String? {
+        if MetaSource.douban, let intro = it.dbIntro, !intro.isEmpty { return intro }
+        if let o = d?.overview, !o.isEmpty { return o }
+        return it.overview
+    }
+
+    private func slideArt1026(_ it: LibraryItem, _ d: TMDBDetails?, width: CGFloat) -> some View {
+        // 1.23.167（用户：多出一截很奇怪）：撤销 1.23.89，海报直接铺到屏幕最顶，不再有状态栏后的模糊延伸
+        // 1023 H3 兜底链：posterHi 失败回 w500、poster nil/dead 回 backdrop，
+        // backdrop-only 完整显示+模糊铺底不再竖条；iPad regular 横图优先、
+        // 分屏窄窗/手机横屏按宽高选链（M11/M12）。1003 完整显示口径由链视图承接。
+        let padWide: Bool = Device.isPad && width >= 600
+        let landscape: Bool = width > heroH
+        let chain: [URL?] = chain1026(it, d, width: width)
+        return ZStack(alignment: .top) {
                 PosterChain1023(urls: chain, bare1023: true)
                     .frame(width: width, height: padWide || landscape ? heroH : min(heroH, width * 1.5))
                     .clipped()
@@ -1704,6 +1814,9 @@ struct HeroCarousel: View {
                 // 有同步背景时：海报底部渐隐进背景（不再盖一块实色），文字下面加一点暗色托底
                 .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5),
                                                 .init(color: sync == nil ? .black : .clear, location: 0.92)], startPoint: .top, endPoint: .bottom))
+    }
+
+    private func slideText1026(_ it: LibraryItem, _ d: TMDBDetails?, width: CGFloat) -> some View {
             VStack(spacing: 10) {
                 if let logo = it.logo ?? d?.logo {
                     // 1023 H5 logo 加载失败回文字标题，不再留空
@@ -1714,19 +1827,25 @@ struct HeroCarousel: View {
                     title(it)
                 }
                 meta(it, d)
-                if let o = (MetaSource.douban && it.dbIntro?.isEmpty == false ? it.dbIntro : d?.overview?.isEmpty == false ? d?.overview : it.overview), !o.isEmpty {
+                if let o = overview1026(it, d), !o.isEmpty {
                     Text(o).font(.footnote).foregroundStyle(.white.opacity(0.85))
                         .lineLimit(2).multilineTextAlignment(.center)
                         .padding(.horizontal, 18)
                 }
             }
             .padding(.bottom, 26)
+    }
+
+    private func slide(_ it: LibraryItem, width: CGFloat) -> some View {
+        let d = metas[it.id]
+        return ZStack(alignment: .bottom) {
+            slideArt1026(it, d, width: width)
+            slideText1026(it, d, width: width)
         }
         .frame(width: width, height: heroH)
         .contentShape(Rectangle())
         .ignoresSafeArea(edges: .top)
     }
-
     private func title(_ it: LibraryItem) -> some View {
         Text(it.title).font(.system(size: 26, weight: .heavy)).multilineTextAlignment(.center).lineLimit(2)
             .padding(.horizontal, 24).shadow(color: .black.opacity(0.5), radius: 6)
@@ -1738,12 +1857,13 @@ struct HeroCarousel: View {
         if let c = d?.countries.first ?? it.countries?.first { parts.append(c) }
         if let g = (d?.genres ?? it.genres)?.first { parts.append(g) }
         let ps = parts
+        let hasRating1026: Bool = (it.shownRating ?? 0) > 0   // 1026 编译修复：三元条件拆中间值
         return HStack(spacing: 7) {
             if let r = it.shownRating, r > 0 {
                 HStack(spacing: 2) { Image(systemName: "star.fill").foregroundStyle(.yellow); Text(String(format: "%.1f", r)) }
             }
             ForEach(Array(ps.enumerated()), id: \.offset) { i, p in
-                if i > 0 || (it.shownRating ?? 0) > 0 { Text("|").foregroundStyle(.white.opacity(0.5)) }
+                if i > 0 || hasRating1026 { Text("|").foregroundStyle(.white.opacity(0.5)) }
                 Text(p)
             }
         }
@@ -1857,11 +1977,13 @@ extension View {
         self.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
             .lockedContextMenu {
                 Group {
+                    // 1026 编译修复：分类只算一次拆中间值，菜单内容不变
+                    let cat1026 = Groupings.category(item)
                     if Groupings.isBL(item) { BLSubMenuItems(item: item) }
                     // 1.23.41：所属品牌（11 个之一）或短剧漫剧的子分类
-                    if let st = Groupings.Studio(category: Groupings.category(item)) { DisneySubMenuItems(item: item, studio: st) }
-                    if Groupings.category(item) == .tv { TVRegionMenuItems(item: item) }
-                    else if let st = Groupings.Studio(category: Groupings.category(item)), st != .short, Groupings.studioSub(item, st) == .tv { TVRegionMenuItems(item: item) }
+                    if let st = Groupings.Studio(category: cat1026) { DisneySubMenuItems(item: item, studio: st) }
+                    if cat1026 == .tv { TVRegionMenuItems(item: item) }
+                    else if let st = Groupings.Studio(category: cat1026), st != .short, Groupings.studioSub(item, st) == .tv { TVRegionMenuItems(item: item) }
                     CategoryMenuItems(item: item, flat: true)
                 }
             }
@@ -1872,6 +1994,11 @@ struct WideTile: View {
     let item: LibraryItem
     var width: CGFloat = Device.isPad ? 240 : 168      // 1.23.43 稍小（用户）
     var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
+    // 1026 编译修复：副标题集合表达式拆显式类型
+    private var sub1026: String {
+        let parts: [String?] = [item.year.map(String.init), (item.genres ?? item.dbGenres)?.first]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // 1023 backdrop dead 回 poster（完整显示+模糊铺底，与详情选集同口径）
@@ -1881,8 +2008,7 @@ struct WideTile: View {
                 .detailZoomSource(zoomID, cornerRadius: 12)
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
             Text(item.title).font(.subheadline.weight(.medium)).lineLimit(1).padding(.top, 4)
-            let sub = [item.year.map(String.init), (item.genres ?? item.dbGenres)?.first].compactMap { $0 }.joined(separator: " · ")
-            Text(sub.isEmpty ? " " : sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(sub1026.isEmpty ? " " : sub1026).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(width: width, alignment: .leading)
     }
@@ -1892,6 +2018,30 @@ struct PosterTile: View {
     let item: LibraryItem
     var width: CGFloat = 112
     var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
+    // 1026 编译修复：角标拆命名子视图 + 副标题三元拆显式类型
+    private var subtitle1026: String {
+        if item.isTV { return "共\(max(1, item.seasons.count))季" }
+        return item.year.map { String($0) } ?? "电影"
+    }
+    @ViewBuilder private var ratingOverlay1026: some View {
+                    if let r = item.shownRating, r > 0 {
+                        Text(String(format: "%.1f", r)).font(.caption.weight(.heavy)).foregroundStyle(.white)
+                            .shadow(color: .black, radius: 3).padding(6)
+                    }
+    }
+    @ViewBuilder private var watchedOverlay1026: some View {
+                    if ItemMarks.shared.watched.contains(item.id) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.white).shadow(radius: 2).padding(6)
+                    }
+    }
+    @ViewBuilder private var matchingOverlay1026: some View {
+                    // 1.23.38 边扫边出现：还没匹配到海报的先标「匹配中」
+                    if item.tmdbId == nil, item.poster == nil, LibraryStore.shared.matching {
+                        Text("匹配中").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(Color.black.opacity(0.55), in: Capsule()).padding(6)
+                    }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             // 1023 H3 poster nil/dead 回 backdrop（完整显示不再永久占位/竖条）
@@ -1899,27 +2049,11 @@ struct PosterTile: View {
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
-                .overlay(alignment: .bottomTrailing) {
-                    if let r = item.shownRating, r > 0 {
-                        Text(String(format: "%.1f", r)).font(.caption.weight(.heavy)).foregroundStyle(.white)
-                            .shadow(color: .black, radius: 3).padding(6)
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if ItemMarks.shared.watched.contains(item.id) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.white).shadow(radius: 2).padding(6)
-                    }
-                }
-                .overlay(alignment: .topLeading) {
-                    // 1.23.38 边扫边出现：还没匹配到海报的先标「匹配中」
-                    if item.tmdbId == nil, item.poster == nil, LibraryStore.shared.matching {
-                        Text("匹配中").font(.caption2.weight(.semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(Color.black.opacity(0.55), in: Capsule()).padding(6)
-                    }
-                }
+                .overlay(alignment: .bottomTrailing) { ratingOverlay1026 }
+                .overlay(alignment: .topTrailing) { watchedOverlay1026 }
+                .overlay(alignment: .topLeading) { matchingOverlay1026 }
             Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(item.isTV ? "共\(max(1, item.seasons.count))季" : (item.year.map { String($0) } ?? "电影"))
+            Text(subtitle1026)
                 .font(.caption).foregroundStyle(.secondary)   // 758 搜索白底/主页深底都可读
         }
         .frame(width: width)
@@ -1928,18 +2062,11 @@ struct PosterTile: View {
         .onDisappear { LibraryStore.shared.markVisible(item.id, false) }
     }
 }
-
 struct ContinueCard: View {
     let entry: ContinueEntry
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack {
-                // 1023 H4 同口径链：still（M9 升 w780，404 回 w300）→backdrop→poster
-                PosterChain1023(urls: [tmdbSize1023(entry.file.still, "w780"), entry.file.still,
-                                       entry.item.backdrop, entry.item.poster], title: entry.item.title)
-                    .frame(width: 214, height: 120).clipped().contentShape(Rectangle())
-                Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
-                    .frame(width: 46, height: 46).glass(in: Circle())
+    // 1026 编译修复：进度区拆命名子视图 + 比例拆显式类型
+    private var fraction1026: CGFloat { CGFloat(min(1, Double(entry.ms) / Double(max(1, entry.total)))) }
+    private var progress1026: some View {
                 VStack(spacing: 4) {
                     Spacer()
                     if entry.total > 0 {
@@ -1949,13 +2076,24 @@ struct ContinueCard: View {
                         GeometryReader { g in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(.white.opacity(0.3))
-                                Capsule().fill(.white).frame(width: g.size.width * CGFloat(min(1, Double(entry.ms) / Double(max(1, entry.total)))))
+                                Capsule().fill(.white).frame(width: g.size.width * fraction1026)
                             }
                         }
                         .frame(height: 3)
                     }
                 }
                 .padding(10)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack {
+                // 1023 H4 同口径链：still（M9 升 w780，404 回 w300）→backdrop→poster
+                PosterChain1023(urls: [tmdbSize1023(entry.file.still, "w780"), entry.file.still,
+                                       entry.item.backdrop, entry.item.poster], title: entry.item.title)
+                    .frame(width: 214, height: 120).clipped().contentShape(Rectangle())
+                Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
+                    .frame(width: 46, height: 46).glass(in: Circle())
+                progress1026
             }
             .frame(width: 214, height: 120)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1967,19 +2105,22 @@ struct ContinueCard: View {
         .frame(width: 214)
     }
 }
-
 // 1.23.782 类型卡（用户代码）：去掉藏青底，海报横排 + 首张海报模糊取色当卡底
 struct GenreCard: View {
     let bucket: Bucket
     var height: CGFloat = 123
 
-    var body: some View {
+    // 1026 编译修复：类型卡 body 拆命名子视图 + 取图集合显式类型
+    private var artItems1026: [LibraryItem] {
         // 1023 M14 backdrop-only 也进类型卡（有 poster 的优先排前补位），
         // 每张走 poster→backdrop 链，dead 不再留空位
-        let artItems = Array((bucket.items.filter { $0.poster != nil }
-                              + bucket.items.filter { $0.poster == nil && $0.backdrop != nil }).prefix(3))
-        GeometryReader { geo in
-        ZStack(alignment: .bottomLeading) {
+        let withPoster: [LibraryItem] = bucket.items.filter { $0.poster != nil }
+        let backdropOnly: [LibraryItem] = bucket.items.filter { $0.poster == nil && $0.backdrop != nil }
+        return Array((withPoster + backdropOnly).prefix(3))
+    }
+
+    @ViewBuilder private var cardBG1026: some View {
+        let artItems = artItems1026
             // 卡底：第一张海报放大模糊
             if let first = artItems.first {
                 PosterChain1023(urls: [first.poster, first.backdrop], bare1023: true)
@@ -1993,12 +2134,16 @@ struct GenreCard: View {
                 Color.white.opacity(0.08)
             }
 
+    }
+
+    @ViewBuilder private func cardPosters1026(width width1026: CGFloat) -> some View {
+        let artItems = artItems1026
             // 海报横排，下沿渐隐；1023 M11 每张严格 2:3 不再上下裁
             VStack(spacing: 0) {
                 HStack(spacing: 2) {
                     ForEach(Array(artItems.enumerated()), id: \.offset) { _, it in
                         // 恒按三格宽算 2:3，少于三张也不放大裁切
-                        let pw = max(0, (geo.size.width - 4) / 3)
+                        let pw: CGFloat = max(0, (width1026 - 4) / 3)
                         PosterChain1023(urls: [it.poster, it.backdrop], title: it.title)
                             .frame(width: pw, height: pw * 1.5)
                             .clipped()
@@ -2015,6 +2160,9 @@ struct GenreCard: View {
             }
             .frame(height: height, alignment: .top)
 
+    }
+
+    private var cardScrim1026: some View {
             // 785 底部压暗 scrim（782 补）：亮海报时卡底模糊层仍浅、白字看不清，
             // 在海报层与文字层之间加底部渐变压暗，上部海报不受影响，尺寸/网格不变
             LinearGradient(stops: [
@@ -2027,6 +2175,9 @@ struct GenreCard: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
 
+    }
+
+    private var cardLabels1026: some View {
             // 名称 + 数量
             HStack(alignment: .firstTextBaseline) {
                 Text(bucket.name)
@@ -2043,8 +2194,17 @@ struct GenreCard: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.bottom, 9)
-        }
-        .frame(width: geo.size.width, height: height)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottomLeading) {
+                cardBG1026
+                cardPosters1026(width: geo.size.width)
+                cardScrim1026
+                cardLabels1026
+            }
+            .frame(width: geo.size.width, height: height)
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
@@ -2202,22 +2362,11 @@ struct ItemGridView: View {
         return out
     }
 
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            VideoPosterBackdrop566(url: bgURL566)   // 1.23.566 分类/子分类页背景按代表海报取色（自有引擎）
-            ScrollView {
-                // sub-category chip bar removed (user 2025-11-26): 「全部 · N」 on each shelf opens that sub-category
-                if showShelves { subShelvesView } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
-                    ForEach(Array(entries.enumerated()), id: \.element.id) { idx, e in
-                      Group {
-                      switch e {
-                      case .col(_, let name, let poster, let ms):
-                        NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
-                            CollectionTile(name: name, posters: poster, count: ms.count, width: 104)
-                        }.buttonStyle(.plain)
-                      case .item(let it):
-                        if selecting {
+    // 1026 编译修复：网格页 body 拆命名子视图/工具栏 + 列定义/标题显式类型
+    private var gridColumns1026: [GridItem] { [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)] }
+    private var navTitle1026: String { selecting ? "已选 \(selected.count) 部" : (subTabName ?? title) }
+
+    private func selectingCell1026(_ it: LibraryItem) -> some View {
                             Button { toggle(it.id) } label: {
                                 PosterTile(item: it, width: 104)
                                     .opacity(selected.contains(it.id) ? 1 : 0.55)
@@ -2229,7 +2378,9 @@ struct ItemGridView: View {
                                     }
                             }
                             .buttonStyle(.plain)
-                        } else {
+    }
+
+    private func normalCell1026(_ it: LibraryItem) -> some View {
                             NavigationLink(value: DetailRoute(it, "grid")) { PosterTile(item: it, width: 104, zoomID: DetailRoute(it, "grid").src) }.buttonStyle(.plain)
                                 .lockedContextMenu {
                                     Section { Button { selecting = true; selected = [it.id] } label: { Label("多选", systemImage: "checkmark.circle") } }
@@ -2240,29 +2391,44 @@ struct ItemGridView: View {
                                         CategoryMenuItems(item: it, flat: true)
                                     }
                                 }
-                        }
+  
+    }
+
+    @ViewBuilder private func entryCell1026(idx: Int, e: Entry) -> some View {
+                      Group {
+                      switch e {
+                      case .col(_, let name, let poster, let ms):
+                        NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
+                            CollectionTile(name: name, posters: poster, count: ms.count, width: 104)
+                        }.buttonStyle(.plain)
+                      case .item(let it):
+                        if selecting { selectingCell1026(it) } else { normalCell1026(it) }
                       }
                       }
                       // every ~2 rows scrolled, read the following screen's saved posters into memory ahead of time
                       .onAppear { if idx % 24 == 0 { prefetchPosters(from: idx + 24) } }
+    }
+
+    private var gridContent1026: some View {
+                LazyVGrid(columns: gridColumns1026, spacing: 18) {
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { idx, e in
+                      entryCell1026(idx: idx, e: e)
                     }
                 }
                 .padding(16)
                 .padding(.bottom, 120)
                 .task(id: prefetchKey) { prefetchPosters(from: 0) }
-                }
-            }
-            if selecting { selectionBar }
+    }
+
+    @ViewBuilder private var toast1026: some View {
             if let t = toast {
                 Text(t).font(.footnote.weight(.semibold)).padding(.horizontal, 16).frame(height: 40)
                     .glass(in: Capsule()).padding(.bottom, selecting ? 100 : 40)
                     .task(id: t) { try? await Task.sleep(nanoseconds: 1_800_000_000); withAnimation { toast = nil } }
             }
-        }
-        .navigationTitle(selecting ? "已选 \(selected.count) 部" : (subTabName ?? title))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar {
+    }
+
+    @ToolbarContentBuilder private var gridToolbar1026: some ToolbarContent {
             if selecting {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { selected = selected.count == items.count ? [] : Set(items.map(\.id)) } label: {
@@ -2307,7 +2473,22 @@ struct ItemGridView: View {
                     .menuActionDismissBehavior(.disabled)
                 }
             }
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            VideoPosterBackdrop566(url: bgURL566)   // 1.23.566 分类/子分类页背景按代表海报取色（自有引擎）
+            ScrollView {
+                // sub-category chip bar removed (user 2025-11-26): 「全部 · N」 on each shelf opens that sub-category
+                if showShelves { subShelvesView } else { gridContent1026 }
+            }
+            if selecting { selectionBar }
+            toast1026
         }
+        .navigationTitle(navTitle1026)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .toolbar { gridToolbar1026 }
         .navigationBarBackButtonHidden(selecting || subTabName != nil)
         .foregroundStyle(.white)
         .dynamicTypeSize(.large)   // 942 分类网格页字号锁定
@@ -2340,7 +2521,6 @@ struct ItemGridView: View {
             recompute()
         }
     }
-
     /// Tap a sort once = ascending (年份 从旧到新); tap it again = descending, and so on.
     private func sortButton(_ tag: Int, _ name: String, _ up: String, _ down: String) -> some View {
         Button {
@@ -2363,11 +2543,19 @@ struct ItemGridView: View {
         return false
     }
     private var subGroups: [(String, [LibraryItem])] {
+        // 1026 编译修复：分组集合表达式拆显式类型中间值
         let xs = items
-        if bl { return Groupings.BLSub.allCases.map { c in (c.name, xs.filter { Groupings.blSub($0) == c }) }.filter { !$0.1.isEmpty } }
-        if disney { return studio.subs.map { c in (studio.subName(c), xs.filter { Groupings.studioSub($0, studio) == c }) }.filter { !$0.1.isEmpty } }
+        if bl {
+            let groups1026: [(String, [LibraryItem])] = Groupings.BLSub.allCases.map { c in (c.name, xs.filter { Groupings.blSub($0) == c }) }
+            return groups1026.filter { !$0.1.isEmpty }
+        }
+        if disney {
+            let groups1026: [(String, [LibraryItem])] = studio.subs.map { c in (studio.subName(c), xs.filter { Groupings.studioSub($0, studio) == c }) }
+            return groups1026.filter { !$0.1.isEmpty }
+        }
         let defs = Groupings.regionTabs(title) ?? []
-        return defs.map { d in (d.0, xs.filter { d.1.contains(Groupings.region($0, title: title)) }) }.filter { !$0.1.isEmpty }
+        let groups1026: [(String, [LibraryItem])] = defs.map { d in (d.0, xs.filter { d.1.contains(Groupings.region($0, title: title)) }) }
+        return groups1026.filter { !$0.1.isEmpty }
     }
     private var subTabName: String? {
         if bl { return blTab?.name }
@@ -2386,9 +2574,16 @@ struct ItemGridView: View {
             selected = []
         }
     }
-    private var subShelvesView: some View {
-        LazyVStack(alignment: .leading, spacing: 26) {
-            ForEach(subGroups, id: \.0) { g in
+    // 1026 编译修复：子分类书架拆单行子视图 + 预取 id/URL 显式类型
+    private var subPrefetchID1026: String {
+        let ids: [String] = items.prefix(60).map(\.id)
+        return ids.joined()
+    }
+    private var subPrefetchURLs1026: [URL] {
+        items.prefix(60).compactMap { $0.poster ?? $0.backdrop }
+    }
+
+    private func subShelf1026(_ g: (String, [LibraryItem])) -> some View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(g.0).font(.title3.bold())
@@ -2416,13 +2611,18 @@ struct ItemGridView: View {
                         .padding(.horizontal, 16)
                     }
                 }
-            }
+    }
+
+    private var subShelvesView: some View {
+        LazyVStack(alignment: .leading, spacing: 26) {
+            ForEach(subGroups, id: \.0) { g in subShelf1026(g) }
         }
         .padding(.top, 16)
         .padding(.bottom, 120)
         // 1023 M17 子分类书架行预取前排图，横滑不闪占位
-        .task(id: items.prefix(60).map(\.id).joined()) {
-            PosterCache.shared.prefetch(items.prefix(60).compactMap { $0.poster ?? $0.backdrop })
+        .task(id: subPrefetchID1026) {
+            let urls: [URL] = subPrefetchURLs1026
+            PosterCache.shared.prefetch(urls)
         }
     }
 
@@ -2497,11 +2697,25 @@ struct BucketListView: View {
         }
         return nil
     }
+    // 1026 编译修复：列定义/预取拆显式类型，body 不再内联三元集合表达式
+    private var bucketColumns1026: [GridItem] {
+        if Device.isPad && hSize978 == .regular {
+            return [GridItem(.adaptive(minimum: 198, maximum: 260), spacing: 11)]   // 978 iPad 自适应多列不巨卡；983 iPad 分屏窄窗回2列不塌1列巨卡，手机恒2列原样
+        }
+        return [GridItem(.flexible(), spacing: 11), GridItem(.flexible())]
+    }
+    private var bucketPrefetchID1026: String {
+        let names: [String] = buckets.map(\.name)
+        return names.joined()
+    }
+    private var bucketPrefetchURLs1026: [URL] {
+        buckets.prefix(24).flatMap { $0.items.prefix(3).compactMap { $0.poster ?? $0.backdrop } }
+    }
     var body: some View {
         ZStack {
             VideoPosterBackdrop566(url: bgURL566)   // 1.23.566 类型等桶列表页背景按代表海报取色
             ScrollView {
-                LazyVGrid(columns: Device.isPad && hSize978 == .regular ? [GridItem(.adaptive(minimum: 198, maximum: 260), spacing: 11)] : [GridItem(.flexible(), spacing: 11), GridItem(.flexible())], spacing: 11) {   // 978 iPad 自适应多列不巨卡；983 iPad 分屏窄窗回2列不塌1列巨卡，手机恒2列原样
+                LazyVGrid(columns: bucketColumns1026, spacing: 11) {
                     ForEach(buckets) { b in
                         NavigationLink(value: ShelfRoute.items(b.name, b.items.map(\.id))) {
                             GenreCard(bucket: b)
@@ -2518,12 +2732,12 @@ struct BucketListView: View {
         .toolbar(.visible, for: .navigationBar)
         .dynamicTypeSize(.large)   // 942 类型桶页字号锁定
         // 1023 M17 类型卡图预取，滚动不闪占位
-        .task(id: buckets.map(\.name).joined()) {
-            PosterCache.shared.prefetch(buckets.prefix(24).flatMap { $0.items.prefix(3).compactMap { $0.poster ?? $0.backdrop } })
+        .task(id: bucketPrefetchID1026) {
+            let urls: [URL] = bucketPrefetchURLs1026
+            PosterCache.shared.prefetch(urls)
         }
     }
 }
-
 // MARK: - Search tab
 
 struct LibrarySearchView: View {
@@ -2590,13 +2804,44 @@ struct LibrarySearchView: View {
 
     private var tileWidth: CGFloat { Device.isPad ? 130 : max(90, (UIScreen.main.bounds.width - 32 - 24) / 3) }
 
-    var body: some View {
-        NavigationStack(path: $path818) {
-            ZStack {
-                Color.white.ignoresSafeArea()   // 758 全局搜索白底（影视主页海报底不动；电子书搜索奶油另入口不动）
-                ScrollView {
-                    if q.trimmingCharacters(in: .whitespaces).isEmpty {   // 926 全空格回历史/推荐，不停无结果页
-                        VStack(alignment: .leading, spacing: 14) {
+    // 1026 编译修复：搜索页 body 拆命名子视图/显式类型中间值（历史/推荐/结果/阅读结果），
+    // 只修编译不改布局颜色功能字号
+    private var pickItems1026: [LibraryItem] { picks.compactMap { id in library.item(id) } }
+    private var isQueryEmpty1026: Bool { q.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var picksColumns1026: [GridItem] {
+        // 921 iPad 推荐多列，手机3列不动
+        if Device.isPad { return [GridItem(.adaptive(minimum: 130, maximum: 160), spacing: 12)] }
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+    }
+    private var resultColumns1026: [GridItem] { [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)] }
+    private var searchPlacement1026: SearchFieldPlacement {
+        Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic
+    }
+    private var searchPrefetchID1026: String {
+        let resultIDs: [String] = results.prefix(60).map(\.id)
+        return resultIDs.joined() + "|" + picks.joined()
+    }
+    private var searchPrefetchURLs1026: [URL] {
+        let ids: [String] = results.prefix(60).map(\.id) + picks
+        let items: [LibraryItem] = ids.compactMap { library.item($0) }
+        return items.compactMap { $0.poster ?? $0.backdrop }
+    }
+    private func groupCollections1026(_ t: String) -> Bool {
+        let named1026: Bool = t == "电影" || t == "动画电影"
+        let suffixed1026: Bool = t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")
+        return MetaPrefs.movieSeries && (named1026 || suffixed1026)
+    }
+
+    private func historyChip1026(_ h: String) -> some View {
+        Button { q = h; remember(h) } label: {
+            Text(h).font(.subheadline).lineLimit(1)
+                .padding(.horizontal, 16).frame(height: 38)
+                .background(Color.black.opacity(0.06), in: Capsule())   // 758 白底历史 chip 浅灰
+        }
+        .buttonStyle(.plain).hit44(3)   // 663 历史chip38扩命中44
+    }
+
+    @ViewBuilder private var historySection1026: some View {
                             if !history.isEmpty {
                                 HStack {
                                     Text("历史记录").font(.title3.bold())
@@ -2607,18 +2852,13 @@ struct LibrarySearchView: View {
                                         .accessibilityLabel("清除历史记录")
                                 }
                                 ChipFlow(spacing: 10) {
-                                    ForEach(history, id: \.self) { h in
-                                        Button { q = h; remember(h) } label: {
-                                            Text(h).font(.subheadline).lineLimit(1)
-                                                .padding(.horizontal, 16).frame(height: 38)
-                                                .background(Color.black.opacity(0.06), in: Capsule())   // 758 白底历史 chip 浅灰
-                                        }
-                                        .buttonStyle(.plain).hit44(3)   // 663 历史chip38扩命中44
-                                    }
+                                    ForEach(history, id: \.self) { h in historyChip1026(h) }
                                 }
                                 .padding(.bottom, 8)
                             }
-                            let items = picks.compactMap { id in library.item(id) }
+    }
+
+    @ViewBuilder private func picksSection1026(_ items: [LibraryItem]) -> some View {
                             if !items.isEmpty {
                                 HStack {
                                     Text("推荐观看").font(.title3.bold())
@@ -2628,12 +2868,15 @@ struct LibrarySearchView: View {
                                     }
                                     .buttonStyle(.plain).foregroundStyle(.secondary).hit44(12)   // 663 换一批约20高扩命中44
                                 }
-                                LazyVGrid(columns: Device.isPad ? [GridItem(.adaptive(minimum: 130, maximum: 160), spacing: 12)] : Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 18) {   // 921 iPad 推荐多列，手机3列不动
+                                LazyVGrid(columns: picksColumns1026, spacing: 18) {   // 921 iPad 推荐多列，手机3列不动
                                     ForEach(items) { it in
                                         NavigationLink(value: DetailRoute(it, "picks")) { PosterTile(item: it, width: tileWidth, zoomID: DetailRoute(it, "picks").src) }.buttonStyle(.plain).categoryMenu(it)
                                     }
                                 }
                             }
+    }
+
+    @ViewBuilder private func emptySearch1026(_ items: [LibraryItem]) -> some View {
                             if history.isEmpty && items.isEmpty {
                                 // 921 历史与推荐都空时干净空状态，不造假数据（原整页白）
                                 VStack(spacing: 10) {
@@ -2643,16 +2886,28 @@ struct LibrarySearchView: View {
                                 }
                                 .frame(maxWidth: .infinity).padding(.top, 80)
                             }
-                        }
-                        .padding(16)
-                        .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 921 iPad 内容封顶居中不拉满
-                        .frame(maxWidth: .infinity)
-                    } else if results.isEmpty && readResults.isEmpty {
-                        if searching926 { ProgressView().padding(.top, 80).frame(maxWidth: .infinity) }   // 926 搜索中不闪无结果
-                        else { ContentUnavailableView.search(text: q).padding(.top, 60) }
-                    } else {
+    }
+
+    private var idleContent1026: some View {
+        let items: [LibraryItem] = pickItems1026
+        return VStack(alignment: .leading, spacing: 14) {
+            historySection1026
+            picksSection1026(items)
+            emptySearch1026(items)
+        }
+        .padding(16)
+        .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 921 iPad 内容封顶居中不拉满
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var noResults1026: some View {
+        if searching926 { ProgressView().padding(.top, 80).frame(maxWidth: .infinity) }   // 926 搜索中不闪无结果
+        else { ContentUnavailableView.search(text: q).padding(.top, 60) }
+    }
+
+    @ViewBuilder private var resultsGrid1026: some View {
                         if !results.isEmpty {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 12)], spacing: 18) {
+                            LazyVGrid(columns: resultColumns1026, spacing: 18) {
                                 ForEach(results) { it in
                                     NavigationLink(value: DetailRoute(it, "res")) { PosterTile(item: it, width: 104, zoomID: DetailRoute(it, "res").src) }.buttonStyle(.plain).categoryMenu(it)
                                         .simultaneousGesture(TapGesture().onEnded { remember(q) })
@@ -2662,20 +2917,62 @@ struct LibrarySearchView: View {
                             .frame(maxWidth: Device.isPad ? 1120 : .infinity)   // 926 结果区同封顶居中
                             .frame(maxWidth: .infinity)
                         }
-                        ForEach(ReadKind.allCases) { k in
+    }
+
+    @ViewBuilder private func readSection1026(_ k: ReadKind) -> some View {
                             let bs = readResults.filter { $0.kind == k }
                             if !bs.isEmpty {
                                 ReadingSearchSection(kind: k, books: bs) { b in remember(q); readOpen = ReadOpen(book: b, chapter: nil) }
                             }
-                        }
+    }
+
+    @ViewBuilder private var resultsContent1026: some View {
+        resultsGrid1026
+        ForEach(ReadKind.allCases) { k in readSection1026(k) }
+    }
+
+    @ViewBuilder private var scrollContent1026: some View {
+        if isQueryEmpty1026 {   // 926 全空格回历史/推荐，不停无结果页
+            idleContent1026
+        } else if results.isEmpty && readResults.isEmpty {
+            noResults1026
+        } else {
+            resultsContent1026
+        }
+    }
+
+    @ViewBuilder private func shelfDestination1026(_ r: ShelfRoute) -> some View {
+        Group {
+                    switch r {
+                    case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: groupCollections1026(t))
+                    case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
+                    case .buckets(let t, let b): BucketListView(title: t, buckets: b)
+                    case .bl: ItemGridView(title: "BL", ids: [], bl: true)
+                    case .marvel: ItemGridView(title: "漫威", ids: [], disney: true, studio: .marvel)
+                    case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
+                    case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
+                    case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
+                    case .short: BrandPageView(studio: .short)     // 1.23.172 和迪斯尼一样：大海报 + 分类行 + 顶部 logo
+                    case .music: MusicHomeView()
+                    case .brand(let b): BrandPageView(studio: b)
                     }
-                }
-                .scrollDismissesKeyboard(.immediately)
+        }
+        .environment(\.colorScheme, .dark)
+        .environment(\.isWhitePage758, false)
+    }
+
+    private var searchRoot1026: some View {
+        ZStack {
+            Color.white.ignoresSafeArea()   // 758 全局搜索白底（影视主页海报底不动；电子书搜索奶油另入口不动）
+            ScrollView {
+                scrollContent1026
             }
+            .scrollDismissesKeyboard(.immediately)
+        }
             .navigationTitle("搜索")
             .navigationBarBackButtonHidden(true)   // 518 无返回键，右滑返回
             // 921 iPad 与手机同款独立搜索页：强制导航栏下方搜索抽屉（默认 automatic 在 iPad regular 把搜索框塞导航栏右上角截断）；手机 automatic 不动
-            .searchable(text: $q, placement: Device.isPad ? .navigationBarDrawer(displayMode: .always) : .automatic, prompt: "影片、剧集、类型、文件名")
+            .searchable(text: $q, placement: searchPlacement1026, prompt: "影片、剧集、类型、文件名")
             // 785 白底搜索页只设了浅色环境、没钉 tint，系统取消钮继承根部
             // .tint(.white) 白压白看不见；钉深 tint（浅色环境 primary=黑）。
             // 挂在 navigationDestination 之前，推入的详情页不继承此 tint。
@@ -2688,41 +2985,28 @@ struct LibrarySearchView: View {
             .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/底栏深字
             .onChange(of: q) { _, _ in runSearch() }
             // 1023 M17 搜索结果/推荐图预取，滚动不闪占位
-            .task(id: results.prefix(60).map(\.id).joined() + "|" + picks.joined()) {
-                let ids = results.prefix(60).map(\.id) + picks
-                PosterCache.shared.prefetch(ids.compactMap { library.item($0) }.compactMap { $0.poster ?? $0.backdrop })
+            .task(id: searchPrefetchID1026) {
+                let urls: [URL] = searchPrefetchURLs1026
+                PosterCache.shared.prefetch(urls)
             }
             .onSubmit(of: .search) { remember(q) }
-            .onAppear { if picks.compactMap({ library.item($0) }).isEmpty { shuffle() } }   // 926 picks 条目被删光时重抽，不假空状态
-            .onChange(of: library.items.count) { _, _ in if picks.compactMap({ library.item($0) }).isEmpty { shuffle() } }
+            .onAppear { if pickItems1026.isEmpty { shuffle() } }   // 926 picks 条目被删光时重抽，不假空状态
+            .onChange(of: library.items.count) { _, _ in if pickItems1026.isEmpty { shuffle() } }
             .fullScreenCover(item: $readOpen) { o in ReadingReaderHost(open: o) }
             // 818 推入页显式恢复原深色环境（详情自钉 preferred dark；
             // 品牌/网格/音乐原被栈级 light 串色，音乐页内自覆环境不受影响）
+    }
+
+    var body: some View {
+        NavigationStack(path: $path818) {
+            searchRoot1026
             .navigationDestination(for: LibraryItem.self) {
                 DetailView(itemId: $0.id)
                     .environment(\.colorScheme, .dark)
                     .environment(\.isWhitePage758, false)
             }
             .detailRouteDestination()
-            .navigationDestination(for: ShelfRoute.self) { r in
-                Group {
-                    switch r {
-                    case .items(let t, let ids): ItemGridView(title: t, ids: ids, groupCollections: MetaPrefs.movieSeries && (t == "电影" || t == "动画电影" || t.hasSuffix(" · 电影") || t.hasSuffix(" · 动画电影")))
-                    case .collection(let t, let ids): ItemGridView(title: t, ids: ids, sortByYear: true)
-                    case .buckets(let t, let b): BucketListView(title: t, buckets: b)
-                    case .bl: ItemGridView(title: "BL", ids: [], bl: true)
-                    case .marvel: ItemGridView(title: "漫威", ids: [], disney: true, studio: .marvel)
-                    case .disney: ItemGridView(title: "迪斯尼", ids: [], disney: true)
-                    case .nick: ItemGridView(title: "尼克频道", ids: [], disney: true, studio: .nick)
-                    case .cn: ItemGridView(title: "CN卡通", ids: [], disney: true, studio: .cn)
-                    case .short: BrandPageView(studio: .short)     // 1.23.172 和迪斯尼一样：大海报 + 分类行 + 顶部 logo
-                    case .music: MusicHomeView()
-                    case .brand(let b): BrandPageView(studio: b)
-                    }
-                }
-                .environment(\.colorScheme, .dark)
-                .environment(\.isWhitePage758, false)
-            }
+            .navigationDestination(for: ShelfRoute.self) { r in shelfDestination1026(r) }
             .searchSwipeBackRoot518()
             .tapBlankDismissKeyboard801()   // 801 点空白收键盘
         }
@@ -2765,6 +3049,12 @@ struct CollectionTile: View {
     let posters: [URL]   // 1023 图链：合集海报→成员 poster/backdrop
     let count: Int
     var width: CGFloat = 104
+    // 1026 编译修复：图链/角标拆显式类型与命名子视图
+    private var chain1026: [URL?] { posters.map { $0 as URL? } }
+    private var countBadge1026: some View {
+        Text("\(count)").font(.caption.weight(.heavy).monospacedDigit()).foregroundStyle(.white)
+            .padding(.horizontal, 7).frame(height: 22).background(Capsule().fill(.black.opacity(0.55))).padding(6)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             ZStack {
@@ -2772,13 +3062,10 @@ struct CollectionTile: View {
                     .frame(width: width - 16, height: width * 1.5).offset(y: -8)
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.2))
                     .frame(width: width - 8, height: width * 1.5).offset(y: -4)
-                PosterChain1023(urls: posters.map { $0 as URL? }, title: name)
+                PosterChain1023(urls: chain1026, title: name)
                     .frame(width: width, height: width * 1.5)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(alignment: .bottomTrailing) {
-                        Text("\(count)").font(.caption.weight(.heavy).monospacedDigit()).foregroundStyle(.white)
-                            .padding(.horizontal, 7).frame(height: 22).background(Capsule().fill(.black.opacity(0.55))).padding(6)
-                    }
+                    .overlay(alignment: .bottomTrailing) { countBadge1026 }
             }
             .padding(.top, 8)
             Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
