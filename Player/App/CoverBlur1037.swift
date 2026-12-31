@@ -122,8 +122,8 @@ final class FaceBlurStartCache1037: @unchecked Sendable {
     /// 横滑切过去时起点同步命中，模糊带不异步下移。
     func prefetch(cover: String) async {
         guard !cover.isEmpty else { return }
-        let img = ArtworkManager.cached(cover, .thumb)
-            ?? (await ArtworkManager.shared.image(cover, .thumb))
+        var img = ArtworkManager.cached(cover, .thumb)
+        if img == nil { img = await ArtworkManager.shared.image(cover, .thumb) }
         guard let img else { return }
         let k = Self.key(cover: cover, image: img)
         if cached(key: k) != nil { return }

@@ -1,3 +1,6 @@
+## 1.23.1054 (1239)
+编译修复（1053 run #521 唯一真错误）：CoverBlur1037.swift:126 `?? (await ...)` async autoclosure 不支持并发，改先查缓存、未命中再 await 取图赋值；全工程扫同类 ?? await 仅此一处。版式/颜色/功能/参数零改动。
+
 ## 1.23.1053 (1238)
 1048-1052自查全修含Medium（用户确认全修含Medium修完出包，叠1052）。High9：H1边缘取色按bitmapInfo字节序修红蓝互换；H2 i钮无简介显暂无+facts独立；H3海报自愈按父目录分组重列/冷却只记真尝试/刷新非TMDB非local在盘进队列；H4未匹配走mergedArt不清旧图/成功要求新poster非nil；H5手动匹配死图放行补图/刷新清enrich.failed；H6 iPad宽屏实测左栏头高喂顶栏；H7模糊起点按disp.cover分键；H8单张静态图8层共用删drawingGroup；H9 chin按aspect-fill换算。Medium17：backdrop/logo自愈、合集卡报自愈、冷却过期重报、applyDetails不覆盖本地手动图、Glass inflight竞态、签名404负缓存、灰边底色去饱和下限、无缝层EXIF方向、import ImageIO、MV飞行隐藏不渲染、big653身份不重置、动态封面模糊带淡出、飞行模糊渐入、起点同步缓存+邻歌预取、误检置信度门、Vision失败不缓存、face任务只big653非MV+指纹键。锁定项不动。残留：动态封面交叉淡化接缝摊开不消失、首次直达起点可能位移一次、置信度0.5未标定、刷新大库队列长、纯网盘backdrop无NFO换不到新址。未真机验。
 
