@@ -3,11 +3,17 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 
 // 1051 歌手页 Apple Music 式（用户代码 + 无缝修正）：
-// 底色 = 边缘取色（左右 12% + 顶边 10%，上部 69% 行）HSV 压亮度
-// outV=min(v*0.78,0.44) 下限 0.22，outS=min(0.55,s*0.9)（1053 去饱和下限：
-// 灰边图 s≈0 时旧下限 0.18 把任意色相（多为 0）放大成暗红棕），恒深底白字。
-// 无缝：整页底下铺同图大模糊层（缩图预模糊，38%）+ 底色（62%）延续到页底，
-// 头图淡进这层，名字/控件/卡片后面是流动模糊色，禁止横向分割线。
+// 底色 = 边缘取色（左右 12% + 顶边 10%，上部 69% 行）HSV 压亮度，
+// outS=min(0.55,s*0.9)（1053 去饱和下限：灰边图 s≈0 时旧下限 0.18 把任意
+// 色相放大成暗红棕），恒深底白字。
+// 1056 修浅色/白底黑白照露馅（4minute 真机：下半页平灰+头图底横线）：
+// 旧 outV=min(v*0.78,0.44) 对近白边缘压成 0.44 中灰，模糊层 38% 再掺浅图
+// 抬到约 0.58，白字对比约 3:1 且整片死灰。改三处：①亮度封顶随饱和度
+// （灰/白边 cap 0.30 炭灰，有色 cap 0.44 不变，IU 绿底一字不动）；
+// ②模糊层按边缘亮度自适应压暗（白边压约 0.31、IU 几乎不压）后以 50%
+// 铺底，流动感保留、复合亮度回到白字对比 ≥4.5；③背景层加向下渐深
+// （顶透明→底黑 38%），下半页有纵深不再平灰。头图底横线根因在
+// MusicPages 头图 mask/offset 顺序，同批修。
 // 只歌手页用；专辑页继续旧 ArtworkBackground（平均色）不动。
 
 final class ArtistAssets1051: @unchecked Sendable {
@@ -16,7 +22,7 @@ final class ArtistAssets1051: @unchecked Sendable {
     init(red: Double, green: Double, blue: Double, blurred: CGImage?) {
         self.red = red; self.green = green; self.blue = blue; self.blurred = blurred
     }
-    static let fallback = ArtistAssets1051(red: 0.16, green: 0.17, blue: 0.16, blurred: nil)
+    static let fallback = ArtistAssets1051(red: 0.13, green: 0.14, blue: 0.13, blurred: nil)
     var base: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
 }
 
@@ -35,7 +41,7 @@ actor ArtistBackgroundProvider1051 {
     private var inflight: [String: Task<ArtistAssets1051?, Never>] = [:]
 
     private nonisolated func key(_ source: String, _ cg: CGImage) -> String {
-        "1051|" + source + "|" + ArtworkFingerprint.of(cg)
+        "1056|" + source + "|" + ArtworkFingerprint.of(cg)   // 1056 底色/压暗公式变，旧缓存作废
     }
     nonisolated func cachedAssets(for source: String) -> ArtistAssets1051? {
         guard let cg = ArtworkManager.cached(source, .thumb)?.cgImage else { return nil }
@@ -63,15 +69,22 @@ actor ArtistBackgroundProvider1051 {
         guard let edge = edgeAverage1051(image) else { return nil }
         var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
         edge.getHue(&h, saturation: &s, brightness: &v, alpha: &a)
-        let outV = max(min(v * 0.78, 0.44), 0.22)
         // 1053 M7：不设饱和下限。s≥0.2 时与旧公式相同（s*0.9≥0.18），
         // 只收掉低饱和/灰边被硬抬到 0.18 的假色相，灰边出中性深灰。
         let outS = min(0.55, s * 0.9)
+        // 1056 亮度封顶随饱和度：无色相的灰/白边没有颜色撑场面，0.44 是死灰，
+        // cap 收到 0.30 出炭灰；饱和度 ≥0.5 的有色边 cap 仍 0.44（IU 不变）。
+        let cap1056 = 0.30 + 0.14 * min(s * 2, 1)
+        let outV = max(min(v * 0.78, cap1056), 0.18)
         let base = UIColor(hue: h, saturation: outS, brightness: outV, alpha: 1)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, al: CGFloat = 0
         base.getRed(&r, green: &g, blue: &b, alpha: &al)
+        // 1056 模糊层自适应压暗：边缘越亮压得越多（白边 v≈1 压 0.31，
+        // IU v≈0.46 压约 0.01，贝多芬 v≈0.55 压约 0.06），浅图不再把
+        // 复合背景抬成浅灰。压暗在预模糊图上一次做完，滚动零实时滤镜。
+        let darken1056 = min(max((v - 0.44) * 0.55, 0), 0.32)
         return ArtistAssets1051(red: Double(r), green: Double(g), blue: Double(b),
-                                blurred: blurredCopy1051(image))
+                                blurred: blurredCopy1051(image, darken: Float(darken1056)))
     }
 
     /// 左右 12% + 顶边 10%，上部 69% 行（60×75 网格：左右各 7 列、顶 7 行、行 0..<52）。
@@ -139,7 +152,7 @@ actor ArtistBackgroundProvider1051 {
     }
 
     /// 无缝层模糊图：先缩到长边 120 再 CI 模糊，铺满全屏等效大半径，滚动零实时 blur。
-    private nonisolated static func blurredCopy1051(_ image: UIImage) -> CGImage? {
+    private nonisolated static func blurredCopy1051(_ image: UIImage, darken: Float) -> CGImage? {
         guard let cg = image.cgImage else { return nil }
         let context = CIContext(options: [.cacheIntermediates: false])
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -174,13 +187,21 @@ actor ArtistBackgroundProvider1051 {
         let blur = CIFilter.gaussianBlur()
         blur.inputImage = ci.clampedToExtent()
         blur.radius = 24
-        guard let out = blur.outputImage else { return nil }
+        guard var out = blur.outputImage else { return nil }
+        // 1056 自适应压暗 + 微提饱和/对比，浅图模糊层不再洗白背景
+        let controls = CIFilter.colorControls()
+        controls.inputImage = out
+        controls.brightness = -darken
+        controls.saturation = 1.06
+        controls.contrast = 1.04
+        out = controls.outputImage ?? out
         return context.createCGImage(out.cropped(to: ci.extent.integral), from: ci.extent.integral,
                                      format: .RGBA8, colorSpace: colorSpace)
     }
 }
 
-/// 歌手页无缝背景：底色 + 同图大模糊层（38%）固定铺满，不随内容滚动，无黑渐变、无分割线。
+/// 歌手页无缝背景：底色 + 同图大模糊层（1056 压暗后 50%）+ 向下渐深，
+/// 固定铺满不随内容滚动，无分割线。渐深只在背景层，不压头图本体。
 struct ArtistSeamlessBackground1051: ViewModifier {
     let artworkSource: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -238,8 +259,14 @@ struct ArtistSeamlessBackground1051: ViewModifier {
                 Image(decorative: img, scale: 1)
                     .resizable().scaledToFill()
                     .frame(width: size.width, height: size.height)
-                    .opacity(0.38)   // 预览口径：模糊图 38% + 底色 62%
+                    .opacity(0.50)   // 1056 模糊层已自适应压暗，占比 38%→50% 保流动感
             }
+            // 1056 向下渐深：名字/卡片区往下逐段沉下去，下半页不再整片平灰；
+            // 顶部为零，头图淡出区背景仍是同图模糊色，不制造新交界。
+            LinearGradient(stops: [.init(color: .clear, location: 0),
+                                   .init(color: .black.opacity(0.10), location: 0.45),
+                                   .init(color: .black.opacity(0.38), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
         }
         .frame(width: size.width, height: size.height)
         .clipped()

@@ -811,7 +811,7 @@ struct DetailView: View {
                             else { withAnimation(.easeInOut(duration: 0.15)) { pickedEp = ep.id } }
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                PosterChain1023(urls: episodeArtChain1031(still: ep.still, poster: item.poster, backdrop: item.backdrop), title: item.title)   // 1023 H4/M9 still 升档+链兜底
+                                PosterChain1023(urls: episodeArtChain1031(still: ep.still, poster: item.poster, backdrop: item.backdrop), title: item.title, healItemID1050: item.id)   // 1055 选集卡补接自愈（原漏接）
                                     .frame(width: 232, height: 130)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .overlay {
@@ -1356,7 +1356,7 @@ struct AllEpisodesSheet: View {
                         HStack(spacing: 12) {
                             // 942 缩略图 112×63 圆角 10，当前集白描边 2 + 正在播放胶囊 + 进度条（同 ATV 917）
                             ZStack(alignment: .topLeading) {
-                                PosterChain1023(urls: episodeArtChain1031(still: ep.still, poster: item.poster, backdrop: item.backdrop), title: item.title)   // 1023 H4/M9 still 升档+链兜底
+                                PosterChain1023(urls: episodeArtChain1031(still: ep.still, poster: item.poster, backdrop: item.backdrop), title: item.title, healItemID1050: item.id)   // 1055 选集卡补接自愈（原漏接）
                                     .frame(width: 112, height: 63)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 if ep.id == cur942 {

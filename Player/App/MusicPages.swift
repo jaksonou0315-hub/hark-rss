@@ -1022,24 +1022,36 @@ struct MusicArtistView: View {
                 // 622 hero 高 400 全宽不变，图底部 alpha 渐隐融入全页背景（745 起 ArtworkBackground），
                 // 无黑带；名字 34/800 居中（旧版）。动态海报优先叠静态大图（596），
                 // 与静态图一起渐隐，名字在它上面（只加文字阴影保可读，不铺黑渐变）
-                // 1051 头图：清晰层 + 模糊层（blur28，mask 0.50→0.85）+ 透明淡出（0.72→1.0），
-                // 头像整体上移 36，淡进整页无缝模糊背景，无黑 scrim、无分割线；名字移到头图下方
-                ZStack {
-                    MusicCoverFill(cover: heroHi, fallback: heroCover, hiRes: true)
-                    MusicCoverFill(cover: heroHi, fallback: heroCover, hiRes: true)
-                        .blur(radius: 28)
-                        .mask {
-                            LinearGradient(stops: [.init(color: .clear, location: 0.50),
-                                                   .init(color: .black, location: 0.85)],
-                                           startPoint: .top, endPoint: .bottom)
-                        }
-                }
+                // 1051 头图：清晰层 + 模糊层（blur28）+ 透明淡出，头像上移 36，
+                // 淡进整页无缝模糊背景，无黑 scrim、无分割线；名字移到头图下方。
+                // 1056 修真机横线（4minute 白底黑白照）：旧版先 offset(-36) 再套 mask，
+                // mask 按未偏移的布局框对齐，图底边（heroH-36）处 mask 还有约三成
+                // 不透明，图一结束 alpha 骤降成硬线（屏高约 43%）。改：mask 套在
+                // frame 外层，淡出在图底边处正好归零（0.92=1-36/heroH，440 屏），
+                // 且淡出拉长到图高约 48% 多段缓入缓出，底边斜率趋零；
+                // 模糊层提前接管（0.42→0.78），下半截先糊后淡，任何底色图都不露线。
+                // 1056 接上播放页 CoverBlur1037 同一套（此前歌手页没用，只有单层
+                // blur28+透明淡出，白底图下半截硬生生断在背景上）：Vision 避脸
+                // 起点（无脸 0.35）+ 6 层渐进模糊带（歌手页带拉长 0.38、半径
+                // 16，脸保持清晰）+ 雾化层（blur48、0.65）把下半溶进无缝背景，
+                // 再叠外层透明淡出归零。播放页参数本体不动，覆盖值只传歌手页。
+                CoverBlurB1037(cover: heroHi ?? heroCover,
+                               size: CGSize(width: w, height: heroH),
+                               blurActive: true, faceActive: true,
+                               bandOverride1056: 0.38, radiusOverride1056: 16,
+                               hazeRadiusOverride1056: 48, hazeOpacityOverride1056: 0.65,
+                               fallback1056: heroCover)
                 .frame(width: w, height: heroH)
                 .overlay { ArtistMotionOverlay596(name: name, albums: albums) }
                 .offset(y: -36)
+                .frame(width: w, height: heroH)
                 .mask {
                     LinearGradient(stops: [.init(color: .white, location: 0),
-                                           .init(color: .white, location: 0.72),
+                                           .init(color: .white, location: 0.44),
+                                           .init(color: .white.opacity(0.78), location: 0.62),
+                                           .init(color: .white.opacity(0.42), location: 0.76),
+                                           .init(color: .white.opacity(0.14), location: 0.86),
+                                           .init(color: .clear, location: 0.92),
                                            .init(color: .clear, location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                 }

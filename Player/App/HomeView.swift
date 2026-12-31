@@ -131,6 +131,7 @@ struct PosterChain1023: View {
     @State private var phase1023 = 0   // 0 加载中 1 失败 2 无图
     @State private var healSent1050: String? = nil   // 1050 同一链只触发一次自愈
     @State private var healSentAt1053: Date? = nil   // 1053 M3 冷却过期后同链可重报
+    @ObservedObject private var healState1055 = PosterHealState1055.shared   // 1055 自愈中/失败冷却可见
 
     private var chain: [URL] {
         var seen = Set<URL>(); var out: [URL] = []
@@ -207,7 +208,7 @@ struct PosterChain1023: View {
     @ViewBuilder private var placeholder1023: some View {
         if bare1023 {
             Group {
-                if phase1023 == 0 { ProgressView().controlSize(.small).tint(.white.opacity(0.6)) }
+                if phase1023 == 0 || healing1055 { ProgressView().controlSize(.small).tint(.white.opacity(0.6)) }
                 else { Image(systemName: "film").font(.title3).foregroundStyle(.white.opacity(phase1023 == 1 ? 0.35 : 0.25)) }
             }
         } else {
@@ -222,7 +223,18 @@ struct PosterChain1023: View {
                         .lineLimit(3).padding(.horizontal, 6)
                 }
                 if phase1023 == 1 {
-                    Text("图片加载失败").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                    // 1055 忙碌可见：自愈在跑显正在更新，冷却中明说已尝试稍后重试
+                    if healing1055 {
+                        HStack(spacing: 4) {
+                            ProgressView().controlSize(.mini).tint(.white.opacity(0.7))
+                            Text(healState1055.rescraping.contains(where: { healIDs1053.contains($0) }) ? "正在重新刮削海报…" : "正在更新海报…").font(.caption2).foregroundStyle(.white.opacity(0.75))
+                        }
+                    } else if healFailed1055 {
+                        Text("海报更新失败，稍后自动重试").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                            .multilineTextAlignment(.center)
+                    } else {
+                        Text("图片加载失败").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                    }
                 }
             }
             .foregroundStyle(.white.opacity(0.85))
@@ -315,16 +327,18 @@ struct PosterChain1023: View {
         for id in [healItemID1050].compactMap({ $0 }) + healItemIDs1053 where seen.insert(id).inserted { out.append(id) }
         return out
     }
+    private var healing1055: Bool { healIDs1053.contains { healState1055.active.contains($0) } }
+    private var healFailed1055: Bool { healIDs1053.contains { healState1055.failed.contains($0) } }
     private func requestHeal1050() {
         let ids = healIDs1053
         guard !ids.isEmpty else { return }
         if healSent1050 == chainID1026, let at = healSentAt1053,
-           Date().timeIntervalSince(at) < 12 * 3600 { return }
-        let allTMDB1053 = (chain + fallbackChain1040).allSatisfy { LibraryStore.isTMDBArt1050($0) }
-        if allTMDB1053, !chain.isEmpty { return }
+           Date().timeIntervalSince(at) < 3600   // 1055 同链重报窗 12 小时→1 小时 { return }
+        // 1055 TMDB 图全链失败也报：旧址可能已被 TMDB 删除/换图，
+        // 自愈最后一环重新刮削刷新详情拿新址（网络问题则冷却后重试）。
         healSent1050 = chainID1026
         healSentAt1053 = Date()
-        for id in ids { LibraryStore.shared.requestPosterHeal1050(id) }
+        for id in ids { LibraryStore.shared.requestPosterHeal1050(id, confirmedDead1055: true) }   // 1055 全链真失败即触发，不等失败账攒满
     }
     /// 1053 M3 卡还在屏上时等冷却过期自动重报一次（视图消失即取消）。
     private func healCooldownRetry1053() async {
@@ -2555,7 +2569,8 @@ struct ContinueCard: View {
                     ? dedup1031([tmdbSize1023(entry.file.still, "w780"), entry.file.still] + homeCardChain1036(entry.item))
                     : episodeArtChain1031(still: entry.file.still, poster: entry.item.poster, backdrop: entry.item.backdrop),
                     title: entry.item.title, strict1028: home1036,
-                    fallback1040: home1036 ? backdropChain1040(entry.item) : [])
+                    fallback1040: home1036 ? backdropChain1040(entry.item) : [],
+                    healItemID1050: entry.item.id)   // 1055 继续观看卡补接自愈（原漏接）
                     .frame(width: 214, height: 120).clipped().contentShape(Rectangle())
                 Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
                     .frame(width: 46, height: 46).glass(in: Circle())

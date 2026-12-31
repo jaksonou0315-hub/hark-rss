@@ -47,6 +47,12 @@ final class ScrapeFailures: @unchecked Sendable {
         return Date().timeIntervalSince1970 - (lastFail1023[t.key] ?? 0) < Self.banExpiry1023
     }
 
+    /// 1055 已记失败次数（自愈触发用：真失败 1 次即算死图，不等封禁 3 次）
+    func failCount1055(_ t: Target) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return counts[t.key] ?? 0
+    }
+
     func fail(_ t: Target) {
         let now = Date().timeIntervalSince1970
         lock.lock()

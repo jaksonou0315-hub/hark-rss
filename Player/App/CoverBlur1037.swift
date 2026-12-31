@@ -187,6 +187,19 @@ struct CoverBlurB1037: View {
     var visible: Bool = true
     var intensity: CGFloat = 1
     var motionTrack: MusicTrack? = nil
+    // 1056 歌手页头图复用同一套渐进模糊+雾化（此前只接播放页，歌手页没用，
+    // 白底图露线）：参数可覆盖，默认全走 CoverBlur1037 定版值，播放页零变化。
+    var bandOverride1056: CGFloat? = nil
+    var radiusOverride1056: CGFloat? = nil
+    var hazeRadiusOverride1056: CGFloat? = nil
+    var hazeOpacityOverride1056: Double? = nil
+    /// 1056 歌手页高清图拿不到时退回原图地址（同 MusicCoverFill fallback 口径）
+    var fallback1056: String? = nil
+
+    private var band1056: CGFloat { bandOverride1056 ?? CoverBlur1037.band }
+    private var radius1056: CGFloat { radiusOverride1056 ?? CoverBlur1037.maxRadius }
+    private var hazeRadius1056: CGFloat { hazeRadiusOverride1056 ?? CoverBlur1037.hazeRadius }
+    private var hazeOpacity1056: Double { hazeOpacityOverride1056 ?? CoverBlur1037.hazeOpacity }
 
     private struct ImgState {
         var cover: String?
@@ -201,7 +214,10 @@ struct CoverBlurB1037: View {
     @State private var chinState: ChinState?
 
     init(cover: String?, size: CGSize, blurActive: Bool, faceActive: Bool,
-         visible: Bool = true, intensity: CGFloat = 1, motionTrack: MusicTrack? = nil) {
+         visible: Bool = true, intensity: CGFloat = 1, motionTrack: MusicTrack? = nil,
+         bandOverride1056: CGFloat? = nil, radiusOverride1056: CGFloat? = nil,
+         hazeRadiusOverride1056: CGFloat? = nil, hazeOpacityOverride1056: Double? = nil,
+         fallback1056: String? = nil) {
         self.cover = cover
         self.size = size
         self.blurActive = blurActive
@@ -209,16 +225,25 @@ struct CoverBlurB1037: View {
         self.visible = visible
         self.intensity = intensity
         self.motionTrack = motionTrack
-        _imgState = State(initialValue: Self.initialState(cover))
+        self.bandOverride1056 = bandOverride1056
+        self.radiusOverride1056 = radiusOverride1056
+        self.hazeRadiusOverride1056 = hazeRadiusOverride1056
+        self.hazeOpacityOverride1056 = hazeOpacityOverride1056
+        self.fallback1056 = fallback1056
+        _imgState = State(initialValue: Self.initialState(cover, fallback: fallback1056))
     }
 
     /// 首帧同步取已缓存图：大图 > 缩略图 > 模糊小图垫底（同 MusicCoverFill 口径）。
-    private static func initialState(_ cover: String?) -> ImgState {
+    /// 1056 fallback 只在主图缓存全空时垫底，异步加载仍先试主图。
+    private static func initialState(_ cover: String?, fallback: String? = nil) -> ImgState {
         if let hero = ArtworkManager.cached(cover, .hero) {
             return ImgState(cover: cover, img: hero, heroDone: true)
         }
         if let thumb = ArtworkManager.cached(cover, .thumb) {
             return ImgState(cover: cover, img: thumb)
+        }
+        if let fb = ArtworkManager.cached(fallback, .hero) ?? ArtworkManager.cached(fallback, .thumb) {
+            return ImgState(cover: cover, img: fb)
         }
         return ImgState(cover: cover, img: AlbumLook.cachedBlur(cover))
     }
@@ -285,14 +310,14 @@ struct CoverBlurB1037: View {
     }
 
     @ViewBuilder private func blurLayers(_ img: UIImage, start: CGFloat) -> some View {
-        let end = min(1, start + CoverBlur1037.band)
+        let end = min(1, start + band1056)
         let n = CoverBlur1037.steps
         ForEach(1...n, id: \.self) { i in
             let a = start + (end - start) * CGFloat(i - 1) / CGFloat(n)
             let b = start + (end - start) * CGFloat(i) / CGFloat(n)
             Image(uiImage: img).resizable().scaledToFill()
                 .frame(width: size.width, height: size.height)
-                .blur(radius: CoverBlur1037.maxRadius * CGFloat(i) / CGFloat(n), opaque: true)
+                .blur(radius: radius1056 * CGFloat(i) / CGFloat(n), opaque: true)
                 .saturation(CoverBlur1037.blurSaturation)
                 .mask(LinearGradient(stops: [.init(color: .clear, location: a),
                                              .init(color: .black, location: b)],
@@ -304,11 +329,11 @@ struct CoverBlurB1037: View {
     private func hazeLayer(_ img: UIImage, start: CGFloat) -> some View {
         Image(uiImage: img).resizable().scaledToFill()
             .frame(width: size.width, height: size.height)
-            .blur(radius: CoverBlur1037.hazeRadius, opaque: true)
-            .opacity(CoverBlur1037.hazeOpacity * Double(intensity))
+            .blur(radius: hazeRadius1056, opaque: true)
+            .opacity(hazeOpacity1056 * Double(intensity))
             .mask(LinearGradient(stops: [
                 .init(color: .clear,               location: max(0, start - 0.03)),
-                .init(color: .black.opacity(0.25), location: start + CoverBlur1037.band * 0.45),
+                .init(color: .black.opacity(0.25), location: start + band1056 * 0.45),
                 .init(color: .black,               location: 1)
             ], startPoint: .top, endPoint: .bottom))
     }
@@ -319,7 +344,7 @@ struct CoverBlurB1037: View {
     /// 非大海报态全显（原卡片/歌词小封面行为）。
     /// visible 关（飞行隐藏期）时淡到 0 但保持挂载播放，落定淡入不断流（M11）。
     private func motionLayer(_ track: MusicTrack, start: CGFloat) -> some View {
-        let end = min(1, start + CoverBlur1037.band)
+        let end = min(1, start + band1056)
         let stops: [Gradient.Stop] = blurActive
             ? [.init(color: .white, location: 0),
                .init(color: .white, location: start),
@@ -340,7 +365,7 @@ struct CoverBlurB1037: View {
     private func loadImage() async {
         let c = cover
         if imgState.cover != c {
-            imgState = Self.initialState(c)
+            imgState = Self.initialState(c, fallback: fallback1056)
         }
         guard let c, !c.isEmpty, !imgState.heroDone else { return }
         if imgState.img == nil || imgState.img === AlbumLook.cachedBlur(c) {
@@ -362,6 +387,17 @@ struct CoverBlurB1037: View {
             } else {
                 imgState.heroDone = true
             }
+            return
+        }
+        // 1056 主图（歌手页高清版）大图拿不到且当前只有垫底/缩略图时，
+        // 退回原图地址的大图，不让头图停在占位。
+        guard let fb = fallback1056, fb != c, !Task.isCancelled,
+              imgState.cover == c,
+              let h = await ArtworkManager.shared.image(fb, .hero) else { return }
+        guard !Task.isCancelled, imgState.cover == c else { return }
+        withAnimation(.easeInOut(duration: 0.35)) {
+            imgState.img = h
+            imgState.heroDone = true
         }
     }
 
