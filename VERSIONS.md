@@ -1,3 +1,24 @@
+## 1.23.1047 (1232)
+详情页推荐电影竖海报统一大小（本地攒批不出包，叠1046，用户「影片详情页里推荐的电影 也是用竖屏海报 统一大小」）。现行相关推荐已是手机/iPad全同124×186严格2:3竖海报（1046只用竖海报不拿backdrop兜底），但尺寸散写、标题/副行高度随字浮动。改：尺寸收常量 relW1047/relH1047=124/186，卡总高固定186+41、标题行高20副行16定高截断，横滑每张同宽同高；推荐横滑无空位概念，少图不补假卡。锁定项不动。改动 DetailView/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1046 (1231)
+竖屏海报禁止 backdrop 兜底（本地攒批不出包，叠1045，用户「竖屏海报 必须用竖屏海报 不可以使用 backdrop 兜底」）。所有竖海报位只走竖 poster 链、去掉1040横图最后兜底，竖图全链失败显占位重试：首页书架/网格/搜索/精选 PosterTile（原 iPad 网格等走 backdrop 主链一并改竖海报）、类型卡 GenreCard、品牌 BrandPosterTile、合集 CollectionTile/BrandCollectionTile（合集海报→成员竖海报，预取同步竖图）、详情相关推荐；iPad 大海报/详情头图竖屏 PadHero fallback 改空。横图位保留竖图兜底：最近更新 WideTile（锁定）、继续观看横卡、大海报横屏没横图竖图兜底。改动 HomeView/Brands/DetailView/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1045 (1230)
+类型卡分类竖屏海报统一大小（本地攒批不出包，叠1044，用户「现在类型卡里面的分类 用竖屏海报 统一大小」）。现行：首页卡198×123三图各约64.7×97，类型桶页iPad宽198-260自适应、手机两列约175宽，海报随卡宽变，且iPad桶页走横图链。改：GenreCard固定卡198×123（手机/iPad、首页/桶页全同），卡内三张竖海报同宽同高(198-4)/3×1.5≈64.7×97（2:3），少于三张空位同尺寸占位；全页只认竖poster链homeCardChain1036（无竖图不进卡），竖图全链真失败后backdrop最后兜底fit完整显示（fallback1040不interim顶替）；桶页列固定198宽（手机440两列、窄屏一列居中、iPad多列），预取改竖海报与显示一致。锁定项不动：大海报竖竖横横、详情尺寸、最近更新横图。改动HomeView/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1044 (1229)
+iPad 首页最近更新改横图 backdrop（本地攒批不出包，叠1043，用户「下面 最近更新 海报图用横屏的 backdrop图」）。推翻1036 iPad 首页卡全竖中最近更新一条：WideTile 手机/iPad 都 backdrop 优先填满横框（backdropChain1040 同图 w780 档兜底）、竖海报只作全链真失败后最后兜底（fallback1040 不 interim 顶替口径不变）；预取 wideURL1040 同步横图。iPad 首页其余书架/类型卡仍竖海报、继续观看 still 优先不变，手机最近更新1040已横图行为不变。改动 HomeView/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1043 (1228)
+iPad 详情页尺寸定版（本地攒批不出包，叠1042，用户预览v2「先这样做好 固定」）。只 iPad 详情 PadHero overlay：剧名32→40 bold（titleText iPad 分支 bold、手机34 heavy 不动，logo 偏好保留、logo 框竖300/横340×64 原样、logo 缺失回退标题40）；播放胶囊竖234×42→196×38、横252×44→212×40；三圆钮44→38（markButton size1043 参数、默认44手机 actionRow 不动，图标20→17），竖屏间距22→18，横屏行宽252→212随播放宽两端分布。字号锁定。改动 DetailView/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1042 (1227)
+iPad 大海报自查全修含 Medium（本地攒批不出包，叠1041，用户全修；Low 不修）。High：①品牌页 HeroCarousel 传 padHero1038、品牌骨架跟 PadHero 公式；②HomeSkeleton 高度跟 PadHero 公式（竖宽×4/3、横宽×9/16）不再加载完大跳；③竖图顶对齐真实现——PadHero 改走 PosterChain1023 fillTop（内部 overlay 顶对齐 fill 只裁底部），原 PosterImage 居中 fill 上下等量裁头；④取图整链全档（竖 w780/w342、横 detailsBackdrop/w780 第三档轮得到）+主链全真失败后反向图最后兜底（1040 口径不 interim 顶替、重试换回）；⑤背景/预缓存/详情取色跟方向走（竖屏喂竖海报、横屏喂横图，旋转重同步）。Medium：⑥方向判定优先 key 窗口场景；⑦heroH 与 slide 共用实测宽、详情闸门统一按实际宽>=600（分屏同口径）；⑧旋转高度动画与图同步 0.25s；⑨details 到位换链旧图保留不闪、异图 posterHi 不进竖链顶替；⑩渐隐改 mask 透出真实取色背景，不再渐隐到实色露色带。手机不动。改动 HomeView/Brands/DetailView/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1041 (1226)
+iPad 横屏大海报不显横图修复（本地攒批不出包，叠1040，用户1040包报）。根因两处：①方向没切——PadOrientation1036 只在设备方向通知时读一次 interfaceOrientation，通知在界面转完前发、读到旧竖屏，之后无人重读，横屏一直按竖屏取竖图+3:4高；冷启动横屏场景未 foregroundActive 时也读不到停初值竖屏。修：通知后延时350/800ms重读两轮、回前台重读、PadHero 几何变化重读（读界面方向不看宽高，分屏不切通道不变），场景选择放宽到带 keyWindow，方向未知时场景坐标空间宽高兜底。②图没兜底——PadHero1036 只取链首单 URL 直显，backdrop 源失效 detailsBackdrop/w780 轮不到。修：链首主图+链次 fallback（PosterImage fallback，主图重试成功换回），横竖同口径。1040 失败兜底不涉 hero、无干扰。首页轮播+详情头图共用 PadHero1036 一并修，手机不动。改动 HomeView/project.yml/VERSIONS.md。未编译未真机验。
+
 ## 1.23.1040 (1225)
 影视主页海报全修（本地攒批不出包，叠1039，用户全修）。根因：1023-1031 逐层拆掉跨图兜底后问题全暴露，1034/1036 只补同图尺寸。修三处：①最近更新横框手机恢复横图链 backdrop 优先填满、竖海报兜底（1036 首页卡竖海报本是 iPad 口径，手机不该跟着传），iPad 最近更新保持竖海报、横图只作失败兜底，预取同步 wideURL1040；②竖图全链真失败后允许 backdrop 最后兜底（PosterChain fallback1040，只失败后试、绝不 interim 顶替，横图进竖框 fit 完整显示不放大裁，兜底上屏后 3/8/20 秒重试主链成功换回），覆盖首页书架/最近更新/类型卡/继续观看及同组件网格等，hero 通道口径不动（1038 大图竖竖横横不变）；③类型卡快速定案 fast1040：先查任意档内存/磁盘缓存、再并行竞速网络、PosterCache.load attempts1040=1（默认3不变），不再串行三档×三次重试转圈最坏约3分钟；预取改与 GenreCard 实际 artItems 一致（有竖图前三张）；卡底去重复用首张海报位上屏图（onImage1040 回调），删第二份 PosterChain 重复加载。改动 HomeView/Glass/project.yml/VERSIONS.md。未编译未真机验。
 

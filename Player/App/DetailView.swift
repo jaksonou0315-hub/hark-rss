@@ -177,6 +177,9 @@ final class PosterTone: ObservableObject {
 // MARK: - Detail page
 
 struct DetailView: View {
+    // 1047 相关推荐竖海报统一尺寸（手机/iPad 全同，2:3）
+    static let relW1047: CGFloat = 124
+    static let relH1047: CGFloat = 186
     let itemId: String
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var sources: SourceStore
@@ -211,9 +214,13 @@ struct DetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var hSize1004   // 1004 iPad regular 左右版式闸门
 
-    /// 1004 只 iPad regular 走左右版式（用户预览 v2 定版）；手机与
-    /// iPad 分屏窄窗（compact）原上下版式一行不动。
-    private var padDetail1004: Bool { Device.isPad && hSize1004 == .regular }
+    /// 1042 iPad 大海报闸门与首页统一按实际内容宽（>=600 走 PadHero，
+    /// 分屏 2/3 窗同口径；<600 窄窗原上下版式），不再只看 sizeClass
+    /// regular 造成 regular/compact 两张脸。首帧未测宽时 sizeClass 兜底。
+    @State private var detailW1042: CGFloat = 0
+    private var padDetail1004: Bool {
+        Device.isPad && (detailW1042 > 0 ? padHeroActive1042(width: detailW1042) : hSize1004 == .regular)
+    }
     @ObservedObject private var orient1036 = PadOrientation1036.shared   // 1038 头图方向
 
     private var item: LibraryItem? { library.item(library.resolve(itemId)) }
@@ -222,6 +229,9 @@ struct DetailView: View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
                 backdrop(geo.size)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { v in
+                        if abs(detailW1042 - v) > 0.5 { detailW1042 = v }
+                    }
                 if let item {
                     ScrollView {
                         VStack(spacing: 0) {
@@ -304,12 +314,16 @@ struct DetailView: View {
         .toolbar(.hidden, for: .tabBar)
         .hidesPadBar979()   // 979 iPad 胶囊同藏
         .foregroundStyle(.white)
+        .onChange(of: orient1036.portrait) { _, _ in
+            // 1042 旋转后取色图跟头图方向走，渐隐交界不露缝
+            if padDetail1004, let item { Task { await tone.load(heroArt1042(item)) } }
+        }
         .task(id: "enrich|" + itemId) { await library.enrichOnDetail(itemId) }
         .onAppear {
             // 1.23.39：先同步套用缓存的底色 / 模糊背景 / 详情，进来就是最终样子
             if !shown { shown = true }      // 1.23.252 渐次出现（每个区块自带很短的错开延迟）
             guard let item else { return }
-            tone.applyCached(itemArtURL1031(item))   // 1031 取色只走本通道
+            tone.applyCached(heroArt1042(item))   // 1042 取色跟头图方向（竖屏竖图/横屏横图）
             if details == nil, let id = TMDB.detailsId(item) {
                 details = TMDB.cachedDetails(id: id, tv: item.isTV) ?? ((item.tmdbId ?? 0) > 0 ? nil : TMDB.cachedDetails(id: id, tv: !item.isTV))
             }
@@ -317,7 +331,7 @@ struct DetailView: View {
         .task(id: "\(itemId)|\(item?.poster?.absoluteString ?? "")|\(item?.backdrop?.absoluteString ?? "")") {
             if season == nil { season = item?.seasons.first }
             guard let item else { return }
-            let channelArt = itemArtURL1031(item)
+            let channelArt = heroArt1042(item)   // 1042 同上
             Task { await tone.load(channelArt) }
             // 1.23.39：本地 NFO（tmdbId 为负）或没匹配时，用文件名里的 tmdbid；拉不到换类型再试，网络失败 3 秒后再试一次
             if let id = TMDB.detailsId(item) {
@@ -337,7 +351,9 @@ struct DetailView: View {
                     if zh != cast { details?.cast = zh }
                 }
                 // 1023 M10 本地 poster 不被 TMDB posterHi 顶掉（异图不换主图）
-                if !Device.isPad, let hi = d.posterHi, hi != item.poster, item.poster == nil || sameArt1023(hi, item.poster) {
+                // 1042 iPad 竖屏头图同口径：同图 posterHi 到位取色跟上
+                if (!Device.isPad || (padDetail1004 && orient1036.portrait)),
+                   let hi = d.posterHi, hi != item.poster, item.poster == nil || sameArt1023(hi, item.poster) {
                     await tone.loadHiImage(hi)
                 }
             }
@@ -389,10 +405,20 @@ struct DetailView: View {
     /// 不抢主页共用色）。喂图口径同 566：iPad 用 backdrop、手机用
     /// poster（主海报），缺一补另一，TMDB backdrop 兜底；相关推荐进
     /// 新详情是新页面自有引擎随新片变色，无海报露原深色兜底。
+    /// 1042 头图链首（背景喂图/取色共用）：iPad 大海报竖屏竖图链首、
+    /// 横屏横图链首；手机/窄窗原 hero 链口径不变。
+    private func heroArt1042(_ it: LibraryItem) -> URL? {
+        if padDetail1004 {
+            return firstArt1031(orient1036.portrait
+                ? heroPosterChain1036(poster: it.poster, posterHi: details?.posterHi)
+                : heroBackdropChain1042(backdrop: it.backdrop, detailsBackdrop: details?.backdrop))
+        }
+        return heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: details?.posterHi,
+                             detailsBackdrop: details?.backdrop).compactMap { $0 }.first
+    }
     private var mainPosterURL567: URL? {
-        // 1023 M10 背景喂图 = hero 链首同一张，不再背景色与 hero 图对不上
-        heroChain1023(poster: item?.poster, backdrop: item?.backdrop, posterHi: details?.posterHi,
-                      detailsBackdrop: details?.backdrop).compactMap { $0 }.first
+        guard let item else { return nil }
+        return heroArt1042(item)
     }
 
     @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
@@ -406,7 +432,7 @@ struct DetailView: View {
         if padDetail1004 {
             // 1038 iPad 顶部大海报：竖屏高 = 宽×4/3（834≈1112）、
             // 横屏高 = 宽×9/16（1194≈672）。
-            return orient1036.portrait ? size.width * 4 / 3 : size.width * 9 / 16
+            return padHeroHeight1042(width: size.width, portrait: orient1036.portrait)
         }
         return Device.isPad ? max(420, min(size.width * 0.56, size.height * 0.72)) : max(520, size.height * 0.72)
     }
@@ -482,23 +508,24 @@ struct DetailView: View {
             }
         }
         .frame(width: width, height: height)
+        .animation(.easeInOut(duration: 0.25), value: orient1036.portrait)   // 1042 旋转高度与图/文字同步动画
     }
 
-    /// 1038 iPad regular 头图 overlay（用户定版代码）：竖屏左标题块+
-    /// 其下三圆钮、右播放胶囊234×42；横屏左标题块、右播放252×44+
-    /// 三钮行宽252。边距竖26横44、底距高×0.04 同 PadHero1036 口径。
-    /// 功能同一套（playMain 版本选择/markButton 原样），logo 偏好保留。
+    /// 1043 iPad regular 头图 overlay 尺寸定版（预览v2用户固定）：剧名40 bold；
+    /// 竖屏左标题块+其下三圆钮38间距18、右播放胶囊196×38；横屏左标题块、
+    /// 右播放212×40+三钮38行宽212两端分布。边距竖26横44、底距高×0.04
+    /// 同 PadHero1036 口径。功能同一套，logo 偏好与原尺寸保留。
     private func heroPadRow1004(_ item: LibraryItem, width: CGFloat) -> some View {
         let portrait = orient1036.portrait
-        let heroH = portrait ? width * 4 / 3 : width * 9 / 16
+        let heroH = padHeroHeight1042(width: width, portrait: portrait)
         return HStack(alignment: .bottom, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
                 if let logo = item.logo ?? details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
-                    LogoImage(url: logo) { titleText(item, size1004: 32) }
+                    LogoImage(url: logo) { titleText(item, size1004: 40) }
                         .frame(maxWidth: portrait ? 300 : 340, maxHeight: 64, alignment: .leading)
                         .shadow(color: .black.opacity(0.35), radius: 6)
                 } else {
-                    titleText(item, size1004: 32)
+                    titleText(item, size1004: 40)
                 }
                 metaLine(item, pad1004: true)
                 if let sub = countLine(item) {
@@ -506,15 +533,15 @@ struct DetailView: View {
                         .shadow(color: .black.opacity(0.4), radius: 3)
                 }
                 if portrait {
-                    HStack(spacing: 22) {
-                        markButton(item, \.favorites, on: "heart.fill", off: "heart")
+                    HStack(spacing: 18) {
+                        markButton(item, \.favorites, on: "heart.fill", off: "heart", size1043: 38)
                             .background(Circle().fill(Color.black.opacity(0.35)))
-                        markButton(item, \.watchlist, on: "text.badge.checkmark", off: "text.badge.plus")
+                        markButton(item, \.watchlist, on: "text.badge.checkmark", off: "text.badge.plus", size1043: 38)
                             .background(Circle().fill(Color.black.opacity(0.35)))
-                        markButton(item, \.watched, on: "flag.fill", off: "flag")
+                        markButton(item, \.watched, on: "flag.fill", off: "flag", size1043: 38)
                             .background(Circle().fill(Color.black.opacity(0.35)))
                     }
-                    .font(.system(size: 20))
+                    .font(.system(size: 17))
                     .padding(.top, 10)
                 }
             }
@@ -527,7 +554,7 @@ struct DetailView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.black)
                             .lineLimit(1).minimumScaleFactor(0.8)
-                            .frame(width: 234, height: 42)
+                            .frame(width: 196, height: 38)
                             .background(.white.opacity(0.92), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -541,23 +568,23 @@ struct DetailView: View {
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(.black)
                                 .lineLimit(1).minimumScaleFactor(0.8)
-                                .frame(width: 252, height: 44)
+                                .frame(width: 212, height: 40)
                                 .background(.white.opacity(0.92), in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                     HStack {
-                        markButton(item, \.favorites, on: "heart.fill", off: "heart")
+                        markButton(item, \.favorites, on: "heart.fill", off: "heart", size1043: 38)
                             .background(Circle().fill(Color.black.opacity(0.35)))
                         Spacer()
-                        markButton(item, \.watchlist, on: "text.badge.checkmark", off: "text.badge.plus")
+                        markButton(item, \.watchlist, on: "text.badge.checkmark", off: "text.badge.plus", size1043: 38)
                             .background(Circle().fill(Color.black.opacity(0.35)))
                         Spacer()
-                        markButton(item, \.watched, on: "flag.fill", off: "flag")
+                        markButton(item, \.watched, on: "flag.fill", off: "flag", size1043: 38)
                             .background(Circle().fill(Color.black.opacity(0.35)))
                     }
-                    .font(.system(size: 20))
-                    .frame(width: 252)
+                    .font(.system(size: 17))
+                    .frame(width: 212)
                 }
                 .staggerIn(shown, 2, reduceMotion)
             }
@@ -568,11 +595,11 @@ struct DetailView: View {
         .animation(.easeInOut(duration: 0.25), value: portrait)
     }
 
-    /// size1004 非 nil = iPad regular 左组标题（左对齐、横38/竖36）；
+    /// size1004 非 nil = iPad regular 左组标题（左对齐、1043定版40 bold）；
     /// nil = 手机原样（34 居中、左右 padding 24）。
     private func titleText(_ item: LibraryItem, size1004: CGFloat? = nil) -> some View {
         Text(details?.title.isEmpty == false ? details!.title : item.title)
-            .font(.system(size: size1004 ?? 34, weight: .heavy))
+            .font(.system(size: size1004 ?? 34, weight: size1004 == nil ? .heavy : .bold))
             .multilineTextAlignment(size1004 == nil ? .center : .leading).lineLimit(2)
             .minimumScaleFactor(0.7)
             .padding(.horizontal, size1004 == nil ? 24 : 0)
@@ -627,14 +654,14 @@ struct DetailView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func markButton(_ item: LibraryItem, _ kp: ReferenceWritableKeyPath<ItemMarks, Set<String>>, on: String, off: String) -> some View {
+    private func markButton(_ item: LibraryItem, _ kp: ReferenceWritableKeyPath<ItemMarks, Set<String>>, on: String, off: String, size1043: CGFloat = 44) -> some View {
         let active = marks[keyPath: kp].contains(item.id)
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             marks.toggle(kp, item.id)
         } label: {
             Image(systemName: active ? on : off).foregroundStyle(active ? Color.pink : .white)
-                .frame(width: 44, height: 44)
+                .frame(width: size1043, height: size1043)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on == "heart.fill" ? (active ? "取消收藏" : "收藏") : on == "flag.fill" ? (active ? "取消已观看" : "标记已观看") : (active ? "移出想看" : "加入想看"))
@@ -1089,9 +1116,9 @@ struct DetailView: View {
                         ForEach(list) { it in
                             NavigationLink(value: DetailRoute(it, "rel|\(itemId)")) {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    // 1023 M11 124×186 严格 2:3（原 180 上下裁）；poster dead 回 backdrop
-                                    PosterChain1023(urls: itemArtChain1031(it), title: it.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
-                                        .frame(width: 124, height: 186)
+                                    // 1047 相关推荐竖海报统一大小：手机/iPad 全同 124×186 严格 2:3，只用竖海报（1046）
+                                    PosterChain1023(urls: homeCardChain1036(it), title: it.title, fillOnly1027: true, strict1028: true)
+                                        .frame(width: Self.relW1047, height: Self.relH1047)
                                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                         .detailZoomSource("rel|\(itemId)|\(it.id)", cornerRadius: 14)
                                         .overlay(alignment: .bottomTrailing) {
@@ -1101,10 +1128,12 @@ struct DetailView: View {
                                             }
                                         }
                                     Text(it.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                        .frame(width: Self.relW1047, height: 20, alignment: .leading)
                                     Text(it.isTV ? "共\(max(1, it.seasons.count))季" : (it.year.map { String($0) } ?? "电影"))
-                                        .font(.caption).foregroundStyle(.white.opacity(0.6))
+                                        .font(.caption).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                                        .frame(width: Self.relW1047, height: 16, alignment: .leading)
                                 }
-                                .frame(width: 124)
+                                .frame(width: Self.relW1047, height: Self.relH1047 + 41, alignment: .top)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)

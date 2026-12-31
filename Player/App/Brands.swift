@@ -73,6 +73,7 @@ struct BrandPageView: View {
     @State private var prefetchTried1023 = Set<URL>()   // 1023 滚动预取网络补图防重复
     @State private var heroSync = HeroSync()   // 1.23.252
     @State private var scrollTopInset: CGFloat? = nil   // 1.23.254
+    @ObservedObject private var orient1042 = PadOrientation1036.shared
 
     struct BrandGroup: Identifiable {
         var id: String { sub.rawValue }
@@ -89,7 +90,7 @@ struct BrandPageView: View {
         /// 1023 预取用图链（主图 + 兜底）
         var artURLs1023: [URL] {
             switch self {
-            case .item(let i): return itemArtChain1031(i).compactMap { $0 }
+            case .item(let i): return homeCardChain1036(i).compactMap { $0 }   // 1046 品牌竖卡只竖海报
             case .col(_, _, let p, let f, _): return [p, f].compactMap { $0 }
             }
         }
@@ -103,10 +104,10 @@ struct BrandPageView: View {
             if !it.isTV, let c = it.collectionId, let m = members[c], m.count >= 2 {
                 if done.insert(c).inserted {
                     let sorted = m.sorted { ($0.year ?? 9999) < ($1.year ?? 9999) }
-                    // 1023 原只取首部 poster：首部无海报（只有 backdrop）或合集海报失效就整卡占位。
-                    // 候选链扫全部成员：合集海报 → 任一成员 poster → 任一成员 backdrop，去重后第二张作失败兜底。
+                    // 1046 合集竖卡只用竖海报：合集海报 → 任一成员竖海报，
+                    // 不拿成员 backdrop 兜底（无竖图显占位）。
                     var seen = Set<URL>(); var chain: [URL] = []
-                    for u in sorted.compactMap({ collectionArtURL1031(posters: [$0.collectionPoster].compactMap { $0 }) }) + sorted.compactMap { itemArtURL1031($0) }
+                    for u in sorted.compactMap({ $0.collectionPoster }) + sorted.compactMap({ $0.poster })
                     where seen.insert(u).inserted { chain.append(u) }
                     out.append(.col(c, it.collectionName ?? it.title, chain.first, chain.dropFirst().first, sorted))
                 }
@@ -125,7 +126,7 @@ struct BrandPageView: View {
                     // 1023 占位状态三态：未首建/片库未读完且无内容 = 同高骨架；读完确无 = 空文案；有内容 = 真页。
                     // 原 hero 空固定 100 高、groups 空立刻报「还没有内容」：首帧闪空文案、hero 到位高度大跳。
                     if !hero.isEmpty {
-                        HeroCarousel(items: hero, sync: heroSync, topInset: scrollTopInset)          // 和首页一样顶到最上面
+                        HeroCarousel(items: hero, sync: heroSync, topInset: scrollTopInset, padHero1038: true)   // 1042 品牌页大图跟首页 PadHero（竖竖图/横横图）
                     } else if showSkeleton1023 {
                         skeleton1023
                     } else if !groups.isEmpty {
@@ -181,9 +182,11 @@ struct BrandPageView: View {
     private var heroH1023: CGFloat {
         let s = Device.windowSize
         if Device.isPad {
-            let base = s.width > s.height ? max(320, min(s.width * 0.40, s.height * 0.48))
-                                           : max(320, min(s.width * 0.44, s.height * 0.36))
-            return base + (scrollTopInset ?? 0)
+            // 1042 骨架跟 PadHero 公式；分屏窄窗原手机口径
+            if padHeroActive1042(width: s.width) {
+                return padHeroHeight1042(width: s.width, portrait: orient1042.portrait) + (scrollTopInset ?? 0)
+            }
+            return min(s.width * 1.58, s.height * 0.72) + (scrollTopInset ?? 0)
         }
         return min(s.width, s.height) * 1.58
     }
@@ -326,7 +329,7 @@ struct BrandPosterTile1023: View {
     var zoomID: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            PosterChain1023(urls: itemArtChain1031(item), title: item.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
+            PosterChain1023(urls: homeCardChain1036(item), title: item.title, fillOnly1027: true, strict1028: true)   // 1046 品牌竖卡只竖海报
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
