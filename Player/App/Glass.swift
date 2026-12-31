@@ -678,7 +678,8 @@ final class PosterCache {
             decoding[u] = (t, d.waiters - 1)
         }
     }
-    func load(_ u: URL) async -> UIImage? {
+    /// 1040 attempts1040：在屏快速定案的卡传 1，不串行重试拖住占位；默认 3 不变。
+    func load(_ u: URL, attempts1040: Int = 3) async -> UIImage? {
         if let i = await loadLocal(u) { return i }
         if Task.isCancelled { return nil }
         // 1023 H1 本地图磁盘/durable 都没有就到此为止，不走网络（fetch 也有同守卫，双保险）；
@@ -686,7 +687,7 @@ final class PosterCache {
         if Self.isLocalFake1023(u) || !["http", "https"].contains((u.scheme ?? "").lowercased()) { return nil }
         let k = Self.canonical1023(u)
         if let t = inflight[k] { return await t.value }
-        let t = Task.detached(priority: .userInitiated) { await PosterCache.fetch(u) }
+        let t = Task.detached(priority: .userInitiated) { await PosterCache.fetch(u, attempts: attempts1040) }
         inflight[k] = t
         let img = await t.value
         inflight[k] = nil
@@ -828,7 +829,7 @@ struct PosterImage: View {
                     LinearGradient(colors: [NeutralGray1001.top, NeutralGray1001.bottom], startPoint: .top, endPoint: .bottom) // 1001 占位底中性深灰（原海军蓝）
                     VStack(spacing: 6) {
                         if url != nil, phase1023 == 0 {
-                            ProgressView().tint(.red)   // 临时改红复现，验完改回
+                            ProgressView().tint(.white.opacity(0.85))
                         } else {
                             Image(systemName: phase1023 == 2 ? "photo.badge.exclamationmark" : "film").font(.title2)
                         }

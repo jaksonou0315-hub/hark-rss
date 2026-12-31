@@ -1,3 +1,9 @@
+## 1.23.1040 (1225)
+影视主页海报全修（本地攒批不出包，叠1039，用户全修）。根因：1023-1031 逐层拆掉跨图兜底后问题全暴露，1034/1036 只补同图尺寸。修三处：①最近更新横框手机恢复横图链 backdrop 优先填满、竖海报兜底（1036 首页卡竖海报本是 iPad 口径，手机不该跟着传），iPad 最近更新保持竖海报、横图只作失败兜底，预取同步 wideURL1040；②竖图全链真失败后允许 backdrop 最后兜底（PosterChain fallback1040，只失败后试、绝不 interim 顶替，横图进竖框 fit 完整显示不放大裁，兜底上屏后 3/8/20 秒重试主链成功换回），覆盖首页书架/最近更新/类型卡/继续观看及同组件网格等，hero 通道口径不动（1038 大图竖竖横横不变）；③类型卡快速定案 fast1040：先查任意档内存/磁盘缓存、再并行竞速网络、PosterCache.load attempts1040=1（默认3不变），不再串行三档×三次重试转圈最坏约3分钟；预取改与 GenreCard 实际 artItems 一致（有竖图前三张）；卡底去重复用首张海报位上屏图（onImage1040 回调），删第二份 PosterChain 重复加载。改动 HomeView/Glass/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1039 (1224)
+扫描胶囊/轻提示宿主塌陷修复（本地攒批不出包，叠1038，用户截图封面灰椭圆+标题黑椭圆）。根因：TrackMenu550Host 无菜单时 ZStack 尺寸塌成0、被根层 overlay 摆屏幕中央，ScanCapsule933 与 MusicToast851 挂其上锚中线、宽度提案0文字压没。修：宿主 frame(maxWidth:.infinity,maxHeight:.infinity) 撑满全屏，allowsHitTesting(center.item != nil) 无菜单不吃点按（胶囊/toast 本就 false），扫描胶囊回底部底距110、toast 回顶部、文字完整；菜单打开点按关闭等原行为保留。同类根层宿主查过：BookSheet555Host 只挂 sheet 无 overlay 子件、MusicExpandHost 呈现时 GeometryReader 全屏、MusicDelete/EditHost 是 content modifier，均无同塌陷。锁定页设计不动。改动 TrackMenu550/project.yml/VERSIONS.md。未编译未真机验。
+
 ## 1.23.1038 (1223)
 iPad 顶部大海报竖屏竖图/横屏横图（本地攒批不出包，叠1037，用户发 PadHero1036 定版代码，替代1037全横图）。PadHero1036：竖屏 posterHi/poster 竖图链 heroPosterChain1036、高=宽×4/3（834≈1112）顶对齐只裁底部约11%，横屏 backdrop/detailsBackdrop 高=宽×9/16（1194≈672）整图不裁；方向取界面方向 PadOrientation1036（分屏变窄不切通道，effectiveGeometry 为 iOS26 API、部署18 改等价 scene.interfaceOrientation），渐隐 stops 竖0.60/横0.55、0.82、1.0，overlay 边距竖26横44底距h×0.04，旋转动画0.25；App 启动 beginGeneratingDeviceOrientationNotifications。接入首页轮播（padHero1038，overlay 沿1037标题26等）+详情头图（竖屏左标题块+其下三圆钮、右播放234×42；横屏沿1037左标题右播放252×44+三钮），旧 PadBackdropHero1035 整删。手机、iPad 卡片竖海报（1036）、分屏窄窗原口径不动。改动 HomeView/DetailView/HarkPlayerApp/project.yml/VERSIONS.md。未编译未真机验。
 

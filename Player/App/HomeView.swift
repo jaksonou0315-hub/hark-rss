@@ -56,6 +56,14 @@ func artChain1031(poster: URL?, backdrop: URL?, posterHi: URL? = nil, detailsBac
 /// 首页卡片两端都走竖海报链；hero/详情 iPad 横图口径不变，手机原本就是竖图不变。
 func homeCardChain1036(_ it: LibraryItem) -> [URL?] { posterChain1036(poster: it.poster) }
 func homeCardURL1036(_ it: LibraryItem) -> URL? { firstArt1031(homeCardChain1036(it)) }
+/// 1040 横图链（同图多尺寸）：手机最近更新横框主链 / 竖图全链失败后的最后兜底。
+func backdropChain1040(_ it: LibraryItem) -> [URL?] {
+    dedup1031([it.backdrop, tmdbSize1023(it.backdrop, "w780")])
+}
+/// 1040 最近更新取图：手机横图优先、竖海报兜底；iPad 保持 1036 竖海报、横图只作失败兜底。
+func wideChain1040(_ it: LibraryItem) -> [URL?] { Device.isPad ? homeCardChain1036(it) : backdropChain1040(it) }
+func wideFallback1040(_ it: LibraryItem) -> [URL?] { Device.isPad ? backdropChain1040(it) : homeCardChain1036(it) }
+func wideURL1040(_ it: LibraryItem) -> URL? { firstArt1031(wideChain1040(it)) }
 /// 1032 R2 链首图：预取/取色/背景与显示同一张。
 func firstArt1031(_ chain: [URL?]) -> URL? { chain.lazy.compactMap { $0 }.first }
 func itemArtChain1031(_ it: LibraryItem) -> [URL?] { artChain1031(poster: it.poster, backdrop: it.backdrop) }
@@ -102,6 +110,14 @@ struct PosterChain1023: View {
     /// 兜底图先上屏后仍按原 PosterImage 节奏重试高优先竖海报、成功即换回，
     /// 不让一次失败把 backdrop 永久顶替原海报。
     var hero1030 = false
+    /// 1040 最后兜底链：主链全档真失败后才试，绝不 interim 顶替；
+    /// 兜底图上屏后仍按 3/8/20 秒重试主链，成功换回。兜底图恒 fit 完整显示不放大裁。
+    var fallback1040: [URL?] = []
+    /// 1040 类型卡快速定案：先查任意档缓存，再并行竞速、在屏 attempts=1，
+    /// 不再串行三档×三次重试转圈最坏约 3 分钟。
+    var fast1040 = false
+    /// 1040 图上屏回调（类型卡卡底复用首图，不再第二份 PosterChain 重复加载同图）
+    var onImage1040: ((UIImage) -> Void)? = nil
     @State private var image: UIImage?
     @State private var loadedURL: URL?
     @State private var phase1023 = 0   // 0 加载中 1 失败 2 无图
@@ -113,8 +129,13 @@ struct PosterChain1023: View {
     }
 
     // 1026 编译修复：链 id 拆显式类型，body 不再内联集合表达式
+    private var fallbackChain1040: [URL] {
+        var seen = Set<URL>(chain); var out: [URL] = []
+        for u in fallback1040 { if let u, seen.insert(u).inserted { out.append(u) } }
+        return out
+    }
     private var chainID1026: String {
-        let parts: [String] = chain.map(\.absoluteString)
+        let parts: [String] = chain.map(\.absoluteString) + ["#"] + fallbackChain1040.map(\.absoluteString)
         return parts.joined(separator: "|")
     }
 
@@ -148,7 +169,8 @@ struct PosterChain1023: View {
         let frameA = size.width / max(size.height, 1)
         // 横图进竖框（比值>1.35 会裁成竖条）或竖图进横/方框（frameA/imgA>1.02
         // 会上下裁标题/头）→ 完整显示；其余接近同比例 fill 只裁一点边。
-        let fit = (!fillOnly1027 || hero1030) && !fillTop1023 && (imgA / frameA > 1.35 || frameA / imgA > 1.02)
+        let isFallback1040 = loadedURL.map { fallbackChain1040.contains($0) } ?? false
+        let fit = !fillTop1023 && (isFallback1040 || ((!fillOnly1027 || hero1030) && (imgA / frameA > 1.35 || frameA / imgA > 1.02)))
         if fit {
             ZStack {
                 Image(uiImage: img).resizable().scaledToFill()
@@ -205,6 +227,7 @@ struct PosterChain1023: View {
             withAnimation(.easeOut(duration: 0.25)) { image = img; loadedURL = u }
         }
         phase1023 = 0
+        onImage1040?(img)
     }
 
     /// 1030 hero 图校验：TMDB 竖海报档（w500/w780）解出横图 = 缓存串图/毒缓存，
@@ -224,32 +247,85 @@ struct PosterChain1023: View {
         return img
     }
 
+    /// 1040 试一条链：成功上屏返回 true。fast 时先查任意档内存/磁盘缓存，
+    /// 再并行竞速网络（attempts=1 快速定案），首个成功即上屏；
+    /// 非 fast 保持严格按序（主图没失败前不拿下一档顶替）。
+    private func tryChain1040(_ list: [URL]) async -> Bool {
+        if fast1040 {
+            for u in list {
+                if let c = PosterCache.shared.cached(u) {
+                    ScrapeFailures.shared.clear(.image(u)); show1023(c, u); return true
+                }
+            }
+            let locals1040: [(Int, URL, UIImage?)] = await withTaskGroup(of: (Int, URL, UIImage?).self) { g in
+                for (i, u) in list.enumerated() { g.addTask { (i, u, await PosterCache.shared.loadLocal(u)) } }
+                var out: [(Int, URL, UIImage?)] = []
+                for await r in g { out.append(r) }
+                return out
+            }
+            if Task.isCancelled { return false }
+            if let hit = locals1040.filter({ $0.2 != nil }).min(by: { $0.0 < $1.0 }), let img = hit.2 {
+                ScrapeFailures.shared.clear(.image(hit.1)); show1023(img, hit.1); return true
+            }
+            let raced1040: (URL, UIImage)? = await withTaskGroup(of: (URL, UIImage?).self) { g in
+                for u in list { g.addTask { (u, await PosterCache.shared.load(u, attempts1040: 1)) } }
+                var found: (URL, UIImage)? = nil
+                for await r in g {
+                    if found == nil, let img = r.1 { found = (r.0, img); g.cancelAll() }
+                }
+                return found
+            }
+            if Task.isCancelled { return false }
+            if let raced1040 {
+                ScrapeFailures.shared.clear(.image(raced1040.0)); show1023(raced1040.1, raced1040.0); return true
+            }
+            for u in list { recordFail1040(u) }
+            return false
+        }
+        for u in list {
+            if Task.isCancelled { return false }
+            if let img = await PosterCache.shared.load(u) {
+                if Task.isCancelled { return false }
+                ScrapeFailures.shared.clear(.image(u))
+                show1023(img, u); return true
+            }
+            recordFail1040(u)
+        }
+        return false
+    }
+
+    private func recordFail1040(_ u: URL) {
+        let host = (u.host ?? "").lowercased()
+        if ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark",
+           !ScrapeFailures.shared.blocked(.image(u)) {
+            ScrapeFailures.shared.fail(.image(u))
+        }
+    }
+
     private func load1023() async {
         let list = chain
-        if strict1028 && !hero1030 {
+        if (strict1028 || !fallbackChain1040.isEmpty) && !hero1030 {   // 1040 有最后兜底的卡走严格链，兜底不 interim 顶替
             // 1028 原口径：链首（原竖海报）先完整加载，成功即显示；
             // 只有链首真失败才轮到下一档兜底，不拿别的图先上屏顶掉海报。
             // 1034 原一遍定案：网络忙/预缓存抢带宽时一次失败就永久「图片加载失败」，
             // 格子不重建永不重试。改同 PosterImage 节奏在屏重试 3/8/20 秒，
             // 失败占位先显、成功即换图；失败账封禁不挡在屏卡（用户正看着）。
-            guard !list.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; return }
+            let fallback = fallbackChain1040
+            guard !list.isEmpty || !fallback.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; return }
+            var fallbackShown1040 = false
             for wait1034 in [0, 3, 8, 20] as [UInt64] {
                 if wait1034 > 0 { try? await Task.sleep(nanoseconds: wait1034 * 1_000_000_000) }
                 if Task.isCancelled { return }
-                for u in list {
-                    if Task.isCancelled { return }
-                    if let img = await PosterCache.shared.load(u) {
-                        if Task.isCancelled { return }
-                        ScrapeFailures.shared.clear(.image(u))
-                        show1023(img, u); return
-                    }
-                    let host = (u.host ?? "").lowercased()
-                    if ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark",
-                       !ScrapeFailures.shared.blocked(.image(u)) {
-                        ScrapeFailures.shared.fail(.image(u))
-                    }
+                if await tryChain1040(list) { return }
+                if Task.isCancelled { return }
+                // 1040 主链全档真失败后才试最后兜底（横图进竖框 fit 完整显示）；
+                // 兜底已上屏时后续轮次只重试主链，成功换回，不撤图不闪失败占位。
+                if !fallbackShown1040, await tryChain1040(fallback) {
+                    fallbackShown1040 = true
+                    continue
                 }
-                if !Task.isCancelled { phase1023 = 1 }
+                if Task.isCancelled { return }
+                if !fallbackShown1040 { phase1023 = 1 }
             }
             return
         }
@@ -1240,7 +1316,7 @@ struct HomeView: View {
             entry.file.still ?? homeCardURL1036(entry.item)
         }
         urls += contURLs
-        let recentURLs: [URL] = shelves.recent.prefix(30).compactMap { homeCardURL1036($0) }
+        let recentURLs: [URL] = shelves.recent.prefix(30).compactMap { wideURL1040($0) }   // 1040 手机预取横图与最近更新显示一致
         urls += recentURLs
         let rows: [[LibraryItem]] = [shelves.movies, shelves.animeMovies, shelves.shows, shelves.anime,
                                      shelves.variety, shelves.docs, shelves.concerts, shelves.bl, shelves.other]
@@ -1249,7 +1325,8 @@ struct HomeView: View {
             urls += rowURLs
         }
         for bucket in shelves.genres.prefix(12) {
-            let bucketURLs: [URL] = bucket.items.prefix(3).compactMap { homeCardURL1036($0) }
+            // 1040 预取与 GenreCard 实际 artItems 一致（只认有竖图的条目前三张），原取未过滤前三张对不上
+            let bucketURLs: [URL] = bucket.items.filter { $0.poster != nil }.prefix(3).compactMap { homeCardURL1036($0) }
             urls += bucketURLs
         }
         return urls
@@ -2256,8 +2333,10 @@ struct WideTile: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            PosterChain1023(urls: home1036 ? homeCardChain1036(item) : itemArtChain1031(item),
-                            title: item.title, strict1028: home1036 || !Device.isPad)
+            // 1040 首页最近更新：手机横图优先填满横框、竖海报兜底；iPad 竖海报、横图失败兜底
+            PosterChain1023(urls: home1036 ? wideChain1040(item) : itemArtChain1031(item),
+                            title: item.title, strict1028: home1036 || !Device.isPad,
+                            fallback1040: home1036 ? wideFallback1040(item) : (Device.isPad ? homeCardChain1036(item) : backdropChain1040(item)))
                 .frame(width: width, height: width * 0.5625)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2301,7 +2380,8 @@ struct PosterTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             PosterChain1023(urls: home1036 ? homeCardChain1036(item) : itemArtChain1031(item), title: item.title,
-                            fillOnly1027: home1036 || !Device.isPad, strict1028: home1036 || !Device.isPad)
+                            fillOnly1027: home1036 || !Device.isPad, strict1028: home1036 || !Device.isPad,
+                            fallback1040: (home1036 || !Device.isPad) ? backdropChain1040(item) : homeCardChain1036(item))
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2348,7 +2428,8 @@ struct ContinueCard: View {
                 PosterChain1023(urls: home1036
                     ? dedup1031([tmdbSize1023(entry.file.still, "w780"), entry.file.still] + homeCardChain1036(entry.item))
                     : episodeArtChain1031(still: entry.file.still, poster: entry.item.poster, backdrop: entry.item.backdrop),
-                    title: entry.item.title)
+                    title: entry.item.title, strict1028: home1036,
+                    fallback1040: home1036 ? backdropChain1040(entry.item) : [])
                     .frame(width: 214, height: 120).clipped().contentShape(Rectangle())
                 Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
                     .frame(width: 46, height: 46).glass(in: Circle())
@@ -2369,6 +2450,8 @@ struct GenreCard: View {
     let bucket: Bucket
     var height: CGFloat = 123
     var home1036 = false            // 1036 首页类型卡：竖海报
+    @State private var firstImage1040: UIImage? = nil   // 1040 卡底复用首张海报位已加载图
+    @State private var firstID1040: String? = nil
 
     // 1026 编译修复：类型卡 body 拆命名子视图 + 取图集合显式类型
     private var artItems1026: [LibraryItem] {
@@ -2377,16 +2460,18 @@ struct GenreCard: View {
     }
 
     @ViewBuilder private var cardBG1026: some View {
-        let artItems = artItems1026
-            // 卡底：第一张海报放大模糊
-            if let first = artItems.first {
-                PosterChain1023(urls: home1036 ? homeCardChain1036(first) : itemArtChain1031(first), bare1023: true)
-                    .scaleEffect(1.6)
-                    .blur(radius: 22)
-                    .saturation(1.5)
-                    .brightness(-0.22)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
+            // 1040 卡底复用首张海报位上屏图放大模糊，不再第二份 PosterChain 重复加载同图；
+            // 首图未到时先中性底（海报位本身有转圈占位，忙碌可见）。
+            if let img = firstImage1040 {
+                Color.clear.overlay {
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fill).allowsHitTesting(false)
+                }
+                .scaleEffect(1.6)
+                .blur(radius: 22)
+                .saturation(1.5)
+                .brightness(-0.22)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
             } else {
                 Color.white.opacity(0.08)
             }
@@ -2398,11 +2483,18 @@ struct GenreCard: View {
             // 海报横排，下沿渐隐；1023 M11 每张严格 2:3 不再上下裁
             VStack(spacing: 0) {
                 HStack(spacing: 2) {
-                    ForEach(Array(artItems.enumerated()), id: \.offset) { _, it in
+                    ForEach(Array(artItems.enumerated()), id: \.offset) { idx, it in
                         // 恒按三格宽算 2:3，少于三张也不放大裁切
                         let pw: CGFloat = max(0, (width1026 - 4) / 3)
                         PosterChain1023(urls: home1036 ? homeCardChain1036(it) : itemArtChain1031(it), title: it.title,
-                                        fillOnly1027: home1036 || !Device.isPad, strict1028: home1036 || !Device.isPad)
+                                        fillOnly1027: home1036 || !Device.isPad, strict1028: home1036 || !Device.isPad,
+                                        fallback1040: (home1036 || !Device.isPad) ? backdropChain1040(it) : homeCardChain1036(it),
+                                        fast1040: true,
+                                        onImage1040: idx == 0 ? { img in
+                                            if firstID1040 == nil || firstID1040 == it.id {
+                                                firstID1040 = it.id; firstImage1040 = img
+                                            }
+                                        } : nil)
                             .frame(width: pw, height: pw * 1.5)
                             .clipped()
                     }
@@ -2466,6 +2558,9 @@ struct GenreCard: View {
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
+        .onChange(of: artItems1026.first?.id, initial: true) { _, newID in
+            if firstID1040 != newID { firstID1040 = newID; firstImage1040 = nil }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)

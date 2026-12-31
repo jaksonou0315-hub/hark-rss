@@ -237,6 +237,11 @@ struct TrackMenu550Host: View {
                 }
             }
         }
+        // 1039 宿主撑满全屏：无菜单时 ZStack 尺寸塌成 0 被根层摆到屏幕中央，
+        // 扫描胶囊/toast 锚中线且宽度提案 0、文字压没成灰/黑椭圆（封面/标题上）。
+        // 无菜单不吃点按（胶囊/toast 本就 allowsHitTesting false），菜单打开原行为保留
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(center.item != nil)
         // 933 音乐/有声书播放覆盖层打开时忙碌胶囊也挂这里（根层在覆盖层之上）；
         // 没打开时频道主页/推入页各有自己的，不重复叠
         .modifier(ScanCapsule933(bottom933: 110, enabled933: MusicExpand.shared.presented))
