@@ -1,3 +1,12 @@
+## 1.23.1032 (1217)
+海报分通道修订版 R1-R6 落地（本地攒批不出包，叠1031，用户定开屏候选保留、选集图失败按我方）。R1 合集统一 collectionArtURL1031（品牌/网格/预取，iPad 无合集横图靠成员 backdrop）；R2 预取/品牌顶渐变改 firstArt1031(heroChain) 与显示链首一致（posterHi 源 TMDB 缓存）；R3 EpisodeThumb 手机 still 失败走 PosterImage onFailure1032 保 PosterCache/失败账/重试链，切灰底居中竖图不裁、成功切回；R4 Device.isPad 本就 idiom 判断不动；R5 dedup1031 链出口去 nil/重复；R6 DetailView poster 改名 channelArt、heroChain1023 删死参数 padWide（4 调用处）。开屏候选列表保留未动。字号锁定。未编译未真机验。
+
+## 1.23.1031 (1216)
+手机/iPad 海报分通道（本地攒批不出包，叠1030，用户定不走一条通道）。统一入口 artChain1031/itemArtChain1031：手机只取竖 poster/posterHi、绝不取 backdrop；iPad 只取横 backdrop/detailsBackdrop、绝不取 poster（含分屏/横屏不换通道）。覆盖影视卡/横版卡/类型卡/合集卡（iPad 不用 collectionPoster）/品牌卡与合集/搜索推荐/相关推荐、主页轮播与背景喂图、详情 hero 与取色、继续观看与选集兜底（still 单集图共用）、ATV 选集/下一集、开屏落位、弹窗海报底、直播节目图、匹配候选/下载缩略图，以及主页/网格/搜索/详情/品牌预取与全库预缓存/启动暖图——全部只走本通道，无跨通道兜底；本通道无图/失败显占位。未编译未真机验。
+
+## 1.23.1030 (1215)
+- 影视 hero 海报完整显示恢复（本地攒批不出包，叠1029，用户截图 TMDB《冬季》竖海报两人、App 详情 hero 只剩一人放大裁切）。根因：手机 hero 框 440×688（0.72屏高）与竖海报2:3比例接近，fill 本只裁约4%宽，裁成一人的是 backdrop 横图进了 hero——1028 hero 链改 poster(w500) 先于同图 posterHi(w780)，w500 一次失败/被失败账封禁即落 backdrop，1027/1029 fillOnly 又把横图 fill 裁满竖框只剩中间一人，且 strict 一遍定案不再重试换回。修：heroChain 手机恢复1023前原口径同图 posterHi 先→poster→backdrop 兜底；详情 hero/主页轮播手机改 hero1030 原版口径——比例失配 fit 完整显示+同图模糊铺底绝不 fill 裁人，兜底图上屏后按原 PosterImage 3/8/20秒重试高优先竖海报成功换回，TMDB 竖海报档(w500/w780)解出横图判毒缓存删内存+磁盘重下一次。卡片 strict/fill、iPad 横图口径不动。改动 HomeView/DetailView/Glass/project.yml/VERSIONS.md。未编译未真机验。
+
 ## 1.23.1029 (1214)
 - 主页轮播 slide 补 strict/fill 手机接线（用户出包，叠1028）。1028 审计例外：主页 hero 轮播 slideArt1026 的 PosterChain1023 只传 bare1023，手机走旧两遍加载，已缓存 backdrop 理论上可 interim 先闪横图、backdrop 兜底时完整显示留色带。修：slide 图层传 fillOnly1027/strict1028（均 !Device.isPad，同手机卡/详情 hero 口径）——手机竖屏 poster 先完整加载、真失败才 backdrop 兜底、fill 等比裁切不拉长不留色带；手机横屏链首 backdrop 为既有设计、strict 按序 fill；iPad（含分屏）口径一行不动，横图优先不变。改动 HomeView/project.yml/VERSIONS.md（同批推 1028 的 DetailView）。未真机验。
 

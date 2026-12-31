@@ -516,8 +516,8 @@ enum LiveProgramArt847 {
                 if let m = hits.first(where: {
                     (normalize847($0.title) == want
                      || normalize847($0.originalTitle ?? "") == want)
-                    && ($0.backdrop != nil || $0.poster != nil)
-                }), let u = m.backdrop ?? m.poster {
+                    && (Device.isPad ? $0.backdrop != nil : $0.poster != nil)
+                }), let u = Device.isPad ? m.backdrop : m.poster {
                     return .found(u)
                 }
             }

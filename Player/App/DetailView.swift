@@ -308,7 +308,7 @@ struct DetailView: View {
             // 1.23.39：先同步套用缓存的底色 / 模糊背景 / 详情，进来就是最终样子
             if !shown { shown = true }      // 1.23.252 渐次出现（每个区块自带很短的错开延迟）
             guard let item else { return }
-            tone.applyCached(item.poster ?? item.backdrop)   // 1023 backdrop-only 也取色
+            tone.applyCached(itemArtURL1031(item))   // 1031 取色只走本通道
             if details == nil, let id = TMDB.detailsId(item) {
                 details = TMDB.cachedDetails(id: id, tv: item.isTV) ?? ((item.tmdbId ?? 0) > 0 ? nil : TMDB.cachedDetails(id: id, tv: !item.isTV))
             }
@@ -316,8 +316,8 @@ struct DetailView: View {
         .task(id: "\(itemId)|\(item?.poster?.absoluteString ?? "")|\(item?.backdrop?.absoluteString ?? "")") {
             if season == nil { season = item?.seasons.first }
             guard let item else { return }
-            let poster = item.poster ?? item.backdrop
-            Task { await tone.load(poster) }
+            let channelArt = itemArtURL1031(item)
+            Task { await tone.load(channelArt) }
             // 1.23.39：本地 NFO（tmdbId 为负）或没匹配时，用文件名里的 tmdbid；拉不到换类型再试，网络失败 3 秒后再试一次
             if let id = TMDB.detailsId(item) {
                 let had = details != nil
@@ -336,7 +336,7 @@ struct DetailView: View {
                     if zh != cast { details?.cast = zh }
                 }
                 // 1023 M10 本地 poster 不被 TMDB posterHi 顶掉（异图不换主图）
-                if let hi = d.posterHi, hi != item.poster, item.poster == nil || sameArt1023(hi, item.poster) {
+                if !Device.isPad, let hi = d.posterHi, hi != item.poster, item.poster == nil || sameArt1023(hi, item.poster) {
                     await tone.loadHiImage(hi)
                 }
             }
@@ -346,8 +346,8 @@ struct DetailView: View {
             guard let item else { return }
             var urls: [URL] = []
             urls += item.episodes(season: season ?? item.seasons.first).prefix(30)
-                .compactMap { tmdbSize1023($0.still, "w780") ?? $0.still ?? item.backdrop ?? item.poster }
-            urls += related(item).compactMap { $0.poster ?? $0.backdrop }
+                .compactMap { tmdbSize1023($0.still, "w780") ?? $0.still ?? itemArtURL1031(item) }
+            urls += related(item).compactMap { itemArtURL1031($0) }
             urls += (details?.cast ?? []).compactMap { tmdbSize1023($0.photo, "w342") ?? $0.photo }
             if !urls.isEmpty { PosterCache.shared.prefetch(urls) }
         }
@@ -391,7 +391,7 @@ struct DetailView: View {
     private var mainPosterURL567: URL? {
         // 1023 M10 背景喂图 = hero 链首同一张，不再背景色与 hero 图对不上
         heroChain1023(poster: item?.poster, backdrop: item?.backdrop, posterHi: details?.posterHi,
-                      detailsBackdrop: details?.backdrop, padWide: padDetail1004).compactMap { $0 }.first
+                      detailsBackdrop: details?.backdrop).compactMap { $0 }.first
     }
 
     @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
@@ -412,15 +412,14 @@ struct DetailView: View {
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
             DetailHeroLayer(scroll: heroScroll, height: height, depth: 1) {
-            // 1023 H3 兜底链统一：手机 posterHi（同图）→poster→backdrop，
-            // poster nil/dead 不再大图灰、posterHi 失败回 w500；iPad regular
-            // backdrop 优先完整显示（1003/1004 口径链视图承接）；iPad 分屏窄窗
-            // 走手机链，backdrop-only 完整显示+模糊铺底不裁条（M12）。
+            // 1030 hero 原版口径：手机同图 posterHi（w780 竖海报）→poster→backdrop，
+            // 比例失配完整显示+模糊铺底绝不 fill 裁人（1027/1029 fill 把 backdrop
+            // 裁成一人，《冬季》截图），兜底上屏后仍重试竖海报换回；iPad regular
+            // backdrop 优先完整显示（1003/1004 口径不变）。
             PosterChain1023(urls: heroChain1023(poster: item.poster, backdrop: item.backdrop,
                                                 posterHi: details?.posterHi,
-                                                detailsBackdrop: details?.backdrop,
-                                                padWide: padDetail1004),
-                            bare1023: true, fillOnly1027: !padDetail1004, strict1028: !padDetail1004)
+                                                detailsBackdrop: details?.backdrop),
+                            bare1023: true, hero1030: !padDetail1004)
             .frame(width: width, height: height)
             .clipped()
             // fade the poster out into the frosted backdrop below it instead of into a flat colour
@@ -744,7 +743,7 @@ struct DetailView: View {
                             else { withAnimation(.easeInOut(duration: 0.15)) { pickedEp = ep.id } }
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                PosterChain1023(urls: [tmdbSize1023(ep.still, "w780"), ep.still, item.backdrop, item.poster], title: item.title)   // 1023 H4/M9 still 升档+链兜底
+                                PosterChain1023(urls: episodeArtChain1031(still: ep.still, poster: item.poster, backdrop: item.backdrop), title: item.title)   // 1023 H4/M9 still 升档+链兜底
                                     .frame(width: 232, height: 130)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .overlay {
@@ -1050,7 +1049,7 @@ struct DetailView: View {
                             NavigationLink(value: DetailRoute(it, "rel|\(itemId)")) {
                                 VStack(alignment: .leading, spacing: 5) {
                                     // 1023 M11 124×186 严格 2:3（原 180 上下裁）；poster dead 回 backdrop
-                                    PosterChain1023(urls: [it.poster, it.backdrop], title: it.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
+                                    PosterChain1023(urls: itemArtChain1031(it), title: it.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                                         .frame(width: 124, height: 186)
                                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                         .detailZoomSource("rel|\(itemId)|\(it.id)", cornerRadius: 14)
@@ -1287,7 +1286,7 @@ struct AllEpisodesSheet: View {
                         HStack(spacing: 12) {
                             // 942 缩略图 112×63 圆角 10，当前集白描边 2 + 正在播放胶囊 + 进度条（同 ATV 917）
                             ZStack(alignment: .topLeading) {
-                                PosterChain1023(urls: [tmdbSize1023(ep.still, "w780"), ep.still, item.backdrop, item.poster], title: item.title)   // 1023 H4/M9 still 升档+链兜底
+                                PosterChain1023(urls: episodeArtChain1031(still: ep.still, poster: item.poster, backdrop: item.backdrop), title: item.title)   // 1023 H4/M9 still 升档+链兜底
                                     .frame(width: 112, height: 63)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 if ep.id == cur942 {
@@ -1322,7 +1321,7 @@ struct AllEpisodesSheet: View {
                     .buttonStyle(.plain)
                     .listRowBackground(ep.id == cur942 ? Color.white.opacity(0.14) : Color.white.opacity(0.075))   // 942 当前集整行提亮
                 }
-            }.glassRows() }.videoSheet942(poster: Device.isPad ? (item.backdrop ?? item.poster) : (item.poster ?? item.backdrop))
+            }.glassRows() }.videoSheet942(poster: itemArtURL1031(item))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {

@@ -368,6 +368,11 @@ final class PosterCache {
     private var decoding: [URL: (task: Task<UIImage?, Never>, waiters: Int)] = [:]
     private var prefetchGen = 0
     func clearMemory() { mem.removeAllObjects() }
+    /// 1030 毒缓存失效：删内存+磁盘副本，下次 load 重新下载（hero 竖海报档解出横图时用）。
+    @MainActor static func invalidate1030(_ u: URL) {
+        try? FileManager.default.removeItem(at: file(u))
+        PosterCache.shared.mem.removeObject(forKey: canonical1023(u) as NSURL)
+    }
     /// 1.23.75 退到后台：内存里的海报降到 40 MB，系统就不容易把我们杀掉（以前切出去再回来要重新启动）；回前台恢复，磁盘缓存还在，海报很快回来
     private init() {
         let nc = NotificationCenter.default
@@ -736,10 +741,24 @@ struct EpisodeThumb: View {
     var backdrop: URL?
     var poster: URL?
     var title: String = ""
+    @State private var stillFailed1032 = false
     var body: some View {
-        if let main = still ?? backdrop {
-            PosterImage(url: main, title: title, fallback: still != nil ? (backdrop ?? poster) : poster)
-        } else if let poster {
+        // 1031 still 共用，兜底只走本通道：手机 poster、iPad backdrop
+        // 1032 R3 手机 still 失败：PosterImage onFailure 切灰底居中竖图不裁，
+        // 仍走 PosterCache/失败账/重试（成功回调切回 still），不绕 AsyncImage。
+        if !Device.isPad, let still {
+            ZStack {
+                phonePosterOnGray1032
+                PosterImage(url: still, title: title,
+                            onFailure1032: { stillFailed1032 = true },
+                            onSuccess1032: { stillFailed1032 = false })
+                    .opacity(stillFailed1032 ? 0 : 1)
+            }
+            .clipped()
+            .onChange(of: still) { stillFailed1032 = false }
+        } else if let main = still ?? (Device.isPad ? backdrop : nil) {
+            PosterImage(url: main, title: title, fallback: still != nil ? backdrop : nil)
+        } else if let poster, !Device.isPad {
             ZStack {
                 // 1001 背景不用模糊封面色：中性深灰垫底（原海军蓝），竖版海报本体保留
                 NeutralGray1001.gradient
@@ -751,6 +770,15 @@ struct EpisodeThumb: View {
             PosterImage(url: nil, title: title)
         }
     }
+    @ViewBuilder private var phonePosterOnGray1032: some View {
+        if let poster {
+            ZStack {
+                NeutralGray1001.gradient
+                PosterImage(url: poster, title: title).aspectRatio(2 / 3, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous)).padding(.vertical, 6)
+            }.clipped()
+        } else { PosterImage(url: nil, title: title) }
+    }
 }
 
 struct PosterImage: View {
@@ -760,6 +788,9 @@ struct PosterImage: View {
     var fallback: URL? = nil
     /// 1003 iPad hero 完整显示不裁头：true 时 scaledToFit（默认 fill，其余调用点不变）
     var fit1003 = false
+    /// 1032 R3 主图最终失败/成功回调（选集图失败切灰底竖图，仍走 PosterCache 链）
+    var onFailure1032: (() -> Void)? = nil
+    var onSuccess1032: (() -> Void)? = nil
     @State private var image: UIImage?
     /// 1023 H2 身份校验：image 属于哪个 URL（主图或 fallback）。格子复用到新条目时
     /// 旧图身份对不上当前 url/fallback 就绝不显示（原 `image ?? cached(url)` 旧图压新图串图）。
@@ -833,7 +864,7 @@ struct PosterImage: View {
                 if let fb, let f = await loadFallback(fb, gen: gen) {
                     guard !Task.isCancelled, gen == gen1023 else { return }
                     assign1023(f, for: fb, gen: gen)
-                } else if gen == gen1023 { phase1023 = 2 }
+                } else if gen == gen1023 { phase1023 = 2; onFailure1032?() }
                 return
             }
             // 3 automatic failures in a row: stop asking the network for it (刮削失败账本); still show the fallback
@@ -841,7 +872,7 @@ struct PosterImage: View {
                 if let fb, let f = await loadFallback(fb, gen: gen) {
                     guard !Task.isCancelled, gen == gen1023 else { return }
                     assign1023(f, for: fb, gen: gen)
-                } else if gen == gen1023 { phase1023 = 2 }
+                } else if gen == gen1023 { phase1023 = 2; onFailure1032?() }
                 return
             }
             // a failed load (busy network while matching) retries while the tile stays on screen
@@ -869,7 +900,7 @@ struct PosterImage: View {
                 // 1023 M18 失败账本由 ScrapeFailures 内部按时间窗去重，
                 // 格子反复挂载不再快速攒满封禁；已显示 fallback 时不算失败态。
                 ScrapeFailures.shared.fail(.image(url))
-                if !isFallbackShown1023 { phase1023 = 2 }
+                if !isFallbackShown1023 { phase1023 = 2; onFailure1032?() }
             }
         }
         // a background download finished for this very URL: reload just this card, not the whole wall
@@ -891,7 +922,7 @@ struct PosterImage: View {
     private func assign1023(_ img: UIImage, for u: URL, gen: Int) {
         guard gen == gen1023 else { return }
         image = img; imageFor1023 = u; phase1023 = 0
-        if u == url { PosterBus.done1023(u) }
+        if u == url { PosterBus.done1023(u); onSuccess1032?() }
     }
 
     private func loadFallback(_ u: URL, gen: Int) async -> UIImage? {

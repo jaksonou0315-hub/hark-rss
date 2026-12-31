@@ -90,7 +90,7 @@ struct CategorySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
             .onAppear { MenuGate.reset() }   // 1.23.179
-            .videoSheet942(poster: pick.ids.first.flatMap { LibraryStore.shared.item($0)?.poster })   // 942 该片海报底取代海军蓝呈现底
+            .videoSheet942(poster: pick.ids.first.flatMap { LibraryStore.shared.item($0) }.flatMap { itemArtURL1031($0) })   // 942 该片海报底取代海军蓝呈现底
         }
         .sheetSize623(.fixed)   // 623 固定62%可上拉large
     }

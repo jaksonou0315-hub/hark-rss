@@ -28,17 +28,41 @@ func tmdbSize1023(_ u: URL?, _ size: String) -> URL? {
     return URL(string: parts[0] + "/t/p/" + size + String(parts[1][slash...]))
 }
 
-/// 1023 hero 取图口径统一（主页轮播 / 详情 hero / 背景喂图共用同一条链首）：
-/// 手机竖图优先 posterHi（同图才提前，本地图不被顶掉）→ poster → backdrop
-/// → TMDB backdrop → 异图 posterHi 垫底；iPad regular 横图优先 backdrop。
-/// poster nil/dead 不再大图灰，backdrop-only 不再被 fill 成竖条（链视图完整显示）。
-func heroChain1023(poster: URL?, backdrop: URL?, posterHi: URL?, detailsBackdrop: URL?, padWide: Bool) -> [URL?] {
+/// 1031 手机/iPad 海报分通道（用户定）：手机只取竖 poster/posterHi，
+/// 绝不取 backdrop；iPad 只取横 backdrop/detailsBackdrop，绝不取 poster。
+/// 卡片/hero/轮播/详情/背景/预取共用此入口，无跨通道兜底；
+/// 本通道无图或加载失败就占位，不拿另一通道的图顶替。
+/// 1032 R5 链出口去重：去 nil 与重复地址保序（posterHi==poster、still 已 w780）。
+func dedup1031(_ xs: [URL?]) -> [URL?] {
+    var seen = Set<URL>()
+    return xs.filter { u in guard let u else { return false }; return seen.insert(u).inserted }
+}
+func artChain1031(poster: URL?, backdrop: URL?, posterHi: URL? = nil, detailsBackdrop: URL? = nil) -> [URL?] {
+    if Device.isPad { return dedup1031([backdrop, detailsBackdrop]) }
     let hiFirst = posterHi != nil && (poster == nil || sameArt1023(posterHi, poster))
-    if padWide {
-        return [backdrop, detailsBackdrop, hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi]
-    }
-    // 1028 手机恢复原海报优先：poster 先、posterHi 同图次之，backdrop 只兜底
-    return [poster, hiFirst ? posterHi : nil, backdrop, detailsBackdrop, hiFirst ? nil : posterHi]
+    return dedup1031([hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi])
+}
+/// 1032 R2 链首图：预取/取色/背景与显示同一张。
+func firstArt1031(_ chain: [URL?]) -> URL? { chain.lazy.compactMap { $0 }.first }
+func itemArtChain1031(_ it: LibraryItem) -> [URL?] { artChain1031(poster: it.poster, backdrop: it.backdrop) }
+func itemArtURL1031(_ it: LibraryItem) -> URL? { firstArt1031(itemArtChain1031(it)) }
+func hasArt1031(_ it: LibraryItem) -> Bool { itemArtURL1031(it) != nil }
+/// 1032 R1 合集图统一入口：手机合集竖海报、iPad 合集横图（模型暂无横图传 [] 靠成员兜）。
+func collectionArtURL1031(posters: [URL], backdrops: [URL] = []) -> URL? {
+    Device.isPad ? backdrops.first : posters.first
+}
+/// 选集/继续观看：still 是单集图（两端共用），兜底只走本机通道海报。
+func episodeArtChain1031(still: URL?, poster: URL?, backdrop: URL?) -> [URL?] {
+    dedup1031([tmdbSize1023(still, "w780"), still] + artChain1031(poster: poster, backdrop: backdrop))
+}
+/// 1032 R6 删死参数 padWide（按设备分通道，分屏/横屏不换通道）。
+func heroChain1023(poster: URL?, backdrop: URL?, posterHi: URL?, detailsBackdrop: URL?) -> [URL?] {
+    artChain1031(poster: poster, backdrop: backdrop, posterHi: posterHi, detailsBackdrop: detailsBackdrop)
+}
+/// 1032 R2 hero 链首（posterHi/detailsBackdrop 取 TMDB 缓存，与 hero 显示同源）。
+func heroFirstArt1032(_ it: LibraryItem) -> URL? {
+    let d = TMDB.detailsId(it).flatMap { TMDB.cachedDetails(id: $0, tv: it.isTV) }
+    return firstArt1031(heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: d?.posterHi, detailsBackdrop: d?.backdrop))
 }
 
 /// 1023 链式海报：按序兜底（poster→backdrop、still→backdrop→poster、
@@ -60,6 +84,10 @@ struct PosterChain1023: View {
     var fillOnly1027 = false
     /// 1028 手机原海报口径：严格按序加载，poster 没失败前不拿 backdrop interim 顶替
     var strict1028 = false
+    /// 1030 hero 原版口径：完整显示优先（比例失配 fit+模糊铺底，绝不 fill 裁人），
+    /// 兜底图先上屏后仍按原 PosterImage 节奏重试高优先竖海报、成功即换回，
+    /// 不让一次失败把 backdrop 永久顶替原海报。
+    var hero1030 = false
     @State private var image: UIImage?
     @State private var loadedURL: URL?
     @State private var phase1023 = 0   // 0 加载中 1 失败 2 无图
@@ -106,7 +134,7 @@ struct PosterChain1023: View {
         let frameA = size.width / max(size.height, 1)
         // 横图进竖框（比值>1.35 会裁成竖条）或竖图进横/方框（frameA/imgA>1.02
         // 会上下裁标题/头）→ 完整显示；其余接近同比例 fill 只裁一点边。
-        let fit = !fillOnly1027 && !fillTop1023 && (imgA / frameA > 1.35 || frameA / imgA > 1.02)
+        let fit = (!fillOnly1027 || hero1030) && !fillTop1023 && (imgA / frameA > 1.35 || frameA / imgA > 1.02)
         if fit {
             ZStack {
                 Image(uiImage: img).resizable().scaledToFill()
@@ -165,9 +193,26 @@ struct PosterChain1023: View {
         phase1023 = 0
     }
 
+    /// 1030 hero 图校验：TMDB 竖海报档（w500/w780）解出横图 = 缓存串图/毒缓存，
+    /// 删内存+磁盘副本重下一次；仍横图就原样交 fit 完整显示，不裁人。
+    /// 本地 NFO/服务器图不校验（源文件本身可能是横图，fit 承接）。
+    private func poison1030(_ img: UIImage, _ u: URL) -> Bool {
+        hero1030 && (u.host ?? "").hasSuffix("tmdb.org") &&
+            (u.absoluteString.contains("/w500/") || u.absoluteString.contains("/w780/")) &&
+            img.size.width > img.size.height * 1.15
+    }
+
+    private func loadChecked1030(_ u: URL) async -> UIImage? {
+        guard let img = await PosterCache.shared.load(u) else { return nil }
+        guard poison1030(img, u) else { return img }
+        await PosterCache.invalidate1030(u)
+        if let again = await PosterCache.shared.load(u) { return again }
+        return img
+    }
+
     private func load1023() async {
         let list = chain
-        if strict1028 {
+        if strict1028 && !hero1030 {
             // 1028 原口径：链首（原竖海报）先完整加载，成功即显示；
             // 只有链首真失败才轮到 backdrop 兜底，backdrop 不再先上屏顶掉海报。
             for u in list {
@@ -193,12 +238,14 @@ struct PosterChain1023: View {
         for (i, u) in list.enumerated() {
             if Task.isCancelled { return }
             if let c = PosterCache.shared.cached(u) {
+                if poison1030(c, u) { await PosterCache.invalidate1030(u); continue }
                 show1023(c, u)
                 if i == 0 { return }
                 interim = u; interimIdx = i; break
             }
             if let d = await PosterCache.shared.loadLocal(u) {
                 if Task.isCancelled { return }
+                if poison1030(d, u) { await PosterCache.invalidate1030(u); continue }
                 show1023(d, u)
                 if i == 0 { return }
                 interim = u; interimIdx = i; break
@@ -207,16 +254,37 @@ struct PosterChain1023: View {
         // 第二遍：网络按序补；已有 interim 只试它之前更高优先的，不拿更低优先的换掉它
         for u in list.prefix(interimIdx) {
             if Task.isCancelled { return }
-            if let c = PosterCache.shared.cached(u) { show1023(c, u); return }
+            if let c = PosterCache.shared.cached(u), !poison1030(c, u) { show1023(c, u); return }
             // 本地假 URL / 非 http：盘上没有就下一张，不发必失败请求、不记账
             let host = (u.host ?? "").lowercased()
             guard ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark" else { continue }
-            if ScrapeFailures.shared.blocked(.image(u)) { continue }
-            if let img = await PosterCache.shared.load(u) {
+            if ScrapeFailures.shared.blocked(.image(u)) && !hero1030 { continue }
+            if let img = await loadChecked1030(u) {
                 if Task.isCancelled { return }
                 show1023(img, u); return
             }
             if !Task.isCancelled { ScrapeFailures.shared.fail(.image(u)) }
+        }
+        if hero1030 {
+            // 1030 原 PosterImage 节奏：兜底图（backdrop）已上屏也不定案，
+            // 高优先竖海报 3/8/20 秒后重试，成功交叉换回；全失败才保留兜底。
+            let targets1030: [URL] = Array(list.prefix(interimIdx))
+            for wait1030 in [3, 8, 20] as [UInt64] {
+                if targets1030.isEmpty { break }
+                try? await Task.sleep(nanoseconds: wait1030 * 1_000_000_000)
+                if Task.isCancelled { return }
+                for u in targets1030 {
+                    if Task.isCancelled { return }
+                    if let img = await loadChecked1030(u) {
+                        if Task.isCancelled { return }
+                        show1023(img, u); return
+                    }
+                }
+            }
+            if interim != nil { return }
+            if Task.isCancelled { return }
+            phase1023 = 1
+            return
         }
         if interim != nil { return }   // 兜底图已上屏，高优先图失败不撤图
         if Task.isCancelled { return }
@@ -1035,7 +1103,7 @@ struct HomeShelves {
         h.other = by[.other] ?? []
         h.unwatched = Groupings.unwatched(recent, marks: marks)
         h.genres = Groupings.genres(items)
-        let withArt = recent.filter { $0.poster != nil || $0.backdrop != nil }
+        let withArt = recent.filter { hasArt1031($0) }
         h.hero = Array(LaunchShuffle.shuffled(withArt.isEmpty ? recent : withArt, salt: 1).prefix(8))
         h.cont = Groupings.continueWatching(items)
         // same rule as 设置 › 资源库: matched films / matched series / not matched online (BL, 纪录片… count as 电影 or 电视剧 by type)
@@ -1127,24 +1195,22 @@ struct HomeView: View {
     }
     private var prefetchURLs1025: [URL] {
         var urls: [URL] = []
-        let heroURLs: [URL] = shelves.hero.compactMap { item in
-            Device.isPad ? (item.backdrop ?? item.poster) : (item.poster ?? item.backdrop)
-        }
+        let heroURLs: [URL] = shelves.hero.compactMap { heroFirstArt1032($0) }
         urls += heroURLs
         let contURLs: [URL] = shelves.cont.compactMap { entry in
-            entry.file.still ?? entry.item.backdrop ?? entry.item.poster
+            entry.file.still ?? itemArtURL1031(entry.item)
         }
         urls += contURLs
-        let recentURLs: [URL] = shelves.recent.prefix(30).compactMap { item in item.backdrop ?? item.poster }
+        let recentURLs: [URL] = shelves.recent.prefix(30).compactMap { itemArtURL1031($0) }
         urls += recentURLs
         let rows: [[LibraryItem]] = [shelves.movies, shelves.animeMovies, shelves.shows, shelves.anime,
                                      shelves.variety, shelves.docs, shelves.concerts, shelves.bl, shelves.other]
         for row in rows {
-            let rowURLs: [URL] = row.prefix(12).compactMap { item in item.poster ?? item.backdrop }
+            let rowURLs: [URL] = row.prefix(12).compactMap { itemArtURL1031($0) }
             urls += rowURLs
         }
         for bucket in shelves.genres.prefix(12) {
-            let bucketURLs: [URL] = bucket.items.prefix(3).compactMap { item in item.poster ?? item.backdrop }
+            let bucketURLs: [URL] = bucket.items.prefix(3).compactMap { itemArtURL1031($0) }
             urls += bucketURLs
         }
         return urls
@@ -1777,8 +1843,7 @@ struct HeroCarousel: View {
     /// 1023 背景用的图 = slide 链首同一张（heroChain1023 同口径）
     private func bgURL(_ it: LibraryItem) -> URL? {
         heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: metas[it.id]?.posterHi,
-                      detailsBackdrop: metas[it.id]?.backdrop,
-                      padWide: Device.isPad && Device.windowSize.width >= 600).compactMap { $0 }.first
+                      detailsBackdrop: metas[it.id]?.backdrop).compactMap { $0 }.first
     }
 
     /// 1023 M15 hero 预缓存：原后台只预缓存 poster，轮播到 posterHi/backdrop
@@ -1801,11 +1866,8 @@ struct HeroCarousel: View {
 
     // 1026 编译修复：slide 拆图层/文字层子视图 + 取图链/简介显式类型
     private func chain1026(_ it: LibraryItem, _ d: TMDBDetails?, width: CGFloat) -> [URL?] {
-        let padWide: Bool = Device.isPad && width >= 600
-        let landscape: Bool = width > heroH
-        if landscape && !padWide { return [it.backdrop, d?.backdrop, d?.posterHi, it.poster] }
         return heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: d?.posterHi,
-                             detailsBackdrop: d?.backdrop, padWide: padWide)
+                             detailsBackdrop: d?.backdrop)
     }
 
     private func overview1026(_ it: LibraryItem, _ d: TMDBDetails?) -> String? {
@@ -1823,9 +1885,9 @@ struct HeroCarousel: View {
         let landscape: Bool = width > heroH
         let chain: [URL?] = chain1026(it, d, width: width)
         return ZStack(alignment: .top) {
-                // 1029 主页轮播补 strict/fill 手机接线：竖屏 poster 先完整加载、
-                // backdrop 只兜底不 interim 闪横图，fill 不留色带；iPad 口径不变
-                PosterChain1023(urls: chain, bare1023: true, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
+                // 1030 主页轮播 hero 原版口径：同图 posterHi 竖海报先、完整显示
+                // 不 fill 裁人、兜底后重试换回；iPad 口径不变
+                PosterChain1023(urls: chain, bare1023: true, hero1030: !Device.isPad)
                     .frame(width: width, height: padWide || landscape ? heroH : min(heroH, width * 1.5))
                     .clipped()
             }
@@ -2027,7 +2089,7 @@ struct WideTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // 1023 backdrop dead 回 poster（完整显示+模糊铺底，与详情选集同口径）
-            PosterChain1023(urls: [item.backdrop, item.poster], title: item.title, fillOnly1027: !Device.isPad)
+            PosterChain1023(urls: itemArtChain1031(item), title: item.title)
                 .frame(width: width, height: width * 0.5625)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2070,7 +2132,7 @@ struct PosterTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             // 1023 H3 poster nil/dead 回 backdrop（完整显示不再永久占位/竖条）
-            PosterChain1023(urls: [item.poster, item.backdrop], title: item.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
+            PosterChain1023(urls: itemArtChain1031(item), title: item.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2113,8 +2175,7 @@ struct ContinueCard: View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack {
                 // 1023 H4 同口径链：still（M9 升 w780，404 回 w300）→backdrop→poster
-                PosterChain1023(urls: [tmdbSize1023(entry.file.still, "w780"), entry.file.still,
-                                       entry.item.backdrop, entry.item.poster], title: entry.item.title)
+                PosterChain1023(urls: episodeArtChain1031(still: entry.file.still, poster: entry.item.poster, backdrop: entry.item.backdrop), title: entry.item.title)
                     .frame(width: 214, height: 120).clipped().contentShape(Rectangle())
                 Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
                     .frame(width: 46, height: 46).glass(in: Circle())
@@ -2139,16 +2200,14 @@ struct GenreCard: View {
     private var artItems1026: [LibraryItem] {
         // 1023 M14 backdrop-only 也进类型卡（有 poster 的优先排前补位），
         // 每张走 poster→backdrop 链，dead 不再留空位
-        let withPoster: [LibraryItem] = bucket.items.filter { $0.poster != nil }
-        let backdropOnly: [LibraryItem] = bucket.items.filter { $0.poster == nil && $0.backdrop != nil }
-        return Array((withPoster + backdropOnly).prefix(3))
+        return Array(bucket.items.filter { hasArt1031($0) }.prefix(3))
     }
 
     @ViewBuilder private var cardBG1026: some View {
         let artItems = artItems1026
             // 卡底：第一张海报放大模糊
             if let first = artItems.first {
-                PosterChain1023(urls: [first.poster, first.backdrop], bare1023: true)
+                PosterChain1023(urls: itemArtChain1031(first), bare1023: true)
                     .scaleEffect(1.6)
                     .blur(radius: 22)
                     .saturation(1.5)
@@ -2169,7 +2228,7 @@ struct GenreCard: View {
                     ForEach(Array(artItems.enumerated()), id: \.offset) { _, it in
                         // 恒按三格宽算 2:3，少于三张也不放大裁切
                         let pw: CGFloat = max(0, (width1026 - 4) / 3)
-                        PosterChain1023(urls: [it.poster, it.backdrop], title: it.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
+                        PosterChain1023(urls: itemArtChain1031(it), title: it.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                             .frame(width: pw, height: pw * 1.5)
                             .clipped()
                     }
@@ -2311,8 +2370,8 @@ struct ItemGridView: View {
         memoItems = xs
         memoEntries = computeEntries(xs)
         // 1.23.566 代表海报与轮播喂图同口径：iPad 用 backdrop、手机用 poster，缺一补另一
-        let rep566 = xs.first { $0.poster != nil || $0.backdrop != nil }
-        bgURL566 = Device.isPad ? (rep566?.backdrop ?? rep566?.poster) : (rep566?.poster ?? rep566?.backdrop)
+        let rep566 = xs.first { hasArt1031($0) }
+        bgURL566 = rep566.flatMap { itemArtURL1031($0) }
     }
     private func computeItems() -> [LibraryItem] {
         let xs: [LibraryItem]
@@ -2359,7 +2418,7 @@ struct ItemGridView: View {
         let e = entries
         guard i < e.count else { return }
         let urls = e[i..<min(e.count, i + 240)].compactMap { x -> URL? in
-            switch x { case .item(let it): return it.poster ?? it.backdrop; case .col(_, _, let p, _): return p.first }
+            switch x { case .item(let it): return itemArtURL1031(it); case .col(_, _, let p, _): return collectionArtURL1031(posters: p) }
         }
         PosterCache.shared.prefetch(urls)
     }
@@ -2376,9 +2435,9 @@ struct ItemGridView: View {
                     let sorted = m.sorted { ($0.year ?? 9999) < ($1.year ?? 9999) }
                     // 1023 M14 合集图不再只取第一部：合集海报 dead/nil 时按成员序兜底
                     var chain: [URL] = []
-                    if let cp = it.collectionPoster { chain.append(cp) }
+                    if let cp = collectionArtURL1031(posters: [it.collectionPoster].compactMap { $0 }) { chain.append(cp) }
                     for m in sorted where chain.count < 5 {
-                        if let u = m.poster ?? m.backdrop, !chain.contains(u) { chain.append(u) }
+                        if let u = itemArtURL1031(m), !chain.contains(u) { chain.append(u) }
                     }
                     out.append(.col(c, it.collectionName ?? it.title, chain, sorted))
                 }
@@ -2605,7 +2664,7 @@ struct ItemGridView: View {
         return ids.joined()
     }
     private var subPrefetchURLs1026: [URL] {
-        items.prefix(60).compactMap { $0.poster ?? $0.backdrop }
+        items.prefix(60).compactMap { itemArtURL1031($0) }
     }
 
     private func subShelf1026(_ g: (String, [LibraryItem])) -> some View {
@@ -2716,8 +2775,8 @@ struct BucketListView: View {
     /// 1.23.566 代表海报：第一个分类桶里第一张有图的海报（同 ItemGridView 口径）
     private var bgURL566: URL? {
         for b in buckets {
-            if let it = b.items.first(where: { $0.poster != nil || $0.backdrop != nil }) {
-                return Device.isPad ? (it.backdrop ?? it.poster) : (it.poster ?? it.backdrop)
+            if let it = b.items.first(where: { hasArt1031($0) }) {
+                return itemArtURL1031(it)
             }
         }
         return nil
@@ -2734,7 +2793,7 @@ struct BucketListView: View {
         return names.joined()
     }
     private var bucketPrefetchURLs1026: [URL] {
-        buckets.prefix(24).flatMap { $0.items.prefix(3).compactMap { $0.poster ?? $0.backdrop } }
+        buckets.prefix(24).flatMap { $0.items.prefix(3).compactMap { itemArtURL1031($0) } }
     }
     var body: some View {
         ZStack {
@@ -2782,7 +2841,7 @@ struct LibrarySearchView: View {
         historyRaw = h.prefix(20).joined(separator: "\n")
     }
     private func shuffle() {
-        let pool = library.items.filter { $0.poster != nil || $0.backdrop != nil }   // 1023 M14 backdrop-only 也进推荐
+        let pool = library.items.filter { hasArt1031($0) }   // 1031 只进本通道有图
         let rated = pool.filter { ($0.shownRating ?? 0) >= 6.5 }
         let src = rated.count >= 9 ? rated : pool
         picks = Array(src.shuffled().prefix(9)).map(\.id)
@@ -2849,7 +2908,7 @@ struct LibrarySearchView: View {
     private var searchPrefetchURLs1026: [URL] {
         let ids: [String] = results.prefix(60).map(\.id) + picks
         let items: [LibraryItem] = ids.compactMap { library.item($0) }
-        return items.compactMap { $0.poster ?? $0.backdrop }
+        return items.compactMap { itemArtURL1031($0) }
     }
     private func groupCollections1026(_ t: String) -> Bool {
         let named1026: Bool = t == "电影" || t == "动画电影"

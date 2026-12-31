@@ -1468,7 +1468,7 @@ extension ATVEpisodesTab917 {
     fileprivate func prefetch1023() {
         guard vm.seasons917.indices.contains(seasonIndex) else { return }
         let urls = vm.seasons917[seasonIndex].episodes.compactMap {
-            tmdbSize1023($0.thumbnailURL, "w780") ?? $0.thumbnailURL ?? $0.backdropURL ?? $0.posterURL
+            tmdbSize1023($0.thumbnailURL, "w780") ?? $0.thumbnailURL ?? (Device.isPad ? $0.backdropURL : $0.posterURL)
         }
         if !urls.isEmpty { PosterCache.shared.prefetch(urls) }
     }
@@ -1487,8 +1487,7 @@ struct ATVEpisodeCard917: View {
                     // 1023 H4 走 PosterCache 链（代理/失败账本/本地假 URL 只读盘），
                     // still 404 回 backdrop→poster，竖图完整显示+模糊铺底与详情同口径，
                     // 占位分加载/失败/无图；M9 still w300 在卡宽下升 w780（404 回 w300）
-                    PosterChain1023(urls: [tmdbSize1023(ep.thumbnailURL, "w780"), ep.thumbnailURL,
-                                           ep.backdropURL, ep.posterURL], title: ep.title)
+                    PosterChain1023(urls: episodeArtChain1031(still: ep.thumbnailURL, poster: ep.posterURL, backdrop: ep.backdropURL), title: ep.title)
                         .frame(width: m.cardW, height: m.cardH).clipped()
                     if ep.isCurrent {
                         Text("正在播放").font(.system(size: 11, weight: .medium))
@@ -1545,8 +1544,7 @@ struct ATVNextEpisodeCard917: View {
                     HStack(spacing: 14) {
                         ZStack {
                             // 1023 H4 同选集卡链口径，不再 AsyncImage 绕缓存/代理/账本
-                            PosterChain1023(urls: [tmdbSize1023(episode.thumbnailURL, "w780"), episode.thumbnailURL,
-                                                   episode.backdropURL, episode.posterURL], title: episode.title)
+                            PosterChain1023(urls: episodeArtChain1031(still: episode.thumbnailURL, poster: episode.posterURL, backdrop: episode.backdropURL), title: episode.title)
                                 .frame(width: 128, height: 72)
                                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             Circle().fill(.black.opacity(0.45)).frame(width: 34, height: 34)

@@ -101,7 +101,7 @@ struct SeasonVersionSheet: View {
                 // 605 量 ScrollView 内层 VStack 自然高(含16边距, 路径换行也算准)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentH605 = $0 }
             }
-            .videoSheet942(poster: Device.isPad ? (item.backdrop ?? item.poster) : (item.poster ?? item.backdrop))   // 942 海报底取代系统 grouped 灰
+            .videoSheet942(poster: itemArtURL1031(item))   // 942 海报底取代系统 grouped 灰
             .navigationTitle("选择第 \(season ?? 1) 季的版本")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("关闭") } }

@@ -153,10 +153,10 @@ enum SplashImages786 {
     /// 优先、poster 兜底；iPad backdrop 优先。原只取 poster，落位后首页换 posterHi 跳图。
     @MainActor static func heroURLs791(items: [LibraryItem]) -> [URL] {
         let recent = items.sorted { $0.added > $1.added }
-        let withArt = recent.filter { $0.poster != nil || $0.backdrop != nil }
+        let withArt = recent.filter { hasArt1031($0) }
         guard let first = LaunchShuffle.shuffled(withArt.isEmpty ? recent : withArt, salt: 1).first else { return [] }
         let hi = TMDB.detailsId(first).flatMap { TMDB.cachedDetails(id: $0, tv: first.isTV)?.posterHi }
-        let ordered: [URL?] = Device.isPad ? [first.backdrop, hi, first.poster] : [hi, first.poster, first.backdrop]
+        let ordered: [URL?] = artChain1031(poster: first.poster, backdrop: first.backdrop, posterHi: hi)
         var out: [URL] = []
         for u in ordered { if let u, !out.contains(u) { out.append(u) } }
         return out

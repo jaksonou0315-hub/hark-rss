@@ -35,7 +35,7 @@ struct PendingMatchView: View {
                         }
                     }
                 }
-            }.glassRows() }.videoSheet942(poster: rows.first?.item.poster)   // 942 海报底分组卡取代海军蓝
+            }.glassRows() }.videoSheet942(poster: rows.first?.item.flatMap { itemArtURL1031($0) })   // 942 海报底分组卡取代海军蓝
             .navigationTitle("待确认匹配")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -47,7 +47,7 @@ struct PendingMatchView: View {
 
     private func candidate(_ m: TMDBMatch) -> some View {
         HStack(spacing: 12) {
-            PosterImage(url: m.poster, title: m.title)
+            PosterImage(url: Device.isPad ? m.backdrop : m.poster, title: m.title)
                 .frame(width: 46, height: 69)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 4) {

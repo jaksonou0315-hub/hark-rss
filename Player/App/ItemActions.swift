@@ -537,7 +537,7 @@ struct DownloadsView: View {
                 if let s = f.season, let e = f.episode {
                     label = String(format: "S%02dE%02d · %@", s, e, f.episodeTitle ?? item.title)
                 }
-                out[f.id] = (item.poster, label)
+                out[f.id] = (itemArtURL1031(item), label)
             }
             if out.count == wanted.count { break }
         }
@@ -604,7 +604,7 @@ struct EditInfoView: View {
                     ForEach(results, id: \.id) { m in
                         choice(id: m.id) {
                             HStack(alignment: .top, spacing: 12) {
-                                PosterImage(url: m.poster, title: m.title)
+                                PosterImage(url: Device.isPad ? m.backdrop : m.poster, title: m.title)
                                     .frame(width: 70, height: 104)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                                 VStack(alignment: .leading, spacing: 6) {

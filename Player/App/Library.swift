@@ -217,8 +217,7 @@ final class LibraryStore: ObservableObject {
                     me.preview = true
                     // 首屏横幅 + 继续观看的图先从磁盘读进内存
                     var urls: [URL] = []
-                    for it in lite.prefix(12) { if let b = it.backdrop { urls.append(b) } }
-                    for it in lite.prefix(24) { if let p = it.poster { urls.append(p) } }
+                    for it in lite.prefix(24) { if let p = itemArtURL1031(it) { urls.append(p) } }
                     Task { @MainActor in await PosterCache.shared.warm(urls) }
                 }
             }
@@ -514,10 +513,10 @@ final class LibraryStore: ObservableObject {
         let sorted1023 = list.sorted { $0.added > $1.added }
             .filter { !$0.files.allSatisfy { off.contains($0.sourceId) } }
         // 1023: 全库 poster + 最新60部 backdrop（hero 首帧不闪糊/占位）；posterHi 在详情 warm 链
-        let urls = sorted1023.compactMap(\.poster) + sorted1023.prefix(60).compactMap(\.backdrop)
+        let urls = sorted1023.compactMap { itemArtURL1031($0) }   // 1031 只预缓存本通道
         guard !urls.isEmpty else { return }
         // 1.23.39：最新的 200 部顺便预存详情页要用的底色 / 模糊背景、TMDB 详情和标题图（后台、低优先、发热时停）
-        let warm = list.sorted { $0.added > $1.added }.prefix(200).map { ($0.poster, TMDB.detailsId($0), $0.isTV) }
+        let warm = list.sorted { $0.added > $1.added }.prefix(200).map { (itemArtURL1031($0), TMDB.detailsId($0), $0.isTV) }
         Task.detached(priority: .background) {
             for (p, id, tv) in warm {
                 await Thermal.breathe()
@@ -555,8 +554,7 @@ final class LibraryStore: ObservableObject {
         PosterSpec.migrateFromQualitySetting()
         let recent = items.sorted { $0.added > $1.added }
         var urls: [URL] = []
-        for it in recent.prefix(12) { if let b = it.backdrop { urls.append(b) } }
-        for it in recent.prefix(90) { if let p = it.poster { urls.append(p) } }
+        for it in recent.prefix(90) { if let p = itemArtURL1031(it) { urls.append(p) } }
         let all = items
         Task { @MainActor in
             await PosterCache.shared.warm(urls)

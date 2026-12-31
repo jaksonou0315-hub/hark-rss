@@ -89,7 +89,7 @@ struct BrandPageView: View {
         /// 1023 预取用图链（主图 + 兜底）
         var artURLs1023: [URL] {
             switch self {
-            case .item(let i): return [i.poster, i.backdrop].compactMap { $0 }
+            case .item(let i): return itemArtChain1031(i).compactMap { $0 }
             case .col(_, _, let p, let f, _): return [p, f].compactMap { $0 }
             }
         }
@@ -106,7 +106,7 @@ struct BrandPageView: View {
                     // 1023 原只取首部 poster：首部无海报（只有 backdrop）或合集海报失效就整卡占位。
                     // 候选链扫全部成员：合集海报 → 任一成员 poster → 任一成员 backdrop，去重后第二张作失败兜底。
                     var seen = Set<URL>(); var chain: [URL] = []
-                    for u in sorted.compactMap(\.collectionPoster) + sorted.compactMap(\.poster) + sorted.compactMap(\.backdrop)
+                    for u in sorted.compactMap({ collectionArtURL1031(posters: [$0.collectionPoster].compactMap { $0 }) }) + sorted.compactMap { itemArtURL1031($0) }
                     where seen.insert(u).inserted { chain.append(u) }
                     out.append(.col(c, it.collectionName ?? it.title, chain.first, chain.dropFirst().first, sorted))
                 }
@@ -150,7 +150,7 @@ struct BrandPageView: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentInsets.top } action: { _, v in
                 if scrollTopInset != v { scrollTopInset = v }
             }
-            .posterTopFade((hero.first?.poster ?? hero.first?.backdrop)?.absoluteString)   // 1023 poster nil 用 backdrop
+            .posterTopFade(hero.first.flatMap { heroFirstArt1032($0) }?.absoluteString)   // 1031 本通道
         }
         .navigationBarTitleDisplayMode(.inline)
         // 1.23.42：logo 放在导航栏标题位置（和「短剧漫剧」标题同一行，用户 13:46 截图）
@@ -298,7 +298,7 @@ struct BrandPageView: View {
         if MenuGate.busy { pending = true; return }
         let st = studio
         let xs = library.items.filter { Groupings.category($0) == st.category }.sorted { $0.added > $1.added }
-        let withArt = xs.filter { $0.poster != nil || $0.backdrop != nil }
+        let withArt = xs.filter { hasArt1031($0) }
         var t = Transaction(); t.disablesAnimations = true
         withTransaction(t) {
             hero = Array((withArt.isEmpty ? xs : withArt).prefix(8))
@@ -326,8 +326,7 @@ struct BrandPosterTile1023: View {
     var zoomID: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            PosterImage(url: item.poster ?? item.backdrop, title: item.title,
-                        fallback: item.poster != nil ? item.backdrop : nil)
+            PosterChain1023(urls: itemArtChain1031(item), title: item.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
