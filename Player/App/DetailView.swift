@@ -420,7 +420,7 @@ struct DetailView: View {
                                                 posterHi: details?.posterHi,
                                                 detailsBackdrop: details?.backdrop,
                                                 padWide: padDetail1004),
-                            bare1023: true)
+                            bare1023: true, fillOnly1027: !padDetail1004, strict1028: !padDetail1004)
             .frame(width: width, height: height)
             .clipped()
             // fade the poster out into the frosted backdrop below it instead of into a flat colour
@@ -1050,7 +1050,7 @@ struct DetailView: View {
                             NavigationLink(value: DetailRoute(it, "rel|\(itemId)")) {
                                 VStack(alignment: .leading, spacing: 5) {
                                     // 1023 M11 124×186 严格 2:3（原 180 上下裁）；poster dead 回 backdrop
-                                    PosterChain1023(urls: [it.poster, it.backdrop], title: it.title)
+                                    PosterChain1023(urls: [it.poster, it.backdrop], title: it.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                                         .frame(width: 124, height: 186)
                                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                         .detailZoomSource("rel|\(itemId)|\(it.id)", cornerRadius: 14)

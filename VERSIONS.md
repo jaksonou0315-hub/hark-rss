@@ -1,3 +1,9 @@
+## 1.23.1029 (1214)
+- 主页轮播 slide 补 strict/fill 手机接线（用户出包，叠1028）。1028 审计例外：主页 hero 轮播 slideArt1026 的 PosterChain1023 只传 bare1023，手机走旧两遍加载，已缓存 backdrop 理论上可 interim 先闪横图、backdrop 兜底时完整显示留色带。修：slide 图层传 fillOnly1027/strict1028（均 !Device.isPad，同手机卡/详情 hero 口径）——手机竖屏 poster 先完整加载、真失败才 backdrop 兜底、fill 等比裁切不拉长不留色带；手机横屏链首 backdrop 为既有设计、strict 按序 fill；iPad（含分屏）口径一行不动，横图优先不变。改动 HomeView/project.yml/VERSIONS.md（同批推 1028 的 DetailView）。未真机验。
+
+## 1.23.1028 (1213)
+- 手机原竖海报恢复（本地攒批不出包，叠1027，用户「手机为什么被改的不显示原来的海报了」+详情hero横图黄带letterbox）。根因：1023链两遍加载拿已缓存backdrop当interim先上屏，poster网络失败/被失败账封禁时backdrop永久顶替原海报，1027 fill又把横图裁满。修：PosterChain strict1028严格按序，手机卡/类型卡/合集/相关推荐/详情hero poster先完整加载、真失败才backdrop兜底，hero链poster优先于posterHi，fill不留色带；iPad口径不动。未编译未真机验。
+
 ## 1.23.1027 (1212)
 - 手机影视卡尺寸/海报色带修复（本地攒批不出包，叠1026，用户手机截图「把手机和平板搞混了」卡巨大三列满屏、横图上下色带）。根因：书架/子分类书架 PosterTile 默认宽112，393屏三张正好满屏无露头显巨卡；1023 backdrop-only 完整显示+模糊铺底在手机2:3卡上成上下色带。修：手机书架卡恢复104（同网格页，第四张露头），iPad 保持112不动；PosterChain 加 fillOnly1027，手机海报卡恒 fill 裁切填满不留色带，iPad/hero/详情完整显示口径不变。未编译未真机验。
 

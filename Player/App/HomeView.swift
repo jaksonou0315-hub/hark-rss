@@ -37,7 +37,8 @@ func heroChain1023(poster: URL?, backdrop: URL?, posterHi: URL?, detailsBackdrop
     if padWide {
         return [backdrop, detailsBackdrop, hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi]
     }
-    return [hiFirst ? posterHi : nil, poster, backdrop, detailsBackdrop, hiFirst ? nil : posterHi]
+    // 1028 手机恢复原海报优先：poster 先、posterHi 同图次之，backdrop 只兜底
+    return [poster, hiFirst ? posterHi : nil, backdrop, detailsBackdrop, hiFirst ? nil : posterHi]
 }
 
 /// 1023 链式海报：按序兜底（poster→backdrop、still→backdrop→poster、
@@ -57,6 +58,8 @@ struct PosterChain1023: View {
     var fillTop1023 = false
     /// 1027 手机海报卡：恒 fill 裁切，不留上下色带（backdrop 进 2:3 卡也填满）
     var fillOnly1027 = false
+    /// 1028 手机原海报口径：严格按序加载，poster 没失败前不拿 backdrop interim 顶替
+    var strict1028 = false
     @State private var image: UIImage?
     @State private var loadedURL: URL?
     @State private var phase1023 = 0   // 0 加载中 1 失败 2 无图
@@ -164,6 +167,24 @@ struct PosterChain1023: View {
 
     private func load1023() async {
         let list = chain
+        if strict1028 {
+            // 1028 原口径：链首（原竖海报）先完整加载，成功即显示；
+            // 只有链首真失败才轮到 backdrop 兜底，backdrop 不再先上屏顶掉海报。
+            for u in list {
+                if Task.isCancelled { return }
+                if let img = await PosterCache.shared.load(u) {
+                    if Task.isCancelled { return }
+                    show1023(img, u); return
+                }
+                let host = (u.host ?? "").lowercased()
+                if ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark",
+                   !ScrapeFailures.shared.blocked(.image(u)) {
+                    ScrapeFailures.shared.fail(.image(u))
+                }
+            }
+            if !Task.isCancelled { phase1023 = 1 }
+            return
+        }
         guard !list.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; return }
         if loadedURL == nil || !list.contains(loadedURL!) { phase1023 = 0 }
         // 第一遍：内存/磁盘按序找，低优先图先上屏（interim），链首命中直接完事
@@ -1802,7 +1823,9 @@ struct HeroCarousel: View {
         let landscape: Bool = width > heroH
         let chain: [URL?] = chain1026(it, d, width: width)
         return ZStack(alignment: .top) {
-                PosterChain1023(urls: chain, bare1023: true)
+                // 1029 主页轮播补 strict/fill 手机接线：竖屏 poster 先完整加载、
+                // backdrop 只兜底不 interim 闪横图，fill 不留色带；iPad 口径不变
+                PosterChain1023(urls: chain, bare1023: true, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                     .frame(width: width, height: padWide || landscape ? heroH : min(heroH, width * 1.5))
                     .clipped()
             }
@@ -2047,7 +2070,7 @@ struct PosterTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             // 1023 H3 poster nil/dead 回 backdrop（完整显示不再永久占位/竖条）
-            PosterChain1023(urls: [item.poster, item.backdrop], title: item.title, fillOnly1027: !Device.isPad)
+            PosterChain1023(urls: [item.poster, item.backdrop], title: item.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2146,7 +2169,7 @@ struct GenreCard: View {
                     ForEach(Array(artItems.enumerated()), id: \.offset) { _, it in
                         // 恒按三格宽算 2:3，少于三张也不放大裁切
                         let pw: CGFloat = max(0, (width1026 - 4) / 3)
-                        PosterChain1023(urls: [it.poster, it.backdrop], title: it.title, fillOnly1027: !Device.isPad)
+                        PosterChain1023(urls: [it.poster, it.backdrop], title: it.title, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                             .frame(width: pw, height: pw * 1.5)
                             .clipped()
                     }
@@ -3064,7 +3087,7 @@ struct CollectionTile: View {
                     .frame(width: width - 16, height: width * 1.5).offset(y: -8)
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.2))
                     .frame(width: width - 8, height: width * 1.5).offset(y: -4)
-                PosterChain1023(urls: chain1026, title: name, fillOnly1027: !Device.isPad)
+                PosterChain1023(urls: chain1026, title: name, fillOnly1027: !Device.isPad, strict1028: !Device.isPad)
                     .frame(width: width, height: width * 1.5)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(alignment: .bottomTrailing) { countBadge1026 }
