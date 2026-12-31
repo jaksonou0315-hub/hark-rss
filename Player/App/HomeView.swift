@@ -8,6 +8,194 @@ enum HomeStyle {
     static let card = Color.white.opacity(0.10)
 }
 
+
+// MARK: - 1023 海报兜底链（影视海报审计 H3/H4/M10/M11/M13）
+
+/// 1023 同图判定：TMDB poster w500 与 posterHi w780 路径尾名相同才是同一张图；
+/// 本地 NFO poster（local.hark …-p.jpg）与 TMDB posterHi 尾名不同 = 不同图，
+/// hero 不再拿 TMDB 图顶掉本地图（原卡 poster / hero posterHi 两张脸）。
+func sameArt1023(_ a: URL?, _ b: URL?) -> Bool {
+    guard let a, let b, !a.lastPathComponent.isEmpty else { return false }
+    return a.lastPathComponent == b.lastPathComponent
+}
+
+/// 1023 M9 尺寸档位：TMDB 图按显示尺寸换档（只换 /t/p/<档>/ 段，非 TMDB 原样）。
+/// 换档图 404 时由 PosterChain1023 回退原档，不会变占位。
+func tmdbSize1023(_ u: URL?, _ size: String) -> URL? {
+    guard let u, (u.host ?? "").hasSuffix("tmdb.org") else { return u }
+    let parts = u.absoluteString.components(separatedBy: "/t/p/")
+    guard parts.count == 2, let slash = parts[1].firstIndex(of: "/") else { return u }
+    return URL(string: parts[0] + "/t/p/" + size + String(parts[1][slash...]))
+}
+
+/// 1023 hero 取图口径统一（主页轮播 / 详情 hero / 背景喂图共用同一条链首）：
+/// 手机竖图优先 posterHi（同图才提前，本地图不被顶掉）→ poster → backdrop
+/// → TMDB backdrop → 异图 posterHi 垫底；iPad regular 横图优先 backdrop。
+/// poster nil/dead 不再大图灰，backdrop-only 不再被 fill 成竖条（链视图完整显示）。
+func heroChain1023(poster: URL?, backdrop: URL?, posterHi: URL?, detailsBackdrop: URL?, padWide: Bool) -> [URL?] {
+    let hiFirst = posterHi != nil && (poster == nil || sameArt1023(posterHi, poster))
+    if padWide {
+        return [backdrop, detailsBackdrop, hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi]
+    }
+    return [hiFirst ? posterHi : nil, poster, backdrop, detailsBackdrop, hiFirst ? nil : posterHi]
+}
+
+/// 1023 链式海报：按序兜底（poster→backdrop、still→backdrop→poster、
+/// posterHi→w500→backdrop…），走 PosterCache（内存→磁盘→网络/代理/失败账本），
+/// 本地假 URL（local.hark）只读盘不发必失败的网络请求、不记失败账。
+/// 两遍加载：先本地/缓存（低优先图先上屏当 interim），再网络补高优先图，
+/// 高清到位交叉淡入（详情/hero 不闪换、不先灰后图）。
+/// 宽高比失配（backdrop 进 2:3、竖版 poster 进 16:9、小屏 hero 会裁标题时）
+/// 同图模糊铺底 + 完整显示，不裁成竖条/横带、不裁头；接近同比例才 fill。
+/// 占位分状态（M13）：加载中转圈 / 加载失败图标+字 / 无图 film+片名。
+struct PosterChain1023: View {
+    var urls: [URL?]
+    var title: String = ""
+    /// hero/背景类大图占位：只留渐变+小状态图标，不压片名
+    var bare1023 = false
+    /// 演职头像：方框 fill 但顶对齐，裁下巴不裁头（M11）
+    var fillTop1023 = false
+    @State private var image: UIImage?
+    @State private var loadedURL: URL?
+    @State private var phase1023 = 0   // 0 加载中 1 失败 2 无图
+
+    private var chain: [URL] {
+        var seen = Set<URL>(); var out: [URL] = []
+        for u in urls { if let u, seen.insert(u).inserted { out.append(u) } }
+        return out
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                LinearGradient(colors: [NeutralGray1001.top, NeutralGray1001.bottom],
+                               startPoint: .top, endPoint: .bottom)
+                if let image {
+                    art1023(image, geo.size)
+                        .id(loadedURL)
+                        .transition(.opacity)
+                } else {
+                    placeholder1023
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+        }
+        .task(id: chain.map(\.absoluteString).joined(separator: "|")) { await load1023() }
+        // 后台预缓存/重刮把链首图落盘了：当前显示的是兜底图或占位时换回链首
+        .onReceive(PosterBus.channel(chain.first)) { u in
+            guard loadedURL != u else { return }
+            Task { await load1023() }
+        }
+        .accessibilityLabel(title.isEmpty ? "海报" : title)
+    }
+
+    @ViewBuilder private func art1023(_ img: UIImage, _ size: CGSize) -> some View {
+        let imgA = img.size.width / max(img.size.height, 1)
+        let frameA = size.width / max(size.height, 1)
+        // 横图进竖框（比值>1.35 会裁成竖条）或竖图进横/方框（frameA/imgA>1.02
+        // 会上下裁标题/头）→ 完整显示；其余接近同比例 fill 只裁一点边。
+        let fit = !fillTop1023 && (imgA / frameA > 1.35 || frameA / imgA > 1.02)
+        if fit {
+            ZStack {
+                Image(uiImage: img).resizable().scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(1.18).blur(radius: 30)
+                    .overlay(Color.black.opacity(0.25))
+                    .clipped()
+                Image(uiImage: img).resizable().scaledToFit()
+                    .frame(width: size.width, height: size.height)
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+        } else {
+            Color.clear.overlay(alignment: fillTop1023 ? .top : .center) {
+                Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
+                    .allowsHitTesting(false)
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+        }
+    }
+
+    @ViewBuilder private var placeholder1023: some View {
+        if bare1023 {
+            Group {
+                if phase1023 == 0 { ProgressView().controlSize(.small).tint(.white.opacity(0.6)) }
+                else { Image(systemName: "film").font(.title3).foregroundStyle(.white.opacity(phase1023 == 1 ? 0.35 : 0.25)) }
+            }
+        } else {
+            VStack(spacing: 6) {
+                if phase1023 == 0 {
+                    ProgressView().controlSize(.small).tint(.white.opacity(0.7))
+                } else {
+                    Image(systemName: phase1023 == 1 ? "exclamationmark.circle" : "film").font(.title2)
+                }
+                if !title.isEmpty {
+                    Text(title).font(.caption.weight(.semibold)).multilineTextAlignment(.center)
+                        .lineLimit(3).padding(.horizontal, 6)
+                }
+                if phase1023 == 1 {
+                    Text("图片加载失败").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(6)
+        }
+    }
+
+    private func show1023(_ img: UIImage, _ u: URL) {
+        if loadedURL == u, image != nil { phase1023 = 0; return }
+        if image == nil {
+            image = img; loadedURL = u
+        } else {
+            withAnimation(.easeOut(duration: 0.25)) { image = img; loadedURL = u }
+        }
+        phase1023 = 0
+    }
+
+    private func load1023() async {
+        let list = chain
+        guard !list.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; return }
+        if loadedURL == nil || !list.contains(loadedURL!) { phase1023 = 0 }
+        // 第一遍：内存/磁盘按序找，低优先图先上屏（interim），链首命中直接完事
+        var interim: URL?
+        var interimIdx = list.count
+        for (i, u) in list.enumerated() {
+            if Task.isCancelled { return }
+            if let c = PosterCache.shared.cached(u) {
+                show1023(c, u)
+                if i == 0 { return }
+                interim = u; interimIdx = i; break
+            }
+            if let d = await PosterCache.shared.loadLocal(u) {
+                if Task.isCancelled { return }
+                show1023(d, u)
+                if i == 0 { return }
+                interim = u; interimIdx = i; break
+            }
+        }
+        // 第二遍：网络按序补；已有 interim 只试它之前更高优先的，不拿更低优先的换掉它
+        for u in list.prefix(interimIdx) {
+            if Task.isCancelled { return }
+            if let c = PosterCache.shared.cached(u) { show1023(c, u); return }
+            // 本地假 URL / 非 http：盘上没有就下一张，不发必失败请求、不记账
+            let host = (u.host ?? "").lowercased()
+            guard ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark" else { continue }
+            if ScrapeFailures.shared.blocked(.image(u)) { continue }
+            if let img = await PosterCache.shared.load(u) {
+                if Task.isCancelled { return }
+                show1023(img, u); return
+            }
+            if !Task.isCancelled { ScrapeFailures.shared.fail(.image(u)) }
+        }
+        if interim != nil { return }   // 兜底图已上屏，高优先图失败不撤图
+        if Task.isCancelled { return }
+        phase1023 = 1
+        if let l = loadedURL, !list.contains(l) { image = nil; loadedURL = nil }
+    }
+}
+
 // MARK: - Groupings
 
 
@@ -831,7 +1019,6 @@ struct ScanCountLine: View {
 }
 
 struct HomeView: View {
-    @Environment(\.horizontalSizeClass) private var hSize1002   // 1002 iPad regular 顶钮衬底闸门
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var settings: AppSettings
     @EnvironmentObject var sources: SourceStore
@@ -1021,6 +1208,23 @@ struct HomeView: View {
             .onChange(of: library.scanning) { _, v in if !v { rebuild(force: true) } }
             .onChange(of: library.enrichLeft == 0) { _, v in if v { rebuild(force: true) } }
             .task { await library.enrich() }
+            // 1023 M17 书架滚动预取：hero/继续观看/最近更新/各书架前排/类型卡的图
+            // 一次合并提前解码进内存（prefetch 单代际，逐行调用会互相取消），
+            // 滚动到时不闪占位；只读盘不发网络，缺图仍由卡片自己加载。
+            .task(id: shelves.hero.map(\.id).joined() + "|" + shelves.recent.prefix(30).map(\.id).joined()) {
+                var urls: [URL] = []
+                urls += shelves.hero.compactMap { Device.isPad ? ($0.backdrop ?? $0.poster) : ($0.poster ?? $0.backdrop) }
+                urls += shelves.cont.compactMap { $0.file.still ?? $0.item.backdrop ?? $0.item.poster }
+                urls += shelves.recent.prefix(30).compactMap { $0.backdrop ?? $0.poster }
+                for row in [shelves.movies, shelves.animeMovies, shelves.shows, shelves.anime,
+                            shelves.variety, shelves.docs, shelves.concerts, shelves.bl, shelves.other] {
+                    urls += row.prefix(12).compactMap { $0.poster ?? $0.backdrop }
+                }
+                for b in shelves.genres.prefix(12) {
+                    urls += b.items.prefix(3).compactMap { $0.poster ?? $0.backdrop }
+                }
+                if !urls.isEmpty { PosterCache.shared.prefetch(urls) }
+            }
         }
         .environment(\.detailZoomNS, detailNS)
         .modifier(MusicStackRoot(id: "home", path: $path))      // 1.23.252 补 音乐播放页「前往专辑 / 艺术家」推到这个栈（只在有音乐页显示时）
@@ -1030,10 +1234,11 @@ struct HomeView: View {
 
     // MARK: top bar
 
-    /// 1002 iPad regular 影视主页顶栏菜单衬底闸门（用户截图：右上
-    /// 音乐/阅读/三点清玻璃圆钮压海报行看不清）。只 iPad regular
-    /// 垫黑 58% 实底，手机（含横屏）与 iPad 分屏窄窗原样清玻璃。
-    private var padMenu1002: Bool { Device.isPad && hSize1002 == .regular }
+    /// 1002 iPad 影视主页顶栏菜单衬底闸门（用户截图：右上
+    /// 音乐/阅读/三点清玻璃圆钮压海报行看不清）。垫黑 58% 实底。
+    /// 1017 M9 不再绑 regular：iPad 分屏窄窗（compact）同样压海报，
+    /// 一并垫底；手机（含横屏）原样清玻璃不动。
+    private var padMenu1002: Bool { Device.isPad }
 
     private var topBar: some View {
         HStack {
@@ -1335,6 +1540,7 @@ struct HeroCarousel: View {
     var paused796 = false
     @State private var page = 0
     @State private var logos: [String: URL] = [:]
+    @State private var precaching1023: Set<URL> = []
     @State private var metas: [String: TMDBDetails] = [:]
     /// Poster-shaped hero (≈2:3 like VidHub), never more than ~2/3 of the screen; runs up under the status bar.
     private var safeTop: CGFloat {
@@ -1346,13 +1552,18 @@ struct HeroCarousel: View {
         // 1003 iPad hero 限高（用户998包横竖屏截图）：原 max(360, min(w*0.56, h*0.62))
         // 横屏1194×834≈537pt(64%屏高)竖版海报scaledToFill上下裁头、竖屏834×1194≈491pt(41%)占快半屏。
         // 改横屏 min(w*0.40, h*0.48)≈420pt、竖屏 min(w*0.44, h*0.36)≈391pt，图改完整显示（slide内fit+同图模糊铺底）。
+        let s = Device.windowSize
         if Device.isPad {
-            let s = Device.windowSize
+            // 1023 M12 iPad 分屏窄窗（<600）按手机竖图口径并限高，原公式按整窗算
+            // 高、图按窄宽 fill 裁成竖条；regular 原 1003 公式不动。
+            if s.width < 600 { return min(s.width * 1.58, s.height * 0.72) + safeTop }
             if s.width > s.height { return max(320, min(s.width * 0.40, s.height * 0.48)) + safeTop }
             return max(320, min(s.width * 0.44, s.height * 0.36)) + safeTop
         }
+        // 1023 M11 手机横屏：原 min(w,h)*1.58 超屏高、竖版海报 fill 上下裁标题；
+        // 横屏限高 94% 屏高并改 backdrop 优先（slide 内），竖屏原公式不动。
+        if s.width > s.height { return s.height * 0.94 }
         // 1.23.204（用户 IMG_5308）：海报按 2:3 完整显示，顶边贴屏幕顶，不再上移裁掉标题
-        let s = UIScreen.main.bounds
         return min(s.width, s.height) * 1.58
     }
 
@@ -1397,7 +1608,12 @@ struct HeroCarousel: View {
                 for it in items where metas[it.id] == nil {
                     if let id = TMDB.detailsId(it), let d = await TMDB.details(id: id, tv: it.isTV) { metas[it.id] = d }   // 1.23.168 本地 NFO 条目用 NFO/路径里的 tmdb id
                 }
+                // 1023 M10 背景喂图跟 slide 同链首：posterHi 到位后背景同步换，
+                // 不再背景 poster 色 / hero posterHi 图对不上（poster nil 时尤其）。
+                sync?.set(items.map(bgURL))
+                await precacheHero1023()
             }
+            .task(id: items.map(\.id)) { await precacheHero1023() }
             .onChange(of: paused796) { _, p in
                 // 796 开屏开始/期间 items 换批（preview→完整片库）也钉回第一张，
                 // 与开屏落位图对齐；无动画，下层在黑盖下不露面
@@ -1414,35 +1630,48 @@ struct HeroCarousel: View {
         }
     }
 
-    /// 背景用的图：和海报同一张（不等 TMDB 高清图，避免切换时换图闪一下）
-    private func bgURL(_ it: LibraryItem) -> URL? { Device.isPad ? (it.backdrop ?? it.poster) : (it.poster ?? it.backdrop) }
+    /// 1023 背景用的图 = slide 链首同一张（heroChain1023 同口径）
+    private func bgURL(_ it: LibraryItem) -> URL? {
+        heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: metas[it.id]?.posterHi,
+                      detailsBackdrop: metas[it.id]?.backdrop,
+                      padWide: Device.isPad && Device.windowSize.width >= 600).compactMap { $0 }.first
+    }
+
+    /// 1023 M15 hero 预缓存：原后台只预缓存 poster，轮播到 posterHi/backdrop
+    /// 时现下闪糊/闪占位。hero 链首图缺盘时后台低优先补下（不记失败账，
+    /// 真失败由链视图自己重试记账），下好 PosterBus 通知在屏 slide 换图。
+    private func precacheHero1023() async {
+        var seen = Set<URL>()
+        for it in items {
+            if Task.isCancelled { return }
+            guard let u = bgURL(it), seen.insert(u).inserted, !precaching1023.contains(u),
+                  ["http", "https"].contains(u.scheme?.lowercased() ?? ""),
+                  (u.host ?? "").lowercased() != "local.hark",
+                  !PosterCache.onDisk(u), PosterCache.shared.cached(u) == nil,
+                  !ScrapeFailures.shared.blocked(.image(u)) else { continue }
+            precaching1023.insert(u)
+            _ = await PosterCache.fetch(u, attempts: 1, background: true)
+            precaching1023.remove(u)
+        }
+    }
 
     private func slide(_ it: LibraryItem, width: CGFloat) -> some View {
         let d = metas[it.id]
         return ZStack(alignment: .bottom) {
             // 1.23.167（用户：多出一截很奇怪）：撤销 1.23.89，海报直接铺到屏幕最顶，不再有状态栏后的模糊延伸
-            let u = Device.isPad ? (it.backdrop ?? d?.posterHi ?? it.poster) : (d?.posterHi ?? it.poster ?? it.backdrop)
+            // 1023 H3 兜底链：posterHi 失败回 w500、poster nil/dead 回 backdrop，
+            // backdrop-only 完整显示+模糊铺底不再竖条；iPad regular 横图优先、
+            // 分屏窄窗/手机横屏按宽高选链（M11/M12）。1003 完整显示口径由链视图承接。
+            let padWide = Device.isPad && width >= 600
+            let landscape = width > heroH
+            let chain = landscape && !padWide
+                ? [it.backdrop, d?.backdrop, d?.posterHi, it.poster]
+                : heroChain1023(poster: it.poster, backdrop: it.backdrop, posterHi: d?.posterHi,
+                                detailsBackdrop: d?.backdrop, padWide: padWide)
             ZStack(alignment: .top) {
-                if Device.isPad {
-                    // 1003 iPad 完整显示不裁头：同图模糊铺满整框填两侧，清晰图 scaledToFit 居中完整露出；
-                    // 底部渐隐 mask/背景跟随海报口径不变，手机原 scaledToFill 不动。
-                    ZStack {
-                        PosterImage(url: u, title: "")
-                            .frame(width: width, height: heroH)
-                            .clipped()
-                            .blur(radius: 38)
-                            .overlay(Color.black.opacity(0.25))
-                        PosterImage(url: u, title: "", fit1003: true)
-                            .frame(width: width, height: heroH)
-                            .clipped()
-                    }
-                    .frame(width: width, height: heroH)
+                PosterChain1023(urls: chain, bare1023: true)
+                    .frame(width: width, height: padWide || landscape ? heroH : min(heroH, width * 1.5))
                     .clipped()
-                } else {
-                    PosterImage(url: u, title: "")
-                        .frame(width: width, height: min(heroH, width * 1.5))
-                        .clipped()
-                }
             }
             .frame(width: width, height: heroH, alignment: .top)
             .background(sync == nil ? HomeStyle.bg : .clear)
@@ -1456,7 +1685,8 @@ struct HeroCarousel: View {
                                                 .init(color: sync == nil ? .black : .clear, location: 0.92)], startPoint: .top, endPoint: .bottom))
             VStack(spacing: 10) {
                 if let logo = it.logo ?? d?.logo {
-                    LogoImage(url: logo)   // 1.23.168 本地 local.hark logo 也能显示
+                    // 1023 H5 logo 加载失败回文字标题，不再留空
+                    LogoImage(url: logo) { title(it) }   // 1.23.168 本地 local.hark logo 也能显示
                     .frame(maxWidth: width * 0.62, maxHeight: 84)
                     .shadow(color: .black.opacity(0.4), radius: 6)
                 } else {
@@ -1623,7 +1853,8 @@ struct WideTile: View {
     var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            EpisodeThumb(still: nil, backdrop: item.backdrop, poster: item.poster, title: item.title)
+            // 1023 backdrop dead 回 poster（完整显示+模糊铺底，与详情选集同口径）
+            PosterChain1023(urls: [item.backdrop, item.poster], title: item.title)
                 .frame(width: width, height: width * 0.5625)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -1642,7 +1873,8 @@ struct PosterTile: View {
     var zoomID: String? = nil       // 1.23.252 详情页 zoom 转场来源
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            PosterImage(url: item.poster, title: item.title)
+            // 1023 H3 poster nil/dead 回 backdrop（完整显示不再永久占位/竖条）
+            PosterChain1023(urls: [item.poster, item.backdrop], title: item.title)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -1681,7 +1913,9 @@ struct ContinueCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack {
-                EpisodeThumb(still: entry.file.still, backdrop: entry.item.backdrop, poster: entry.item.poster)
+                // 1023 H4 同口径链：still（M9 升 w780，404 回 w300）→backdrop→poster
+                PosterChain1023(urls: [tmdbSize1023(entry.file.still, "w780"), entry.file.still,
+                                       entry.item.backdrop, entry.item.poster], title: entry.item.title)
                     .frame(width: 214, height: 120).clipped().contentShape(Rectangle())
                 Image(systemName: "play.fill").font(.title3).foregroundStyle(.white)
                     .frame(width: 46, height: 46).glass(in: Circle())
@@ -1719,11 +1953,15 @@ struct GenreCard: View {
     var height: CGFloat = 123
 
     var body: some View {
-        let posters = Array(bucket.items.compactMap(\.poster).prefix(3))
+        // 1023 M14 backdrop-only 也进类型卡（有 poster 的优先排前补位），
+        // 每张走 poster→backdrop 链，dead 不再留空位
+        let artItems = Array((bucket.items.filter { $0.poster != nil }
+                              + bucket.items.filter { $0.poster == nil && $0.backdrop != nil }).prefix(3))
+        GeometryReader { geo in
         ZStack(alignment: .bottomLeading) {
             // 卡底：第一张海报放大模糊
-            if let first = posters.first {
-                PosterImage(url: first, title: "")
+            if let first = artItems.first {
+                PosterChain1023(urls: [first.poster, first.backdrop], bare1023: true)
                     .scaleEffect(1.6)
                     .blur(radius: 22)
                     .saturation(1.5)
@@ -1734,13 +1972,14 @@ struct GenreCard: View {
                 Color.white.opacity(0.08)
             }
 
-            // 海报横排，下沿渐隐
+            // 海报横排，下沿渐隐；1023 M11 每张严格 2:3 不再上下裁
             VStack(spacing: 0) {
                 HStack(spacing: 2) {
-                    ForEach(Array(posters.enumerated()), id: \.offset) { _, u in
-                        PosterImage(url: u, title: "")
-                            .frame(maxWidth: .infinity)
-                            .frame(height: height * 0.7)
+                    ForEach(Array(artItems.enumerated()), id: \.offset) { _, it in
+                        // 恒按三格宽算 2:3，少于三张也不放大裁切
+                        let pw = max(0, (geo.size.width - 4) / 3)
+                        PosterChain1023(urls: [it.poster, it.backdrop], title: it.title)
+                            .frame(width: pw, height: pw * 1.5)
                             .clipped()
                     }
                 }
@@ -1753,6 +1992,7 @@ struct GenreCard: View {
                 )
                 Spacer(minLength: 0)
             }
+            .frame(height: height, alignment: .top)
 
             // 785 底部压暗 scrim（782 补）：亮海报时卡底模糊层仍浅、白字看不清，
             // 在海报层与文字层之间加底部渐变压暗，上部海报不受影响，尺寸/网格不变
@@ -1782,6 +2022,8 @@ struct GenreCard: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .padding(.bottom, 9)
+        }
+        .frame(width: geo.size.width, height: height)
         }
         .frame(height: height)
         .frame(maxWidth: .infinity)
@@ -1897,7 +2139,7 @@ struct ItemGridView: View {
 
     private enum Entry: Identifiable {
         case item(LibraryItem)
-        case col(Int, String, URL?, [LibraryItem])
+        case col(Int, String, [URL], [LibraryItem])   // 1023 合集图链：合集海报→各成员 poster/backdrop
         var id: String { switch self { case .item(let i): return i.id; case .col(let c, _, _, _): return "col-\(c)" } }
     }
 
@@ -1911,7 +2153,7 @@ struct ItemGridView: View {
         let e = entries
         guard i < e.count else { return }
         let urls = e[i..<min(e.count, i + 240)].compactMap { x -> URL? in
-            switch x { case .item(let it): return it.poster; case .col(_, _, let p, _): return p }
+            switch x { case .item(let it): return it.poster ?? it.backdrop; case .col(_, _, let p, _): return p.first }
         }
         PosterCache.shared.prefetch(urls)
     }
@@ -1926,7 +2168,13 @@ struct ItemGridView: View {
             if !it.isTV, let c = it.collectionId, let m = members[c], m.count >= 2 {
                 if done.insert(c).inserted {
                     let sorted = m.sorted { ($0.year ?? 9999) < ($1.year ?? 9999) }
-                    out.append(.col(c, it.collectionName ?? it.title, it.collectionPoster ?? sorted.first?.poster, sorted))
+                    // 1023 M14 合集图不再只取第一部：合集海报 dead/nil 时按成员序兜底
+                    var chain: [URL] = []
+                    if let cp = it.collectionPoster { chain.append(cp) }
+                    for m in sorted where chain.count < 5 {
+                        if let u = m.poster ?? m.backdrop, !chain.contains(u) { chain.append(u) }
+                    }
+                    out.append(.col(c, it.collectionName ?? it.title, chain, sorted))
                 }
             } else { out.append(.item(it)) }
         }
@@ -1945,7 +2193,7 @@ struct ItemGridView: View {
                       switch e {
                       case .col(_, let name, let poster, let ms):
                         NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
-                            CollectionTile(name: name, poster: poster, count: ms.count, width: 104)
+                            CollectionTile(name: name, posters: poster, count: ms.count, width: 104)
                         }.buttonStyle(.plain)
                       case .item(let it):
                         if selecting {
@@ -2151,6 +2399,10 @@ struct ItemGridView: View {
         }
         .padding(.top, 16)
         .padding(.bottom, 120)
+        // 1023 M17 子分类书架行预取前排图，横滑不闪占位
+        .task(id: items.prefix(60).map(\.id).joined()) {
+            PosterCache.shared.prefetch(items.prefix(60).compactMap { $0.poster ?? $0.backdrop })
+        }
     }
 
 
@@ -2244,6 +2496,10 @@ struct BucketListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .dynamicTypeSize(.large)   // 942 类型桶页字号锁定
+        // 1023 M17 类型卡图预取，滚动不闪占位
+        .task(id: buckets.map(\.name).joined()) {
+            PosterCache.shared.prefetch(buckets.prefix(24).flatMap { $0.items.prefix(3).compactMap { $0.poster ?? $0.backdrop } })
+        }
     }
 }
 
@@ -2266,7 +2522,7 @@ struct LibrarySearchView: View {
         historyRaw = h.prefix(20).joined(separator: "\n")
     }
     private func shuffle() {
-        let pool = library.items.filter { $0.poster != nil }
+        let pool = library.items.filter { $0.poster != nil || $0.backdrop != nil }   // 1023 M14 backdrop-only 也进推荐
         let rated = pool.filter { ($0.shownRating ?? 0) >= 6.5 }
         let src = rated.count >= 9 ? rated : pool
         picks = Array(src.shuffled().prefix(9)).map(\.id)
@@ -2410,6 +2666,11 @@ struct LibrarySearchView: View {
             .environment(\.isWhitePage758, true)   // 809 手动白底补标记给 glassRows/共用件
             .toolbarColorScheme(.light, for: .navigationBar, .tabBar)   // 809 导航/底栏深字
             .onChange(of: q) { _, _ in runSearch() }
+            // 1023 M17 搜索结果/推荐图预取，滚动不闪占位
+            .task(id: results.prefix(60).map(\.id).joined() + "|" + picks.joined()) {
+                let ids = results.prefix(60).map(\.id) + picks
+                PosterCache.shared.prefetch(ids.compactMap { library.item($0) }.compactMap { $0.poster ?? $0.backdrop })
+            }
             .onSubmit(of: .search) { remember(q) }
             .onAppear { if picks.compactMap({ library.item($0) }).isEmpty { shuffle() } }   // 926 picks 条目被删光时重抽，不假空状态
             .onChange(of: library.items.count) { _, _ in if picks.compactMap({ library.item($0) }).isEmpty { shuffle() } }
@@ -2480,7 +2741,7 @@ struct ChipFlow: Layout {
 /// A TMDB movie collection shown as one stacked poster in the 电影 grid.
 struct CollectionTile: View {
     let name: String
-    let poster: URL?
+    let posters: [URL]   // 1023 图链：合集海报→成员 poster/backdrop
     let count: Int
     var width: CGFloat = 104
     var body: some View {
@@ -2490,7 +2751,7 @@ struct CollectionTile: View {
                     .frame(width: width - 16, height: width * 1.5).offset(y: -8)
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.2))
                     .frame(width: width - 8, height: width * 1.5).offset(y: -4)
-                PosterImage(url: poster, title: name)
+                PosterChain1023(urls: posters.map { $0 as URL? }, title: name)
                     .frame(width: width, height: width * 1.5)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(alignment: .bottomTrailing) {
@@ -2511,11 +2772,27 @@ struct CollectionTile: View {
 /// 1.23.64：片库还在后台读取时的首页占位（大图 + 两排海报的灰块），读完自动换成真内容。
 struct HomeSkeleton: View {
     @State private var dim = false
+    /// 1023 Low 骨架 hero 与真轮播同高（原 460 vs 真 ~695，读完跳高）：
+    /// 同 HeroCarousel.heroH 公式 + 同负 top padding 顶到屏顶。
+    private var heroH1023: CGFloat {
+        let s = Device.windowSize
+        let safeTop = (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 0
+        if Device.isPad {
+            if s.width < 600 { return min(s.width * 1.58, s.height * 0.72) + safeTop }
+            return (s.width > s.height ? max(320, min(s.width * 0.40, s.height * 0.48))
+                                       : max(320, min(s.width * 0.44, s.height * 0.36))) + safeTop
+        }
+        return s.width > s.height ? s.height * 0.94 : min(s.width, s.height) * 1.58
+    }
+    private var safeTop1023: CGFloat {
+        (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.keyWindow?.safeAreaInsets.top) ?? 0
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 RoundedRectangle(cornerRadius: 0).fill(HomeStyle.card)
-                    .frame(height: 460)
+                    .frame(height: heroH1023)
+                    .padding(.top, -safeTop1023)
                 ForEach(0..<2, id: \.self) { r in
                     VStack(alignment: .leading, spacing: 10) {
                         RoundedRectangle(cornerRadius: 6).fill(HomeStyle.card).frame(width: 90, height: 18)

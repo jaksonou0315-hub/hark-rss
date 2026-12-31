@@ -912,13 +912,13 @@ struct ControlSettingsPage: View {
             if !Device.isPad {
                 SettingsSection(title: "屏幕方向", dividerInset: 16) {
                     PlainToggleRow687(title: "跟随设备旋转", isOn: $followRotation)
-                    PlainToggleRow687(title: "显示转屏按钮", isOn: $rotateButton)
+                    PlainToggleRow687(title: "显示转屏按钮", subtitle: "只控制播放页右侧中间的转屏按钮；关掉后仍可在播放页「画面设置」里切换横竖屏", isOn: $rotateButton)   // 1017 M6 开关只管右中钮，画面设置转屏行兜底
                 }
             }
 
             SettingsSection(title: "播放器按钮", dividerInset: 16) {
                 NavigationLink { PlayerButtonsPage() } label: {
-                    PlainRow687(title: "自定义按钮顺序") { chevron693 }
+                    PlainRow687(title: "自定义按钮显示") { chevron693 }   // 1017 M7 原「自定义按钮顺序」名不副实（只能开关显隐、不能排序）
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1003,8 +1003,8 @@ struct PlayerButtonsPage: View {
     @AppStorage("ctl.btnSpeed") private var speed = true
     var body: some View {
         SettingsPage(title: "播放器按钮") {
-            SettingsSection(title: "播放器按钮", footer: "控制播放器右上角显示哪些按钮。", dividerInset: 16) {
-                PlainToggleRow687(title: "片头片尾按钮", isOn: $marks)
+            SettingsSection(title: "播放器按钮", footer: "控制播放器中显示哪些按钮。", dividerInset: 16) {   // 1017 M7 footer 原「右上角」不准（字幕/音轨/倍速在右下）
+                PlainToggleRow687(title: "跳过提示按钮", subtitle: "只控制片头/片尾出现时的「跳过」提示；不影响自动跳过，也不影响顶栏「跳过片头片尾」标记菜单", isOn: $marks)   // 1017 M7 原「片头片尾按钮」改名明说只管 pill
                 PlainToggleRow687(title: "字幕按钮", isOn: $sub)
                 PlainToggleRow687(title: "音轨按钮", isOn: $audio)
                 PlainToggleRow687(title: "倍速按钮", isOn: $speed)

@@ -119,12 +119,16 @@ enum LocalNFO {
                let m = re.firstMatch(in: x, range: NSRange(x.startIndex..., in: x)), let r = Range(m.range(at: 1), in: x), let v = Int(x[r]), v > 0 { out.nfoTmdb = v }
             else if let v = tag(x, "tmdbid").flatMap({ Int($0) }), v > 0 { out.nfoTmdb = v }
         }
+        // 1023 H1 key 带文件指纹：原只用条目 id 哈希，同名同年不同文件夹串图、
+        // 换 poster.jpg 因 store 见磁盘已有不回源而永不更新。指纹含源 id + 文件
+        // id/path + size + mtime/hash/etag（源能给多少用多少），任一变即新 URL 重取。
         let key = String(pseudoId(it.id).magnitude)
-        if let pf = dec("art.poster"), let u = await store(p, pf, "https://local.hark/w500/\(key)-p.jpg") { out.poster = u }
-        if let bf = dec("art.backdrop"), let u = await store(p, bf, "https://local.hark/w1280/\(key)-b.jpg") { out.backdrop = u }
+        let owner1023 = f.sourceId.uuidString
+        if let pf = dec("art.poster"), let u = await store(p, pf, "https://local.hark/w500/\(key)-\(fingerprint1023(pf, owner1023))-p.jpg") { out.poster = u }
+        if let bf = dec("art.backdrop"), let u = await store(p, bf, "https://local.hark/w1280/\(key)-\(fingerprint1023(bf, owner1023))-b.jpg") { out.backdrop = u }
         if let lf = dec("art.logo") {
             let e = (lf.name.lowercased() as NSString).pathExtension
-            if let u = await store(p, lf, "https://local.hark/original/\(key)-l.\(e.isEmpty ? "png" : e)") { out.logo = u }
+            if let u = await store(p, lf, "https://local.hark/original/\(key)-\(fingerprint1023(lf, owner1023))-l.\(e.isEmpty ? "png" : e)") { out.logo = u }
         }
         guard out.poster != nil || dec("art.nfo") != nil else { return nil }
         out.tmdbId = pseudoId(it.id)
@@ -154,7 +158,7 @@ enum LocalNFO {
             if onlyMissing, out.files[i].still != nil { continue }
             if let tf = dec(lf.file, "art.thumb") {
                 let k = String(pseudoId(lf.id).magnitude)
-                if let u = await store(p, tf, "https://local.hark/w500/\(k)-e.jpg") { out.files[i].still = u }
+                if let u = await store(p, tf, "https://local.hark/w500/\(k)-\(fingerprint1023(tf, lf.sourceId.uuidString))-e.jpg") { out.files[i].still = u }
             }
         }
     }
@@ -176,16 +180,37 @@ enum LocalNFO {
         return await MainActor.run(body: { SourceStore.shared.source(f.sourceId).map { SourceStore.shared.provider(for: $0) } })
     }
 
+    /// 1023 H1 文件指纹（FNV-1a 64 hex）：源 + 文件身份 + size + mtime/hash/etag。
+    /// 源不给 mtime/hash 且换图同 size 时指纹不变，仍可能旧图（残留，见回报）；
+    /// 给了任一的源（WebDAV etag/mtime、本地 mtime、云盘 hash 等）换图即新 key。
+    private static func fingerprint1023(_ f: RemoteFile, _ owner: String) -> String {
+        let parts = [owner, f.id, f.path, f.name, String(f.size),
+                     f.meta["mtime"] ?? "", f.meta["hash"] ?? "", f.meta["etag"] ?? ""]
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in parts.joined(separator: "\u{1}").utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
+        return String(h, radix: 16)
+    }
+
     private static func store(_ p: SourceProvider, _ f: RemoteFile, _ s: String) async -> URL? {
         guard let u = URL(string: s) else { return nil }
+        // 指纹已进 URL：磁盘有这一版才算命中；换图后新指纹不在盘上，必然回源重取。
+        // onDisk 认 durable（1023 修），清 Caches 后命中 durable 不回源、不 DNS。
         if PosterCache.onDisk(u) { return u }
-        guard let d = try? await p.fetchData(f), !d.isEmpty else { return nil }
+        guard let d = try? await p.fetchData(f), !d.isEmpty,
+              d.count <= PosterCache.maxBytes1023(u),
+              PosterCache.downsample(d, maxPixel: PosterCache.maxPixel(u)) != nil
+        else { return nil }   // 1023 非图片/超体积不落盘，免得坏图进 durable 反复恢复
         let dest = PosterCache.file(u)
         try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
         // V12 另存一份到 Application Support，系统清缓存后不丢
         try? FileManager.default.createDirectory(at: PosterCache.durableDir, withIntermediateDirectories: true)
-        try? d.write(to: PosterCache.durable(u), options: .atomic)
-        return (try? d.write(to: dest, options: .atomic)) != nil ? u : nil
+        let durableOK1023 = (try? d.write(to: PosterCache.durable(u), options: .atomic)) != nil
+        let cacheOK1023 = (try? d.write(to: dest, options: .atomic)) != nil
+        // 任一份落盘即可用：只有 durable 时 readDisk 会补回 Caches（原只认 Caches 写成功）
+        guard durableOK1023 || cacheOK1023 else { return nil }
+        // 后台已在等这张的格子立即换图，不等重试环
+        await MainActor.run { PosterBus.ready(u) }
+        return u
     }
 
     private static func clean(_ s: String) -> String {

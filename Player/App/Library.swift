@@ -505,10 +505,16 @@ final class LibraryStore: ObservableObject {
 
     /// Downloads every library poster that isn't in the disk poster cache yet (3 at a time, thermal-aware),
     /// so the next launch shows the whole wall at once instead of filling in over minutes.
+    private var precaching1023 = false
     func precachePosters(_ list: [LibraryItem]) {
+        guard !precaching1023 else { return }   // 1023: 防重入，三处调用不叠后台任务
+        precaching1023 = true
+        defer { Task { @MainActor in try? await Task.sleep(nanoseconds: 30_000_000_000); self.precaching1023 = false } }
         let off = Set(SourceStore.shared.sources.filter { $0.extra["posterCache"] == "0" }.map(\.id))
-        let urls = list.sorted { $0.added > $1.added }
-            .filter { !$0.files.allSatisfy { off.contains($0.sourceId) } }.compactMap(\.poster)   // backdrops load on demand (w1280 for every film was heavy)
+        let sorted1023 = list.sorted { $0.added > $1.added }
+            .filter { !$0.files.allSatisfy { off.contains($0.sourceId) } }
+        // 1023: 全库 poster + 最新60部 backdrop（hero 首帧不闪糊/占位）；posterHi 在详情 warm 链
+        let urls = sorted1023.compactMap(\.poster) + sorted1023.prefix(60).compactMap(\.backdrop)
         guard !urls.isEmpty else { return }
         // 1.23.39：最新的 200 部顺便预存详情页要用的底色 / 模糊背景、TMDB 详情和标题图（后台、低优先、发热时停）
         let warm = list.sorted { $0.added > $1.added }.prefix(200).map { ($0.poster, TMDB.detailsId($0), $0.isTV) }

@@ -1,13 +1,12 @@
 import Foundation
 import SwiftUI
 import UIKit
-import AVFoundation
 import Combine
 
 // MARK: - 1.23.255 Phase3 界面 → Hark 播放内核的适配层
 // Phase3 的 PlayerViewModel 原来自己建 AVPlayer；这里改成一个协议，界面只认它：
 //  · CPControllerBackend：包 PlayerController（VLC / MPV / AVEngine 三个内核都在它里面，入口用的就是这一个）
-//  · CPNativeBackend：包 NativePlayerModel（纯 AVPlayer 路径），同一套界面也能驱动
+// 1017 M11 原 CPNativeBackend（包 NativePlayerModel）零调用已删；
 // 内核本身（PlayerController / NativePlayerModel / 各 Engine）一行没改。
 
 @MainActor
@@ -190,162 +189,5 @@ final class CPControllerBackend: CPPlaybackBackend {
     var controller: PlayerController? { c }
 }
 
-// MARK: - NativePlayerModel（纯 AVPlayer）
-
-@MainActor
-final class CPNativeBackend: ObservableObject, CPPlaybackBackend {
-    let m: NativePlayerModel
-    private let host = AVPlayerHostView()
-    private var timeObs: Any?
-    private var endObs: NSObjectProtocol?
-    @Published private(set) var currentSeconds: Double = 0
-    @Published private(set) var durationSeconds: Double = 0
-    @Published private(set) var isPlaying = false
-    @Published private(set) var isBuffering = true
-    @Published private(set) var rate: Float = 1
-    @Published var toast: String? = nil
-    @Published private(set) var ended = false
-    @Published private(set) var subtitleTracks: [CPMediaTrackOption] = []
-    @Published private(set) var audioTracks: [CPMediaTrackOption] = []
-    @Published private(set) var currentSubtitleID: Int? = nil
-    @Published private(set) var currentAudioID: Int? = nil
-    let episodes: [CPEpisode]
-    private let next: PlayRequest?
-    var onSwitch: ((PlayRequest) -> Void)?
-    var sleepStopAtEnd840 = false   // 840 播完本集停住
-
-    init(_ m: NativePlayerModel) {
-        self.m = m
-        let r = m.request
-        episodes = [CPEpisode(id: r.fileId ?? r.file.id, season: "", number: 1, title: r.title ?? r.file.baseName,
-                              thumbnailURL: nil, watchedProgress: 0, isWatched: false, isCurrent: true)]
-        next = PlayerController.findNext(r)
-        host.backgroundColor = .black
-        host.playerLayer.player = m.player
-        host.playerLayer.videoGravity = .resizeAspect
-    }
-
-    var request: PlayRequest { m.request }
-    var changes: AnyPublisher<Void, Never> {
-        objectWillChange.merge(with: m.objectWillChange).eraseToAnyPublisher()
-    }
-    var videoView: UIView { host }
-    var engineName: String { m.remux ? "AVPlayer（转封装）" : "AVPlayer" }
-    var displayTitle: String { m.request.title ?? m.request.file.baseName }
-    var errorText: String? { m.errorText }
-
-    var videoDims: CGSize { m.player.currentItem?.presentationSize ?? .zero }
-    var videoQuality: PlayerController.VideoQuality? {
-        let d = videoDims
-        guard d.width > 0 else { return nil }
-        let h = Int(min(d.width, d.height))
-        let res = h >= 2000 ? "4K" : h >= 1000 ? "1080p" : h >= 700 ? "720p" : "\(h)p"
-        let range = m.badges.contains("杜比视界") ? "杜比视界" : (m.badges.contains("HDR") ? "HDR" : "SDR")
-        return PlayerController.VideoQuality(res: res, range: range, codec: "")
-    }
-    var mediaBadges: [String] { m.badges }
-    var audioSummary: String { m.badges.first { $0 != "杜比视界" && $0 != "HDR" } ?? "" }
-    var hasNext: Bool { next != nil }
-
-    func start() async {
-        startObserving()
-        await m.start()
-        await loadTracks()
-    }
-
-    private func startObserving() {
-        guard timeObs == nil else { return }
-        timeObs = m.player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.4, preferredTimescale: 600), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated { self?.tick(t) }
-        }
-        endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] n in
-            MainActor.assumeIsolated {
-                guard let self, (n.object as? AVPlayerItem) === self.m.player.currentItem else { return }
-                self.ended = true
-                if self.sleepStopAtEnd840 {
-                    self.sleepStopAtEnd840 = false
-                    self.m.player.pause(); self.isPlaying = false
-                    self.toast = "定时关闭：已播完本集"
-                } else if PlayerPrefs.autoNext, let r = self.next, let f = self.onSwitch { f(r) }
-            }
-        }
-    }
-
-    private func tick(_ t: CMTime) {
-        let s = t.seconds
-        if s.isFinite, abs(s - currentSeconds) > 0.05 { currentSeconds = max(0, s) }
-        let d = m.player.currentItem?.duration.seconds ?? 0
-        if d.isFinite, d > 0, d != durationSeconds { durationSeconds = d }
-        let playing = m.player.timeControlStatus == .playing
-        if playing != isPlaying { isPlaying = playing }
-        let buf = m.player.timeControlStatus == .waitingToPlayAtSpecifiedRate || m.player.currentItem?.status != .readyToPlay
-        if buf != isBuffering { isBuffering = buf }
-    }
-
-    private func loadTracks() async {
-        guard let item = m.player.currentItem else { return }
-        let asset = item.asset
-        if let g = try? await asset.loadMediaSelectionGroup(for: .legible) {
-            subtitleTracks = g.options.enumerated().map { CPMediaTrackOption(id: $0.offset, title: $0.element.displayName, language: $0.element.locale?.identifier ?? "内封") }
-            if let o = item.currentMediaSelection.selectedMediaOption(in: g) { currentSubtitleID = g.options.firstIndex(of: o) }
-        }
-        if let g = try? await asset.loadMediaSelectionGroup(for: .audible) {
-            audioTracks = g.options.enumerated().map { CPMediaTrackOption(id: $0.offset, title: $0.element.displayName, language: $0.element.locale?.identifier ?? "") }
-            if let o = item.currentMediaSelection.selectedMediaOption(in: g) { currentAudioID = g.options.firstIndex(of: o) }
-        }
-    }
-
-    func stop() {
-        if let timeObs { m.player.removeTimeObserver(timeObs) }
-        if let endObs { NotificationCenter.default.removeObserver(endObs) }
-        timeObs = nil; endObs = nil
-        m.stop()
-    }
-    func togglePlayback() {
-        if m.player.timeControlStatus == .playing { m.player.pause(); isPlaying = false }
-        else {
-            if ended { m.player.seek(to: .zero); ended = false }
-            m.player.playImmediately(atRate: rate); isPlaying = true
-        }
-    }
-    func seek(toSeconds s: Double) {
-        let upper = durationSeconds > 0 ? durationSeconds : max(s, 0)
-        let target = min(max(s, 0), upper)
-        ended = false
-        m.player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-        currentSeconds = target
-    }
-    func skip(seconds: Double) { seek(toSeconds: currentSeconds + seconds) }
-    func setRate(_ r: Float) {
-        rate = r
-        m.player.defaultRate = r
-        if m.player.rate != 0 { m.player.rate = r }
-    }
-    func selectSubtitle(_ id: Int?) {
-        guard let item = m.player.currentItem, let g = item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible) else { return }
-        item.select(id.flatMap { g.options.indices.contains($0) ? g.options[$0] : nil }, in: g)
-        currentSubtitleID = id
-    }
-    func selectAudio(_ id: Int) {
-        guard let item = m.player.currentItem, let g = item.asset.mediaSelectionGroup(forMediaCharacteristic: .audible),
-              g.options.indices.contains(id) else { return }
-        item.select(g.options[id], in: g)
-        currentAudioID = id
-    }
-    func applyFill(_ mode: Int, screen: CGSize) {
-        host.playerLayer.videoGravity = mode == 1 ? .resizeAspectFill : (mode == 2 ? .resize : .resizeAspect)
-    }
-    /// 840 更多面板：定时关闭到点暂停 / 播完本集停住不自动下一集 / 截图存相册
-    func pausePlayback840() { m.player.pause(); isPlaying = false }
-    func saveSnapshot840(_ done: @escaping @MainActor (Bool) -> Void) {
-        guard let item = m.player.currentItem else { done(false); return }
-        Snapshot840.save(asset: item.asset, at: m.player.currentTime(), done: done)
-    }
-    func playEpisode(_ id: String) {}
-    func playNext() {
-        guard let r = next, let f = onSwitch else { toast = "没有下一集了"; return }
-        f(r)
-    }
-
-    var controller: PlayerController? { nil }
-}
+// 1017 M11 CPNativeBackend 已删（全仓零调用；NativePlayerModel 本体保留，
+// AVEngine 仍用其静态 videoUndrawable，入口恒走 CPControllerBackend）

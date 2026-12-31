@@ -393,7 +393,11 @@ final class EmbyProvider: SourceProvider {
     }
 
     private func image(_ id: String, tag: String?, type: String = "Primary") -> URL? {
-        var s = "\(base)/Items/\(id)/Images/\(type)?maxHeight=600&quality=90&api_key=\(source.token)"
+        // 1023 M9 maxHeight 600→900：600 高（约 400 宽）在 hero/详情大图下发糊，
+        // 900 高约 600 宽对齐 w500 档以上，卡片仍按 640px 解码上限显示。
+        // 1023 H7 api_key 保留在请求 URL（服务器鉴权需要），但 PosterCache 的
+        // 缓存键/文件名/日志已剥除脱敏（canonical1023/redacted1023），令牌轮换不丢缓存。
+        var s = "\(base)/Items/\(id)/Images/\(type)?maxHeight=900&quality=90&api_key=\(source.token)"
         if let tag { s += "&tag=\(tag)" }
         return URL(string: s)
     }

@@ -67,24 +67,6 @@ final class AudiobookTint: ObservableObject {
     }
 }
 
-/// 1.23.447 中性深海军蓝整屏背景：#171937 向更深渐变 + 极淡白晕，无封面色 / 极光色。
-/// 有声书主页 / 书架 / 搜索与播客专辑页 / 更多弹窗共用这一张，保证各页一致。
-struct AudiobookNavyBackdrop: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [AudiobookTheme.navy, AudiobookTheme.navyMid, AudiobookTheme.navyDeep],
-                           startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Color.white.opacity(0.07), Color.clear],
-                           center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: 460)
-            LinearGradient(colors: [Color.white.opacity(0.04), Color.clear, Color.black.opacity(0.25)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 /// 1.23.449 有声书主页背景：继续收听海报模糊+黑遮罩+取色光影+颗粒（AudiobookTint.key 由主页喂）
 struct AudiobookHomeBackdrop: View {
     @ObservedObject private var tint = AudiobookTint.shared

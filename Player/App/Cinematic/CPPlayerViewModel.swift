@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit   // 1017 M5 UIAccessibility.isVoiceOverRunning
 import Combine
 
 // MARK: - 1.23.255 Phase3 PlayerViewModel → 适配层
@@ -37,6 +38,7 @@ final class CPPlayerViewModel: ObservableObject {
     /// 840 播放页状态（跳过片头片尾1016右上菜单/比例1014画面设置/定时1012右上菜单；更多面板1016整删）
     @Published var moreState840 = VideoMoreState()
     private var sleepTask840: Task<Void, Never>?
+    private var sleepDeadline1017: UInt64?   // 1017 M8 分钟档截止（mach uptime ns），旁白报剩余
     private var suppressSleepAnnounce840 = false   // 到点自动关定时不报「已取消」
     private var refreshingMore840 = false   // 打开面板读真实状态不回写（在线标记不误转手动）
 
@@ -109,6 +111,29 @@ final class CPPlayerViewModel: ObservableObject {
     /// 顶栏 Dolby 位：真实杜比 / DTS 音频标识
     var audioBadgeLabel: String? {
         backend.mediaBadges.first { $0 != "杜比视界" && $0 != "HDR" && $0 != "HDR10" && $0 != "HLG" }
+    }
+    /// 1017 M8 画面非默认：比例≠原始（填充/16:9/4:3）或填充≠适应（铺满/拉伸），
+    /// 顶栏画面设置钮据此白底 active（原无状态指示）
+    var pictureNonDefault1017: Bool {
+        moreState840.aspect != .original || fillMode != 0
+    }
+    /// 1017 M8 定时钮旁白：档位 + 剩余（分钟档按截止 uptime 现算，
+    /// 播放中 backend 变化持续刷新本标签；暂停时下次交互刷新）
+    var sleepTimerLabel1017: String {
+        switch moreState840.sleepTimer {
+        case .off:
+            return "定时关闭"
+        case .endOfEpisode:
+            return "定时关闭，播完本集暂停"
+        case .minutes(let mins):
+            guard let deadline = sleepDeadline1017 else { return "定时关闭，\(mins) 分钟" }
+            let now = DispatchTime.now().uptimeNanoseconds
+            let remainSec = deadline > now ? Int((deadline - now + 999_999_999) / 1_000_000_000) : 0
+            if remainSec >= 60 {
+                return "定时关闭，\(mins) 分钟，还剩约 \((remainSec + 59) / 60) 分钟"
+            }
+            return "定时关闭，\(mins) 分钟，还剩 \(remainSec) 秒"
+        }
     }
 
     // MARK: 弹幕（Hark Danmaku.swift：dandanplay 兼容服务器）
@@ -328,6 +353,7 @@ final class CPPlayerViewModel: ObservableObject {
     private func armSleepTimer840(_ timer: VideoSleepTimer840, announceOff840: Bool = true) {
         sleepTask840?.cancel()
         sleepTask840 = nil
+        sleepDeadline1017 = nil   // 1017 关/播完本集档无分钟剩余，分钟档下方重设
         backend.sleepStopAtEnd840 = timer == .endOfEpisode
         switch timer {
         case .off:
@@ -336,10 +362,11 @@ final class CPPlayerViewModel: ObservableObject {
             statusMessage = "定时关闭：播完本集暂停"
         case .minutes(let m):
             statusMessage = "定时关闭：\(m) 分钟后暂停"
+            // C路840 单调时钟：以 mach uptime 为截止（改系统时间/时区不影响，
+            // 设备休眠不计入），分段醒来按剩余时长重算，不靠墙钟一次性睡满。
+            let deadline840 = DispatchTime.now().uptimeNanoseconds + UInt64(m) * 60_000_000_000
+            sleepDeadline1017 = deadline840   // 1017 M8 旁白剩余同源截止
             sleepTask840 = Task { [weak self] in
-                // C路840 单调时钟：以 mach uptime 为截止（改系统时间/时区不影响，
-                // 设备休眠不计入），分段醒来按剩余时长重算，不靠墙钟一次性睡满。
-                let deadline840 = DispatchTime.now().uptimeNanoseconds + UInt64(m) * 60_000_000_000
                 while !Task.isCancelled {
                     let now840 = DispatchTime.now().uptimeNanoseconds
                     if now840 >= deadline840 { break }
@@ -358,6 +385,7 @@ final class CPPlayerViewModel: ObservableObject {
 
     /// 840 播完本集到点复位（不报「已取消」）
     func finishSleepAtEnd840() {
+        sleepDeadline1017 = nil
         suppressSleepAnnounce840 = true
         moreState840.sleepTimer = .off
         controlsVisible = true
@@ -367,6 +395,7 @@ final class CPPlayerViewModel: ObservableObject {
     func cancelSleep840() {
         sleepTask840?.cancel()
         sleepTask840 = nil
+        sleepDeadline1017 = nil
         backend.sleepStopAtEnd840 = false
     }
 
@@ -394,7 +423,7 @@ final class CPPlayerViewModel: ObservableObject {
     /// 851 AirPlay 视频投放只在原生内核（AVPlayer）成立；MPV/VLC 的 RoutePicker
     /// 只能投音频，顶栏据此隐藏视频 AirPlay 钮，不裸放装样子
     var airPlayVideoAvailable851: Bool {
-        guard let c = controller else { return true }   // 纯原生路径（CPNativeBackend）可投
+        guard let c = controller else { return true }   // 无 controller 时按可投（1017 CPNativeBackend 已删，实际恒有 controller）
         return c.engine is AVEngine
     }
 
@@ -453,11 +482,15 @@ final class CPPlayerViewModel: ObservableObject {
 
     func scheduleAutoHide() {
         hideTask?.cancel()
+        // 1017 M5 VoiceOver 开启不自动隐藏：旁白用户靠焦点找钮，控件被收走
+        // 焦点丢失/解锁钮消失（锁定态解锁钮另在播放页常驻保留，见 CPPlayerScreen）
+        guard !UIAccessibility.isVoiceOverRunning else { return }
         guard isPlaying || locked, activePanel == nil, atvMenu917 == nil, !showEpisodes917, !scrubbing904 else { return }
         let after = UserDefaults.standard.object(forKey: "ctl.hide") as? Double ?? 4
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(max(1, after)))
-            guard let self, !Task.isCancelled, self.isPlaying || self.locked, self.activePanel == nil, self.atvMenu917 == nil, !self.showEpisodes917, !self.scrubbing904 else { return }
+            // 1017 M5 排程后才开 VoiceOver 同样不藏（触发时复查）
+            guard let self, !Task.isCancelled, !UIAccessibility.isVoiceOverRunning, self.isPlaying || self.locked, self.activePanel == nil, self.atvMenu917 == nil, !self.showEpisodes917, !self.scrubbing904 else { return }
             withAnimation(.easeOut(duration: 0.25)) {
                 self.controlsVisible = false
             }

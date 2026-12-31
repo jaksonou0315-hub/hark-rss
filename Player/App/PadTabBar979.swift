@@ -104,7 +104,8 @@ struct PadBottomBar979: View {
     private var backing1002: Color {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         UIColor(fg).getRed(&r, green: &g, blue: &b, alpha: &a)
-        return (r + g + b) / 3 > 0.5 ? Color.black.opacity(0.58) : Color.white.opacity(0.72)
+        // 1017 M9 衬底加深一档（黑58→66%/白72→80%），未选标签对比同步提高（见 item979 opacity）
+        return (r + g + b) / 3 > 0.5 ? Color.black.opacity(0.66) : Color.white.opacity(0.80)
     }
 
     var body: some View {
@@ -160,7 +161,7 @@ struct PadBottomBar979: View {
                             .matchedGeometryEffect(id: "sel979", in: ns979)
                     }
                 }
-                .opacity(on ? 1 : 0.7)
+                .opacity(on ? 1 : 0.9)   // 1017 M9 未选 0.7→0.9，压海报也读得清（选中仍靠胶囊底区分）
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

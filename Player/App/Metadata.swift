@@ -241,6 +241,9 @@ enum TMDB {
     static func search(title: String, year: Int?, tv: Bool, hint: MatchHint) async -> MatchOutcome {
         let key = "v2|" + TMDBCache.searchKey(title, year, tv) + hint.tag
         if let hit = TMDBCache.shared.match(key) { return .match(hit) }
+        // 1023 匹配缓存过期（30 天，见 TMDBCache）：重搜刷新 poster/backdrop 等字段；
+        // 重搜无果/待确认/断网时沿用旧匹配并延后 7 天再试，不把已匹配的片打回未匹配。
+        let stale1023 = TMDBCache.shared.staleMatch(key)
         var queries = queryVariants(title)
         if queries.isEmpty { queries = [title] }
         var pool: [Int: MatchCandidate] = [:]          // key: id * 2 + (tv ? 1 : 0)
@@ -284,7 +287,10 @@ enum TMDB {
                 if best(effYear) >= MatchScore.accept { break }
             }
         }
-        guard !pool.isEmpty else { return .none }
+        guard !pool.isEmpty else {
+            if let stale1023 { TMDBCache.shared.deferMatch(key); return .match(stale1023) }   // 1023
+            return .none
+        }
         var scored = pool.values.map { c -> MatchCandidate in
             var c = c; c.score = MatchScore.score(c, queries: queries, year: effYear, tv: tv, hint: hint); return c
         }.sorted { $0.score > $1.score }
@@ -303,6 +309,7 @@ enum TMDB {
             TMDBCache.shared.setMatch(key, top.match)
             return .match(top.match)
         }
+        if let stale1023 { TMDBCache.shared.deferMatch(key); return .match(stale1023) }   // 1023 过期刷新没把握：沿用旧匹配
         if top.score >= MatchScore.pending {
             return .pending(scored.filter { $0.score >= MatchScore.pending - 10 }.prefix(3).map(\.match))
         }
@@ -310,17 +317,18 @@ enum TMDB {
     }
 
     /// 剧集每季的集数（不含特别篇以外的空季），内存缓存。
+    /// 1023 带时间戳 3 天过期（连载剧集数会涨，原内存缓存整个进程永不过期）；刷新失败沿用旧值。
     private static let structLock = NSLock()
-    nonisolated(unsafe) private static var structCache: [Int: [Int: Int]] = [:]
+    nonisolated(unsafe) private static var structCache: [Int: (at: Date, counts: [Int: Int])] = [:]
     static func tvStructure(_ id: Int) async -> [Int: Int]? {
         structLock.lock(); let c = structCache[id]; structLock.unlock()
-        if let c { return c }
-        guard let r = request("/tv/\(id)", [:]), let o = try? await HTTP.json(r) else { return nil }
+        if let c, Date().timeIntervalSince(c.at) < 3 * 86_400 { return c.counts }
+        guard let r = request("/tv/\(id)", [:]), let o = try? await HTTP.json(r) else { return c?.counts }
         var out: [Int: Int] = [:]
         for s in o.arr("seasons") {
             if let n = s.int("season_number"), let e = s.int("episode_count"), e > 0 { out[n] = e }
         }
-        structLock.lock(); structCache[id] = out; structLock.unlock()
+        structLock.lock(); structCache[id] = (Date(), out); structLock.unlock()
         return out
     }
 
@@ -478,7 +486,8 @@ struct TMDBDetails: Codable {
 }
 
 extension TMDB {
-    nonisolated(unsafe) private static var cache: [String: TMDBDetails] = [:]
+    // 1023 内存详情也带时间戳（原只查磁盘 30 天、内存命中永不过期，posterHi/logo 换了进程内不刷新）
+    nonisolated(unsafe) private static var cache: [String: (at: Date, d: TMDBDetails)] = [:]
     private static let cacheLock = NSLock()
     // 1.23.39：详情落盘（原来只在内存，重开 App 就要重拉；拉失败的片子详情一直缺）。30 天内有效。
     private static let detailsDir: URL = {
@@ -491,17 +500,26 @@ extension TMDB {
     }
     private static func cached(_ k: String) -> TMDBDetails? {
         cacheLock.lock()
-        if let c = cache[k] { cacheLock.unlock(); return c }
+        if let c = cache[k], Date().timeIntervalSince(c.at) < 30 * 86400 { cacheLock.unlock(); return c.d }
         cacheLock.unlock()
         let f = detailsFile(k)
         guard let attr = try? FileManager.default.attributesOfItem(atPath: f.path), let mod = attr[.modificationDate] as? Date,
               Date().timeIntervalSince(mod) < 30 * 86400,
               let data = try? Data(contentsOf: f), let d = try? JSONDecoder().decode(TMDBDetails.self, from: data) else { return nil }
-        cacheLock.lock(); cache[k] = d; cacheLock.unlock()
+        cacheLock.lock(); cache[k] = (mod, d); cacheLock.unlock()   // 1023 内存时间戳用文件时间，不续命
+        return d
+    }
+    /// 1023 过期详情兜底：刷新请求失败时先用旧的（海报/简介都在），不整页空白
+    private static func cachedStale1023(_ k: String) -> TMDBDetails? {
+        cacheLock.lock(); let c = cache[k]?.d; cacheLock.unlock()
+        if let c { return c }
+        let f = detailsFile(k)
+        guard let data = try? Data(contentsOf: f),
+              let d = try? JSONDecoder().decode(TMDBDetails.self, from: data) else { return nil }
         return d
     }
     private static func store(_ k: String, _ d: TMDBDetails) {
-        cacheLock.lock(); cache[k] = d; cacheLock.unlock()
+        cacheLock.lock(); cache[k] = (Date(), d); cacheLock.unlock()
         let f = detailsFile(k)
         DispatchQueue.global(qos: .utility).async { if let data = try? JSONEncoder().encode(d) { try? data.write(to: f, options: .atomic) } }
     }
@@ -537,7 +555,7 @@ extension TMDB {
         guard let r = request("/\(tv ? "tv" : "movie")/\(id)",
                               ["append_to_response": tv ? "aggregate_credits,images,content_ratings,recommendations,similar,keywords" : "credits,images,release_dates,recommendations,similar,keywords",
                                "include_image_language": "\(short),en,null"]),
-              let o = try? await HTTP.json(r) else { return nil }
+              let o = try? await HTTP.json(r) else { return cachedStale1023(key) }   // 1023
         let rawDate = o.str(tv ? "first_air_date" : "release_date") ?? ""
         var date: String?
         let parts = rawDate.split(separator: "-").compactMap { Int($0) }
@@ -616,8 +634,12 @@ extension TMDB {
 final class TMDBCache: @unchecked Sendable {
     static let shared = TMDBCache()
     struct Ep: Codable { var name: String; var still: URL?; var overview: String? }
-    private struct SeasonEntry: Codable { var at: Date; var eps: [Int: Ep] }
-    private struct Disk: Codable { var matches: [String: TMDBMatch] = [:]; var seasons: [String: SeasonEntry] = [:] }
+    fileprivate struct SeasonEntry: Codable { var at: Date; var eps: [Int: Ep] }
+    // 1023 匹配带时间戳：30 天过期重搜（TMDB poster_path/backdrop 换了旧 URL 不再永久沿用）。
+    // 旧格式（无时间戳）解码兼容见文件末 Disk 扩展：记为 distantPast = 已过期，首次重搜刷新、失败沿用旧值。
+    fileprivate struct MatchEntry: Codable { var at: Date; var match: TMDBMatch }
+    fileprivate struct Disk: Codable { var matches: [String: MatchEntry] = [:]; var seasons: [String: SeasonEntry] = [:] }
+    static let matchTTL1023: TimeInterval = 30 * 86_400
     private var disk = Disk()
     private var dirty = false
     private let lock = NSLock()
@@ -637,8 +659,21 @@ final class TMDBCache: @unchecked Sendable {
         return "\(tv ? "tv" : "movie")|\(norm)|\(year ?? 0)|\(AppSettings.shared.tmdbLanguage)"
     }
 
-    func match(_ k: String) -> TMDBMatch? { lock.lock(); defer { lock.unlock() }; return disk.matches[k] }
-    func setMatch(_ k: String, _ m: TMDBMatch) { lock.lock(); disk.matches[k] = m; dirty = true; lock.unlock() }
+    /// 1023 未过期才算命中；过期返回 nil 触发重搜（旧值走 staleMatch 兜底）
+    func match(_ k: String) -> TMDBMatch? {
+        lock.lock(); defer { lock.unlock() }
+        guard let e = disk.matches[k], Date().timeIntervalSince(e.at) < Self.matchTTL1023 else { return nil }
+        return e.match
+    }
+    /// 1023 不论过期与否的旧匹配（刷新失败兜底用）
+    func staleMatch(_ k: String) -> TMDBMatch? { lock.lock(); defer { lock.unlock() }; return disk.matches[k]?.match }
+    func setMatch(_ k: String, _ m: TMDBMatch) { lock.lock(); disk.matches[k] = MatchEntry(at: Date(), match: m); dirty = true; lock.unlock() }
+    /// 1023 过期刷新无果：把下次重试推迟 7 天（时间戳回拨到 TTL-7天前），不每次扫描都重搜
+    func deferMatch(_ k: String) {
+        lock.lock()
+        if var e = disk.matches[k] { e.at = Date().addingTimeInterval(-(Self.matchTTL1023 - 7 * 86_400)); disk.matches[k] = e; dirty = true }
+        lock.unlock()
+    }
 
     func season(_ k: String) -> [Int: Ep]? {
         lock.lock(); defer { lock.unlock() }
@@ -655,5 +690,21 @@ final class TMDBCache: @unchecked Sendable {
         let snapshot = disk
         lock.unlock()
         if let d = try? JSONEncoder().encode(snapshot) { try? d.write(to: url, options: .atomic) }
+    }
+}
+
+// 1023 TMDBCache.Disk 旧格式兼容解码（encode 仍走合成实现，写新格式）
+extension TMDBCache.Disk {
+    private enum LegacyKeys1023: String, CodingKey { case matches, seasons }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: LegacyKeys1023.self)
+        seasons = try c.decodeIfPresent([String: TMDBCache.SeasonEntry].self, forKey: .seasons) ?? [:]
+        if let fresh = try? c.decode([String: TMDBCache.MatchEntry].self, forKey: .matches) {
+            matches = fresh
+        } else if let legacy = try? c.decode([String: TMDBMatch].self, forKey: .matches) {
+            matches = legacy.mapValues { TMDBCache.MatchEntry(at: .distantPast, match: $0) }
+        } else {
+            matches = [:]
+        }
     }
 }

@@ -617,6 +617,11 @@ struct MusicHomeView: View {
             if let f = folderMenu554, !ids.contains(f.id) { folderMenu554 = nil }
             if let f = folderRemove554, !ids.contains(f.id) { folderRemove554 = nil }
         }
+        .onChange(of: channelKinds) { _, ks999 in
+            // 当前通道消失（文件夹移除/同步删）：kind 归一音乐，与 selectedKey 回落一致，
+            // 不留旧 kind 让根背景/环境/标题各算各的；电台/播客独立开关不受影响
+            if !radio, !podcast, kind != .music, kind == .ambient || !ks999.contains(kind) { kind = .music }
+        }
         .onChange(of: radio) { _, r in
             MusicPresence.shared.setRadio(r)     // 1.23.399 电台通道时下方搜索只搜电台
             if !r { MusicPresence.shared.radioMenuOpen = false }   // 1.23.408 离开电台收起主页菜单
@@ -639,24 +644,25 @@ struct MusicHomeView: View {
         .background {
             // 592 频道切换背景交叉淡化，不再瞬时跳色闪烁；781 音乐通道纯白底
             // （通道层 MusicHomeChannelBackdrop 同步白，跟着分页滑；电台/播客/有声书原背景不变）
+            // 按 selectedKey 分支（与胶囊/分页同一口径）：通道消失时 selectedKey
+            // 已回落音乐，根底不再按旧 kind/bookPage 落海军蓝 else 分支露色条；
+            // 原 kind==.music&&!channelOn 统一背景分支被 isMusic781 全覆盖为死分支，已删
             ZStack {
-                if isMusic781 {
+                switch selectedKey {
+                case "music":
                     Color.white.ignoresSafeArea().transition(.opacity)
-                } else if kind == .music && !radio && !podcast && !channelOn {
-                    MusicUnifiedBackdrop().transition(.opacity)
-                } else if podcast {
-                    // 1000 根垫底按频道同色：原海军蓝 MusicBackdrop 在播客/电台/有声书
-                    // 顶部露成色条，改各频道背景基色，滑动间隙也不露海军蓝
+                case "podcast":
+                    // 1000 根垫底按频道同色，滑动间隙也不露海军蓝
                     PodAddTheme.bg.ignoresSafeArea().transition(.opacity)
-                } else if radio {
+                case "radio":
                     Color(red: 0.10, green: 0.06, blue: 0.04).ignoresSafeArea().transition(.opacity)
-                } else if bookPage {
+                case "audiobook":
                     Color.black.ignoresSafeArea().transition(.opacity)
-                } else {
-                    MusicBackdrop().transition(.opacity)
+                default:
+                    NeutralGray1001.gradient.ignoresSafeArea().transition(.opacity)   // 未知通道中性深灰，不回海军蓝
                 }
             }
-            .animation(.easeInOut(duration: 0.3), value: "\(kind)-\(radio)-\(podcast)-\(channelOn)")
+            .animation(.easeInOut(duration: 0.3), value: "\(selectedKey)-\(kind)-\(radio)-\(podcast)-\(channelOn)")
         }
         // 781 音乐时浅色环境 + 白底标记（共用件/菜单/选择条据此翻色），其他通道深色无标记；
         // 不用 preferredColorScheme，免得影响其他通道整窗外观。歌手/专辑详情 artworkBackground 自覆 colorScheme。
@@ -1219,7 +1225,7 @@ struct MusicHomeView: View {
 
     /// 781 当前是音乐通道（主页 tab5 与专辑/歌手/歌曲/歌单/MV/OST/文件夹子页同属）；
     /// 电台/播客/有声书为 false，白底/浅色环境/标记只挂音乐
-    private var isMusic781: Bool { kind == .music && !radio && !podcast }
+    private var isMusic781: Bool { selectedKey == MusicKind.music.rawValue }   // 通道消失回落音乐时白底/浅色环境同步回落，不按旧 kind 停深色
 
     /// 当前选中的通道 key（和胶囊的 key 一样："music" / "audiobook" / "radio" / "podcast"）
     private var selectedKey: String {
@@ -2813,7 +2819,7 @@ struct MusicListView: View {
             }
         }.glassRows() }
         }
-        }.musicWhite781()   // 781 收藏/最近/缓存/歌单详情白底深字（原 glassPage 统一封面底退役）
+        }.musicWhite781()   // 781 收藏/最近/缓存/歌单详情白底深字（原统一封面底退役）
         .whiteTopBar922()   // 922 顶部白衬底，滚动行不压标题/状态栏
         .toolbarColorScheme(.light, for: .navigationBar)
         .overlay {

@@ -67,13 +67,22 @@ struct CPPanelPage<Content: View, Trailing: View, Footer: View>: View {
                 .accessibilityLabel("关闭面板")
                 .hit44(5)
             }
-            ScrollView(showsIndicators: false) {
+            // 1017 M4 抽屉同口径：表头固定（上方 HStack 不滚）、只内容滚，
+            // 指示条+底部渐隐提示还有内容；换面板（title 变）复位滚动
+            ScrollView(showsIndicators: true) {
                 VStack(alignment: .leading, spacing: spacing) {
                     content()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .id(title)
             .scrollBounceBehavior(.basedOnSize)
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.3)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 18)
+                    .allowsHitTesting(false)
+            }
             footer()
         }
         .padding(CPLayout.padding)
@@ -91,35 +100,7 @@ extension CPPanelPage where Trailing == EmptyView, Footer == EmptyView {
 }
 
 
-@MainActor
-func cpSelectableRow(icon: String, title: String, detail: String, selected: Bool, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 17))
-                .frame(width: 26)
-                .foregroundStyle(.white.opacity(0.85))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                Text(detail).font(.system(size: CPLayout.subtitleSize)).foregroundStyle(.white.opacity(0.46)).lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            if selected {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-            } else {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.3))
-            }
-        }
-        .frame(height: CPLayout.rowHeight)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-}
-
+// 1017 M11 cpSelectableRow 已删（全仓零调用）
 
 @MainActor
 func cpOptionChips(_ options: [String], selection: Binding<String>) -> some View {
@@ -191,7 +172,7 @@ struct CPPanelView: View {
 
     private var fitSelection: Binding<String> {
         Binding(
-            get: { ["适应", "铺满", "拉伸"][max(0, min(2, vm.fillMode))] }   // 1009 「填充」改名「铺满」，与画面比例「填充」区分（同名不同状态）,
+            get: { ["适应", "铺满", "拉伸"][max(0, min(2, vm.fillMode))] },   // 1009 「填充」改名「铺满」，与画面比例「填充」区分（同名不同状态）
             set: { v in
                 let mode = ["适应", "铺满", "拉伸"].firstIndex(of: v) ?? 0
                 vm.setFill(mode)
@@ -212,13 +193,20 @@ struct CPPanelView: View {
     }
 
     private var displayPanel: some View {
-        CPPanelPage(title: "画面设置", subtitle: "画面比例、填充方式与画面信息", onClose: { vm.closePanel() }) {
+        CPPanelPage(title: "画面设置", subtitle: Device.isPad ? "画面比例、填充方式与画面信息" : "画面比例、填充方式、屏幕方向与画面信息", onClose: { vm.closePanel() }) {
             cpSectionLabel("画面比例")
             cpOptionChips(VideoAspect.allCases.map(\.rawValue), selection: aspectSelection1014)
             cpSectionLabel("画面填充")
             cpOptionChips(["适应", "铺满", "拉伸"], selection: fitSelection)
-            // 1013 转屏行已删：横竖切换改播放页右边中间圆钮（仅手机，
-            // 同 vm.rotate() 逻辑，操控设置「显示转屏按钮」改管该钮显隐）
+            // 1017 M6 转屏行恢复兜底（1013 曾删、只剩右中钮）：操控设置
+            // 「显示转屏按钮」只管右中钮显隐，关掉后这里仍可横竖切换，
+            // 同 vm.rotate() 逻辑。仅手机：iPad 方向跟系统、钮点了转不了不放假行
+            if !Device.isPad {
+                cpSectionLabel("屏幕方向")
+                cpOptionChips(["竖屏", "横屏"], selection: Binding(
+                    get: { vm.landscape ? "横屏" : "竖屏" },
+                    set: { v in if (v == "横屏") != vm.landscape { vm.rotate() } }))
+            }
             Divider().overlay(.white.opacity(0.1))
             cpInfoGrid {
                 cpInfoRow("HDR", vm.rangeLabel ?? "SDR / 未检测到")

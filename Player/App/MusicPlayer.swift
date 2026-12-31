@@ -168,6 +168,35 @@ final class MusicPlayer: ObservableObject {
     private var vlcDrawableDetached973 = false  // VLC MV 后台摘 drawable 只出声，回前台挂回
     private var bufferingSince973: Date?
     private var bufferingElapsed973: Double = -1   // 缓冲计时只在进度真推进时重置，缓冲闪烁不续命
+    // 1022 引擎缓冲标志会卡住不回落（VLC state 停在 buffering、MPV paused-for-cache 滞留、
+    // AV waiting 却在出声走进度），原先只认标志、看门狗又只在进度不动时触发，
+    // 于是 MV 已在播「正在缓冲…」胶囊一直挂着。真播放（进度在推进）即不算缓冲。
+    private var advanceSample1022: (Date, Double)?
+    private var advancing1022 = false
+    private var stillSince1022: Date?   // 进度非推进起始：持续>2秒才置缓冲，seek/切章/引擎闪烁不误报
+    private func resetAdvance1022() { advanceSample1022 = nil; advancing1022 = false; stillSince1022 = nil }
+    /// 缓冲闸：playing且非loading、进度非推进持续>2秒，引擎缓冲标志才生效
+    private var bufferingGate1022: Bool {
+        playing && !loading && !pipPaused973 && !advancing1022
+            && (stillSince1022.map { Date().timeIntervalSince($0) > 2 } ?? false)
+    }
+    private func advanceTick1022() {
+        guard playing, !loading, !pipPaused973 else { resetAdvance1022(); return }
+        let now = Date()
+        guard let sample = advanceSample1022, elapsed >= sample.1 - 1 else {
+            advanceSample1022 = (now, elapsed); advancing1022 = false; stillSince1022 = nil; return   // 首采样/回拖/切歌重建基线
+        }
+        let interval = now.timeIntervalSince(sample.0)
+        if interval >= 0.9 {
+            // 蠕动不算推进：须达期望推进（间隔×倍速）的55%且>0.45秒，
+            // 原>0.35的慢速爬行会误清缓冲、胶囊闪没
+            let expected = interval * Double(max(effRate, 0.5))
+            advancing1022 = elapsed - sample.1 > max(0.45, expected * 0.55)
+            if advancing1022 { stillSince1022 = nil }
+            else if stillSince1022 == nil { stillSince1022 = sample.0 }
+            advanceSample1022 = (now, elapsed)
+        }
+    }
     private var mvNoPictureSince973: Date?         // 无画面判定按时长不按 tick 数（淡入淡出时 tick 间隔不同）
     private var shuffleNext973: Int?      // shuffle 预排与真正切歌用同一个下一首
 
@@ -1010,6 +1039,7 @@ final class MusicPlayer: ObservableObject {
         // clamp：最多拖到结尾前 1.5 秒，拖到最右不触发播完切歌（时长未知时只夹下限）
         let s = duration > 0 ? min(max(0, sec), max(0, duration - 1.5)) : max(0, sec)
         let pos = s + cueOffset          // CUE 分轨：换算成整轨文件里的位置
+        resetAdvance1022()   // seek后进度基线重建，缓冲闸重新计时不误报
         seekTarget = s
         seekTrackId = current?.id
         seekGraceUntil = Date().addingTimeInterval(1.5)
@@ -1178,6 +1208,7 @@ final class MusicPlayer: ObservableObject {
         triedVLC973 = false
         mvPictureOK973 = false; mvNoPictureNoted973 = false; mvNoPictureSince973 = nil
         buffering973 = false; bufferingSince973 = nil; bufferingElapsed973 = -1
+        resetAdvance1022()   // 切章/重载基线重建，上一章推进态不串
         pipPaused973 = false
         shuffleNext973 = nil
         mvNote973 = nil   // boundary973 靠 4 秒超时自清（单曲重播先报边界再 load，清了就看不见）
@@ -1428,6 +1459,7 @@ final class MusicPlayer: ObservableObject {
             if MusicStore.shared.kind(of: queue[index]).spoken { MusicResume.shared.save(queue[index], pos: duration, dur: duration) }
             history.append(index)
             index = pl.index
+            resetAdvance1022()   // 无缝切章同load：基线重建
             fluidAnalyzer748.reset()   // 748 无缝切到预加载下一首同样清律动
             cueOffset = 0; cueEndAt = nil
             clearSeekGrace()
@@ -1453,6 +1485,7 @@ final class MusicPlayer: ObservableObject {
         guard nx.isCue, nx.file.id == cur.file.id, nx.sourceId == cur.sourceId, let ns = nx.cueStart, abs(ns - end) < 0.5 else { return false }
         history.append(index)
         index += 1
+        resetAdvance1022()   // CUE切轨同切章：基线重建
         fluidAnalyzer748.reset()   // 748 CUE 切轨清律动
         cueOffset = ns
         cueEndAt = nx.cueEnd
@@ -1981,6 +2014,7 @@ final class MusicPlayer: ObservableObject {
             mpvGraceUntil = Date().addingTimeInterval(2)
             history.append(index)
             index = nx
+            resetAdvance1022()   // 无缝切章同load：基线重建
             cueOffset = 0; cueEndAt = nil
             softVolume = -1
             clearSeekGrace()
@@ -2009,7 +2043,7 @@ final class MusicPlayer: ObservableObject {
             if qualityTries > 20 { qualityPending = false } else { readMPVQuality(c) }
         }
         // 973 中途缓冲显状态（paused-for-cache / seeking 卡住），看门狗据此不误杀
-        let buf973 = playing && !loading && !pipPaused973
+        let buf973 = bufferingGate1022
             && (c.flag("paused-for-cache") || (c.flag("seeking") && c.flag("core-idle")))
         if buffering973 != buf973 { buffering973 = buf973 }
         // 973 MPV MV 画面验证：播着且不缓冲却一直没有 video-params 尺寸 = 有声无画，转 VLC
@@ -2208,6 +2242,7 @@ final class MusicPlayer: ObservableObject {
     private var loadWatch933: Date?
     private func tick() {
         elapsedAt = Date()
+        advanceTick1022()   // 1022 先判真播放，再让各引擎缓冲标志过闸
         if loading && playing && !pipPaused973 {
             if let since = loadWatch933 {
                 let limit973: Double = isLive ? 25 : 20
@@ -2235,7 +2270,7 @@ final class MusicPlayer: ObservableObject {
         defer { resumeTick(); sleepTick(); outroTick(); stallTick939() }
         if let av, let item = av.currentItem {
             // 973 中途缓冲显状态：等数据（waiting）且不是 PiP 暂停/初次加载
-            let buf973 = playing && !loading && !pipPaused973
+            let buf973 = bufferingGate1022
                 && av.timeControlStatus == .waitingToPlayAtSpecifiedRate
             if buffering973 != buf973 { buffering973 = buf973 }
             let e = item.currentTime().seconds
@@ -2251,7 +2286,7 @@ final class MusicPlayer: ObservableObject {
             let ms = Double(v.time.intValue)
             let len = Double(v.media?.length.intValue ?? 0)
             // 973 VLC 中途缓冲显状态，看门狗缓冲时不误杀
-            let vbuf973 = playing && !loading && v.state == .buffering
+            let vbuf973 = bufferingGate1022 && v.state == .buffering
             if buffering973 != vbuf973 { buffering973 = vbuf973 }
             if v.isPlaying {
                 if !vlcStarted { engineReady973 = true; readVLCQuality(v) }   // 973 起播才消费 reseek

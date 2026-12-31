@@ -97,11 +97,14 @@ final class PosterTone: ObservableObject {
         guard v.count == 3, let img = UIImage(contentsOfFile: base.appendingPathExtension("jpg").path) else { return nil }
         return (img, (v[0], v[1], v[2]))
     }
-    /// 预存海报时调用（后台、低优先）
+    /// 预存海报时调用（后台、低优先）；1023 H8 查失败账本、本地假 URL 不发网络
     nonisolated static func prime(_ u: URL) async {
-        guard !hasTone(u) else { return }
+        guard !hasTone(u), !ScrapeFailures.shared.blocked(.image(u)) else { return }
         var img = PosterCache.readDisk(u)
-        if img == nil { img = await PosterCache.fetch(u, attempts: 1, background: true) }
+        if img == nil, ["http", "https"].contains(u.scheme?.lowercased() ?? ""),
+           (u.host ?? "").lowercased() != "local.hark" {
+            img = await PosterCache.fetch(u, attempts: 1, background: true)
+        }
         guard let img, let b = makeBlurred(img), let c = avgColor(img) else { return }
         writeTone(u, b, c)
     }
@@ -122,23 +125,46 @@ final class PosterTone: ObservableObject {
         }
         return true
     }
+    // 1023 H8 代际校验：换片/换图后旧请求完成不许套到新图上
+    private var loadGen1023 = 0
+    private var hiGen1023 = 0
+
+    /// 1023 H8 统一走 PosterCache（内存→磁盘→网络/代理），查失败账本、
+    /// 本地假 URL 只读盘；失败记账。原旁路直下全图、每次进详情重下。
+    private func fetch1023(_ url: URL) async -> UIImage? {
+        if let c = PosterCache.shared.cached(url) { return c }
+        if let d = await PosterCache.shared.loadLocal(url) { return d }
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              (url.host ?? "").lowercased() != "local.hark",
+              !ScrapeFailures.shared.blocked(.image(url)) else { return nil }
+        if let img = await PosterCache.shared.load(url) { return img }
+        ScrapeFailures.shared.fail(.image(url))
+        return nil
+    }
+
     /// 高清海报只换主图，不重算底色（原来会再渐变一次）
     func loadHiImage(_ url: URL) async {
-        guard let (data, _) = try? await PosterCache.session.data(from: url), let img = UIImage(data: data) else { return }
+        hiGen1023 += 1
+        let gen = hiGen1023
+        guard let img = await fetch1023(url), gen == hiGen1023 else { return }
         image = img
     }
 
     func load(_ url: URL?) async {
         guard let url, url != loaded else { return }
+        loadGen1023 += 1
+        let gen = loadGen1023
         let cached = applyCached(url)
+        // 1023 H8 失败不设 loaded：下次进详情重试（原失败永不重试）
+        guard let img = await fetch1023(url), gen == loadGen1023 else { return }
         loaded = url
-        guard let (data, _) = try? await PosterCache.session.data(from: url), let img = UIImage(data: data) else { return }
         image = img
         if cached { return }
         let b: UIImage?
         if let c = Self.blurCache.object(forKey: url as NSURL) { b = c }
         else { b = await Task.detached(priority: .utility) { Self.makeBlurred(img) }.value }
         let c = await Task.detached(priority: .utility) { Self.avgColor(img) }.value
+        guard gen == loadGen1023 else { return }
         if let b { Self.blurCache.setObject(b, forKey: url as NSURL); withAnimation(.easeOut(duration: 0.35)) { blurred = b } }
         if let c { withAnimation(.easeOut(duration: 0.4)) { color = Color(red: c.0, green: c.1, blue: c.2); isLight = false } }
         if let b, let c {
@@ -282,15 +308,15 @@ struct DetailView: View {
             // 1.23.39：先同步套用缓存的底色 / 模糊背景 / 详情，进来就是最终样子
             if !shown { shown = true }      // 1.23.252 渐次出现（每个区块自带很短的错开延迟）
             guard let item else { return }
-            tone.applyCached(item.poster)
+            tone.applyCached(item.poster ?? item.backdrop)   // 1023 backdrop-only 也取色
             if details == nil, let id = TMDB.detailsId(item) {
                 details = TMDB.cachedDetails(id: id, tv: item.isTV) ?? ((item.tmdbId ?? 0) > 0 ? nil : TMDB.cachedDetails(id: id, tv: !item.isTV))
             }
         }
-        .task(id: "\(itemId)|\(item?.poster?.absoluteString ?? "")") {
+        .task(id: "\(itemId)|\(item?.poster?.absoluteString ?? "")|\(item?.backdrop?.absoluteString ?? "")") {
             if season == nil { season = item?.seasons.first }
             guard let item else { return }
-            let poster = item.poster
+            let poster = item.poster ?? item.backdrop
             Task { await tone.load(poster) }
             // 1.23.39：本地 NFO（tmdbId 为负）或没匹配时，用文件名里的 tmdbid；拉不到换类型再试，网络失败 3 秒后再试一次
             if let id = TMDB.detailsId(item) {
@@ -309,8 +335,21 @@ struct DetailView: View {
                     let zh = await ZhNames.localizeCast(cast)
                     if zh != cast { details?.cast = zh }
                 }
-                if let hi = d.posterHi, hi != item.poster { await tone.loadHiImage(hi) }
+                // 1023 M10 本地 poster 不被 TMDB posterHi 顶掉（异图不换主图）
+                if let hi = d.posterHi, hi != item.poster, item.poster == nil || sameArt1023(hi, item.poster) {
+                    await tone.loadHiImage(hi)
+                }
             }
+        }
+        // 1023 M17 选集/相关推荐/演职图预取（只读盘解码），横滑不闪占位
+        .task(id: "prefetch1023|\(itemId)|\(details?.cast.count ?? 0)|\(season ?? -1)") {
+            guard let item else { return }
+            var urls: [URL] = []
+            urls += item.episodes(season: season ?? item.seasons.first).prefix(30)
+                .compactMap { tmdbSize1023($0.still, "w780") ?? $0.still ?? item.backdrop ?? item.poster }
+            urls += related(item).compactMap { $0.poster ?? $0.backdrop }
+            urls += (details?.cast ?? []).compactMap { tmdbSize1023($0.photo, "w342") ?? $0.photo }
+            if !urls.isEmpty { PosterCache.shared.prefetch(urls) }
         }
         .confirmationDialog("选择播放版本", isPresented: $askVersion, titleVisibility: .visible) {
             if let item {
@@ -350,8 +389,9 @@ struct DetailView: View {
     /// poster（主海报），缺一补另一，TMDB backdrop 兜底；相关推荐进
     /// 新详情是新页面自有引擎随新片变色，无海报露原深色兜底。
     private var mainPosterURL567: URL? {
-        Device.isPad ? (item?.backdrop ?? details?.backdrop ?? item?.poster)
-                     : (item?.poster ?? item?.backdrop ?? details?.backdrop)
+        // 1023 M10 背景喂图 = hero 链首同一张，不再背景色与 hero 图对不上
+        heroChain1023(poster: item?.poster, backdrop: item?.backdrop, posterHi: details?.posterHi,
+                      detailsBackdrop: details?.backdrop, padWide: padDetail1004).compactMap { $0 }.first
     }
 
     @ViewBuilder private func backdrop(_ size: CGSize) -> some View {
@@ -372,29 +412,15 @@ struct DetailView: View {
     private func hero(_ item: LibraryItem, width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .bottom) {
             DetailHeroLayer(scroll: heroScroll, height: height, depth: 1) {
-            Group {
-                if padDetail1004 {
-                    // 1004 同 1003 口径：同图模糊 38+黑25% 铺满填两侧，清晰图 fit
-                    // 完整露出不裁头不拉伸；无 backdrop 退竖版 poster 同样不裁。
-                    let u = item.backdrop ?? details?.backdrop ?? item.poster
-                    ZStack {
-                        PosterImage(url: u, title: "")
-                            .frame(width: width, height: height)
-                            .clipped()
-                            .blur(radius: 38)
-                            .overlay(Color.black.opacity(0.25))
-                        PosterImage(url: u, title: "", fit1003: true)
-                            .frame(width: width, height: height)
-                            .clipped()
-                    }
-                } else if Device.isPad, let b = item.backdrop {
-                    PosterImage(url: b, title: "")      // iPad: wide backdrop, a 2:3 poster would be cropped to a strip
-                } else if let img = tone.image {
-                    Image(uiImage: img).resizable().scaledToFill()
-                } else {
-                    PosterImage(url: item.poster, title: "")
-                }
-            }
+            // 1023 H3 兜底链统一：手机 posterHi（同图）→poster→backdrop，
+            // poster nil/dead 不再大图灰、posterHi 失败回 w500；iPad regular
+            // backdrop 优先完整显示（1003/1004 口径链视图承接）；iPad 分屏窄窗
+            // 走手机链，backdrop-only 完整显示+模糊铺底不裁条（M12）。
+            PosterChain1023(urls: heroChain1023(poster: item.poster, backdrop: item.backdrop,
+                                                posterHi: details?.posterHi,
+                                                detailsBackdrop: details?.backdrop,
+                                                padWide: padDetail1004),
+                            bare1023: true)
             .frame(width: width, height: height)
             .clipped()
             // fade the poster out into the frosted backdrop below it instead of into a flat colour
@@ -413,7 +439,7 @@ struct DetailView: View {
                 // 1.23.39：标题区固定高度（标题图 / 文字都一样高），换成标题图时下面的内容不跳
                 Group {
                     if let logo = item.logo ?? details?.logo, MetaPrefs.showLogo(tv: item.isTV) {   // 1.23.168 本地 clearlogo 优先
-                        LogoImage(url: logo)
+                        LogoImage(url: logo) { titleText(item) }   // 1023 H5 失败回文字标题
                             .frame(maxWidth: width * 0.62, maxHeight: 110)
                             .shadow(color: .black.opacity(0.35), radius: 6)
                     } else {
@@ -457,7 +483,7 @@ struct DetailView: View {
         return HStack(alignment: .bottom, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
                 if let logo = item.logo ?? details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
-                    LogoImage(url: logo)
+                    LogoImage(url: logo) { titleText(item, size1004: landscape ? 38 : 36) }   // 1023 H5 失败回文字标题
                         .frame(maxWidth: landscape ? 340 : 300, maxHeight: 64, alignment: .leading)
                         .shadow(color: .black.opacity(0.35), radius: 6)
                 } else {
@@ -718,7 +744,7 @@ struct DetailView: View {
                             else { withAnimation(.easeInOut(duration: 0.15)) { pickedEp = ep.id } }
                         } label: {
                             VStack(alignment: .leading, spacing: 8) {
-                                EpisodeThumb(still: ep.still, backdrop: item.backdrop, poster: item.poster)
+                                PosterChain1023(urls: [tmdbSize1023(ep.still, "w780"), ep.still, item.backdrop, item.poster], title: item.title)   // 1023 H4/M9 still 升档+链兜底
                                     .frame(width: 232, height: 130)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                     .overlay {
@@ -944,10 +970,10 @@ struct DetailView: View {
                     LazyHStack(alignment: .top, spacing: 14) {
                         ForEach(Array(c.enumerated()), id: \.offset) { _, p in
                             VStack(spacing: 6) {
-                                AsyncImage(url: p.photo) { ph in
-                                    if let i = ph.image { i.resizable().scaledToFill() }
-                                    else { ZStack { Color.white.opacity(0.12); Image(systemName: "person.fill").font(.title).foregroundStyle(.white.opacity(0.5)) } }
-                                }
+                                // 1023 M9/M11 头像走缓存链（w185→w342，404 回 w185）、
+                                // 方框顶对齐 fill 裁下不裁头；占位分加载/失败/无图
+                                PosterChain1023(urls: [tmdbSize1023(p.photo, "w342"), p.photo],
+                                                title: p.name, bare1023: true, fillTop1023: true)
                                 .frame(width: 92, height: 92)
                                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                                 Text(p.name).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2)
@@ -1023,8 +1049,9 @@ struct DetailView: View {
                         ForEach(list) { it in
                             NavigationLink(value: DetailRoute(it, "rel|\(itemId)")) {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    PosterImage(url: it.poster, title: it.title)
-                                        .frame(width: 124, height: 180)
+                                    // 1023 M11 124×186 严格 2:3（原 180 上下裁）；poster dead 回 backdrop
+                                    PosterChain1023(urls: [it.poster, it.backdrop], title: it.title)
+                                        .frame(width: 124, height: 186)
                                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                         .detailZoomSource("rel|\(itemId)|\(it.id)", cornerRadius: 14)
                                         .overlay(alignment: .bottomTrailing) {
@@ -1057,7 +1084,7 @@ struct DetailView: View {
                 Image(systemName: "chevron.left").font(.body.weight(.semibold)).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
-            .background { if padDetail1004 { Circle().fill(Color.black.opacity(0.58)) } }   // 1004 同 1002 口径，压海报看得清
+            .background { if Device.isPad { Circle().fill(Color.black.opacity(0.58)) } }   // 1004 同 1002 口径；1017 M9 不绑 regular，iPad 分屏窄窗也垫
             .accessibilityLabel("返回")
             Spacer()
             LockedMenu {
@@ -1113,7 +1140,7 @@ struct DetailView: View {
                 Image(systemName: "ellipsis").font(.body.weight(.semibold)).frame(width: 44, height: 44)
             }
             .glass(in: Circle(), interactive: true)
-            .background { if padDetail1004 { Circle().fill(Color.black.opacity(0.58)) } }   // 1004 同 1002 口径，压海报看得清
+            .background { if Device.isPad { Circle().fill(Color.black.opacity(0.58)) } }   // 1004 同 1002 口径；1017 M9 不绑 regular，iPad 分屏窄窗也垫
             .accessibilityLabel("更多")
         }
         .foregroundStyle(.white)
@@ -1260,7 +1287,7 @@ struct AllEpisodesSheet: View {
                         HStack(spacing: 12) {
                             // 942 缩略图 112×63 圆角 10，当前集白描边 2 + 正在播放胶囊 + 进度条（同 ATV 917）
                             ZStack(alignment: .topLeading) {
-                                EpisodeThumb(still: ep.still, backdrop: item.backdrop, poster: item.poster)
+                                PosterChain1023(urls: [tmdbSize1023(ep.still, "w780"), ep.still, item.backdrop, item.poster], title: item.title)   // 1023 H4/M9 still 升档+链兜底
                                     .frame(width: 112, height: 63)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 if ep.id == cur942 {
@@ -1319,22 +1346,67 @@ struct AllEpisodesSheet: View {
 }
 
 
-/// 1.23.39：详情页标题图。先同步读内存 / 磁盘缓存，没有再下载（存进海报缓存）；加载中留空，不先显示文字再换。
-struct LogoImage: View {
+/// 1.23.39：详情页标题图。加载中留空，不先显示文字再换。
+/// 1023 H5：init 不再主线程读盘解码（只查内存，磁盘/网络全异步）；
+/// 换 URL 重置重载（原 img 非 nil 就永不换）；加载失败回文字标题
+/// （fallback 由 hero 分支给同口径标题），不再留空标题。
+/// M9：TMDB logo w500 在 hero 宽下发糊，先试 w780，404 回原档。
+struct LogoImage<Fallback: View>: View {
     let url: URL
+    @ViewBuilder var fallback: () -> Fallback
     @State private var img: UIImage?
-    init(url: URL) {
+    @State private var failed1023 = false
+    @State private var loadedURL1023: URL?
+
+    init(url: URL, @ViewBuilder fallback: @escaping () -> Fallback) {
         self.url = url
-        _img = State(initialValue: PosterCache.shared.cached(url) ?? PosterCache.readDisk(url))
+        self.fallback = fallback
+        _img = State(initialValue: PosterCache.shared.cached(url))
     }
+
     var body: some View {
         Group {
-            if let img { Image(uiImage: img).resizable().scaledToFit() } else { Color.clear }
+            if let img {
+                Image(uiImage: img).resizable().scaledToFit()
+            } else if failed1023 {
+                fallback()
+            } else {
+                Color.clear
+            }
         }
         .task(id: url) {
-            if img == nil, let i = await PosterCache.shared.load(url) { img = i }
+            if loadedURL1023 != url {
+                loadedURL1023 = url
+                failed1023 = false
+                img = PosterCache.shared.cached(url)
+            }
+            if img != nil { return }
+            var chain: [URL] = []
+            if let hi = tmdbSize1023(url, "w780"), hi != url { chain.append(hi) }
+            chain.append(url)
+            for u in chain {
+                if Task.isCancelled { return }
+                if let c = PosterCache.shared.cached(u) { img = c; return }
+                if let d = await PosterCache.shared.loadLocal(u) {
+                    if !Task.isCancelled { img = d }
+                    return
+                }
+                guard ["http", "https"].contains(u.scheme?.lowercased() ?? ""),
+                      (u.host ?? "").lowercased() != "local.hark",
+                      !ScrapeFailures.shared.blocked(.image(u)) else { continue }
+                if let i = await PosterCache.shared.load(u) {
+                    if !Task.isCancelled { img = i }
+                    return
+                }
+                if !Task.isCancelled { ScrapeFailures.shared.fail(.image(u)) }
+            }
+            if !Task.isCancelled { failed1023 = true }
         }
     }
+}
+
+extension LogoImage where Fallback == EmptyView {
+    init(url: URL) { self.init(url: url) { EmptyView() } }
 }
 
 /// 1.23.162 详情页季菜单：只在季列表或当前季变化时重建，菜单开着滚动时不会被父视图重绘重置

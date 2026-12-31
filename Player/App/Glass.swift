@@ -254,8 +254,9 @@ struct GlassGroup<Content: View>: View {
 }
 
 /// 1.23.447 深色页背景统一：中性深海军蓝（#171937 → 更深），不再跟封面色、不再极光渐变/光晕。
-/// 白底统一后文件源/服务器/设置等浅色页走 whitePage758/sourcePage759 纯白，不再用它；
-/// 这里只剩深色页兜底/占位底。封面/海报本体、漫画纸底、电子书奶油底不受影响（不在这里）。
+/// 白底统一后文件源/服务器/设置等浅色页走 whitePage758/sourcePage759 纯白，不再用它。
+/// 保留在用：电子书作者页（YUELibraryView）整屏底仍走 NeutralNavy447.gradient，
+/// 本批死代码清理不删它；其余零引用海军蓝背景件已删。
 enum NeutralNavy447 {
     static let top = Color(red: 0.090, green: 0.098, blue: 0.216)    // #171937
     static let mid = Color(red: 0.063, green: 0.071, blue: 0.169)    // #10122B
@@ -269,8 +270,8 @@ enum NeutralNavy447 {
 }
 
 /// 1001 影视无海报兜底 / 海报占位 / 旧系统玻璃压底：中性深灰→近黑渐变
-/// （黑玻璃口径），不再海军蓝。NeutralNavy447 保留给景/电子书作者页等
-/// 原深底页，本批不改；直播自有蓝黑底也不走这里。
+/// （黑玻璃口径），不再海军蓝。NeutralNavy447 保留给电子书作者页
+/// （YUELibraryView 在用），本批不改；直播自有蓝黑底也不走这里。
 enum NeutralGray1001 {
     static let top = Color(white: 0.16)    // #292929
     static let mid = Color(white: 0.10)    // #1A1A1A
@@ -283,27 +284,22 @@ enum NeutralGray1001 {
     }
 }
 
-/// 全屏中性海军蓝背景层（静态，不参与排版、不挡手势）
-struct NeutralNavyBackdrop: View {
-    var body: some View {
-        NeutralNavy447.gradient
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-struct AuroraBackground: View {
-    // 1.23.447 极光背景全清：深色页中性深海军蓝渐变（名字保留；白底页勿挂，会盖白底）
-    var body: some View { NeutralNavyBackdrop() }
-}
-
 /// Poster sizes (same defaults as OmniPlay: TMDB w500 file kept as downloaded, decoded to 640 px for display).
 /// The old 设置 › 海报保存质量 picker is gone (1.22.30).
 enum PosterSpec {
     /// cards and the detail poster are ≤ ~320 pt, so 640 px covers Retina
     static let displayPixel = 640
-    static let backdropPixel = 1400
+    /// 1023 M9 档位分清：w780（posterHi，hero 手机全宽 440pt×3≈1320px 的源图上限）
+    /// 解码上限 1170 不再和 backdrop 混档；w1280 backdrop / iPad hero 上限 1920
+    /// （原 1400 在 iPad 全宽下发糊）；original（logo）1024（原落 displayPixel 640）。
+    /// 上限只放行源图已有的像素，不放大；w780 源本身 780 宽仍是 hero 清晰度上限，
+    /// 要更清需上游给 w1280 poster（Metadata posterHi，不在本批文件内）。
+    static let hiPixel1023 = 1170
+    static let backdropPixel = 1920
+    static let originalPixel1023 = 1024
+    /// 1023 Low 单图体积上限：超限不落盘不解码（海报 15MB / backdrop·original 25MB）
+    static let maxBytes1023 = 15 << 20
+    static let maxBackdropBytes1023 = 25 << 20
     /// one-time: drop posters saved under the old quality setting (300–600 px re-encodes) so they come back as w500 originals
     static func migrateFromQualitySetting() {
         let d = UserDefaults.standard
@@ -319,22 +315,45 @@ enum PosterSpec {
 extension Notification.Name {
     /// object: the poster URL whose file just landed on disk. Only the card showing that URL reloads.
     static let posterReady = Notification.Name("hark.posterReady")
+    /// 1023 M16 海报磁盘缓存已清：背景引擎层据此清旧帧并按当前海报重喂，
+    /// 不再出现「清了缓存背景还是旧色」。tone 内存表在 DetailView，不在此列。
+    static let posterCacheCleared1023 = Notification.Name("hark.posterCacheCleared1023")
 }
 
 /// 1.23.69：每张海报一条自己的通道。以前全局广播，每下完一张，屏幕上所有格子都被叫醒比对一次。
+/// 1023 M20 订阅只增不减修复：通道键走 canonical（剥 api_key，同图不同令牌一条通道）；
+/// ready 发送后即删（原有）；格子拿到图后 done() 主动删；总数封顶 384 按建序淘汰最旧
+/// （被淘汰的格子还有自身重试环兜底，不会永久占位），字典不再随滚动无限涨。
 @MainActor
 enum PosterBus {
     private static var subs: [URL: PassthroughSubject<URL, Never>] = [:]
+    private static var order1023: [URL] = []
+    private static let cap1023 = 384
     static func channel(_ u: URL?) -> AnyPublisher<URL, Never> {
         guard let u else { return Empty().eraseToAnyPublisher() }
-        if let s = subs[u] { return s.eraseToAnyPublisher() }
-        let s = PassthroughSubject<URL, Never>(); subs[u] = s
+        let k = PosterCache.canonical1023(u)
+        if let s = subs[k] { return s.eraseToAnyPublisher() }
+        let s = PassthroughSubject<URL, Never>(); subs[k] = s; order1023.append(k)
+        while subs.count > cap1023, let old = order1023.first {
+            order1023.removeFirst()
+            if old != k { subs[old] = nil }
+        }
         return s.eraseToAnyPublisher()
     }
     static func ready(_ u: URL) {
-        guard let s = subs.removeValue(forKey: u) else { return }   // 没有格子在等这张就什么都不做
-        s.send(u)
+        let k = PosterCache.canonical1023(u)
+        guard let s = subs.removeValue(forKey: k) else { return }   // 没有格子在等这张就什么都不做
+        order1023.removeAll { $0 == k }
+        s.send(k)
     }
+    /// 格子已拿到这张图（磁盘/网络/fallback 主图）：通道使命结束，立即回收。
+    /// 同 URL 另一格子若还在等，失去唤醒但自身 task 重试环仍在，且图已落盘可 loadLocal。
+    static func done1023(_ u: URL) {
+        let k = PosterCache.canonical1023(u)
+        subs[k] = nil
+        order1023.removeAll { $0 == k }
+    }
+    static func reset1023() { subs = [:]; order1023 = [] }
 }
 
 /// Poster loader: memory cache → own disk cache (Caches/posters, w500 files that survive relaunch)
@@ -366,9 +385,73 @@ final class PosterCache {
         }
     }
     nonisolated static let dir: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("posters", isDirectory: true)
+
+    // MARK: 1023 海报身份/脱敏（H1/H7）
+    /// 本地 NFO 假 URL：图只在本机磁盘（Caches + durable），绝不走网络/DNS。
+    nonisolated static func isLocalFake1023(_ u: URL) -> Bool { u.host?.lowercased() == "local.hark" }
+    /// 缓存身份：剥掉凭据类 query（Emby api_key 等）后才是同一张图。
+    /// tag/maxHeight 等影响图本身的参数保留。无凭据参数时与原 URL 完全一致，
+    /// 旧磁盘缓存文件名不变；带 api_key 的旧文件成孤儿由磁盘淘汰回收，重下一次。
+    nonisolated static func canonical1023(_ u: URL) -> URL {
+        guard var c = URLComponents(url: u, resolvingAgainstBaseURL: false),
+              let q = c.queryItems, q.contains(where: { Self.secretParams1023.contains($0.name.lowercased()) })
+        else { return u }
+        c.queryItems = q.filter { !Self.secretParams1023.contains($0.name.lowercased()) }
+        if c.queryItems?.isEmpty == true { c.queryItems = nil }
+        return c.url ?? u
+    }
+    nonisolated private static let secretParams1023: Set<String> = ["api_key", "apikey", "api-key", "token", "access_token", "x-emby-token", "x-mediabrowser-token", "auth", "signature", "sig"]
+    /// 日志脱敏：凭据参数值打码，其余保留便于定位（H7 失败日志不再打印完整带钥 URL）。
+    nonisolated static func redacted1023(_ u: URL) -> String {
+        guard var c = URLComponents(url: u, resolvingAgainstBaseURL: false), let q = c.queryItems,
+              q.contains(where: { Self.secretParams1023.contains($0.name.lowercased()) }) else { return u.absoluteString }
+        c.queryItems = q.map { Self.secretParams1023.contains($0.name.lowercased()) ? URLQueryItem(name: $0.name, value: "***") : $0 }
+        return c.string ?? u.absoluteString
+    }
+
+    /// 1023 M16 清缓存一并清：海报磁盘 + 详情 tone 磁盘（poster-tone）+
+    /// 背景引擎磁盘（CinematicArtworkBackground）+ 内存 + PosterBus，并广播
+    /// 让背景层清旧帧重喂。durable（Application Support/nfo-images）不清：
+    /// 本地 NFO 图清缓存后靠它自恢复（H1），清掉就只能重扫网盘。
+    /// tone 内存表（DetailView.toneMem）不在本文件，清后详情背景色可能残留到重启。
     nonisolated static func clearDisk() {
         let fm = FileManager.default
-        for u in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: u) }
+        let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        for d in [dir, caches.appendingPathComponent("poster-tone", isDirectory: true),
+                  caches.appendingPathComponent("CinematicArtworkBackground", isDirectory: true)] {
+            for u in (try? fm.contentsOfDirectory(at: d, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: u) }
+        }
+        Task { @MainActor in
+            PosterCache.shared.clearMemory()
+            PosterBus.reset1023()
+            NotificationCenter.default.post(name: .posterCacheCleared1023, object: nil)
+        }
+    }
+
+    /// 1023 M16 磁盘淘汰：海报目录超 600MB 时按修改时间删最旧到 450MB 内。
+    /// 原先无淘汰，清缓存前只涨不缩。节流 10 分钟查一次，fetch 落盘后触发。
+    nonisolated private static let pruneLock1023 = NSLock()
+    nonisolated(unsafe) private static var lastPrune1023 = Date.distantPast
+    nonisolated static func pruneDisk1023() {
+        pruneLock1023.lock()
+        let go = Date().timeIntervalSince(lastPrune1023) > 600
+        if go { lastPrune1023 = Date() }
+        pruneLock1023.unlock()
+        guard go else { return }
+        DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            let files = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? [])
+                .compactMap { u -> (URL, Int, Date)? in
+                    guard let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
+                    return (u, v.fileSize ?? 0, v.contentModificationDate ?? .distantPast)
+                }
+            var total = files.reduce(0) { $0 + $1.1 }
+            guard total > 600 << 20 else { return }
+            for f in files.sorted(by: { $0.2 < $1.2 }) where total > 450 << 20 {
+                if (try? fm.removeItem(at: f.0)) != nil { total -= f.1 }
+            }
+            ScanLog.log(.info, "海报磁盘缓存超限，已淘汰最旧文件至约 \(total >> 20)MB")
+        }
     }
     /// Own session so on-screen posters don't queue behind background precache / TMDB API calls on URLSession.shared.
     nonisolated static let session: URLSession = {
@@ -387,8 +470,19 @@ final class PosterCache {
         c.networkServiceType = .background
         return URLSession(configuration: c)
     }()
-    nonisolated static func isBackdrop(_ u: URL) -> Bool { u.absoluteString.contains("/w1280") || u.absoluteString.contains("/w780") }
-    nonisolated static func maxPixel(_ u: URL) -> Int { isBackdrop(u) ? PosterSpec.backdropPixel : PosterSpec.displayPixel }
+    /// 1023 M9：w1280 才是 backdrop 档；w780 是 posterHi（竖版高清）单独一档，
+    /// 原先两者混档导致 posterHi 被当 backdrop 重编码压缩。
+    nonisolated static func isBackdrop(_ u: URL) -> Bool { u.absoluteString.contains("/w1280") }
+    nonisolated static func isHi1023(_ u: URL) -> Bool { u.absoluteString.contains("/w780") }
+    nonisolated static func maxPixel(_ u: URL) -> Int {
+        if isBackdrop(u) { return PosterSpec.backdropPixel }
+        if isHi1023(u) { return PosterSpec.hiPixel1023 }
+        if u.absoluteString.contains("/original/") { return PosterSpec.originalPixel1023 }
+        return PosterSpec.displayPixel
+    }
+    nonisolated static func maxBytes1023(_ u: URL) -> Int {
+        (isBackdrop(u) || u.absoluteString.contains("/original/")) ? PosterSpec.maxBackdropBytes1023 : PosterSpec.maxBytes1023
+    }
     nonisolated static func networkURL(_ u: URL) -> URL { viaProxy(u, Hosts.proxied) }
     /// V11 TMDB 图片直连失败就改走 https://wsrv.nl/?url=…，记住哪个能用（存 UserDefaults）
     final class Hosts: @unchecked Sendable {
@@ -406,14 +500,19 @@ final class PosterCache {
         return p
     }
     nonisolated static func file(_ u: URL) -> URL {
-        // FNV-1a 64 of the URL string: stable across launches (Hasher is seeded per process)
+        // FNV-1a 64 of the canonical URL string (1023 H7: api_key 不进缓存文件名):
+        // stable across launches (Hasher is seeded per process)
         var h: UInt64 = 0xcbf29ce484222325
-        for b in u.absoluteString.utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
+        for b in canonical1023(u).absoluteString.utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
         return dir.appendingPathComponent(String(h, radix: 16) + ".jpg")
     }
     /// Decode straight to display size (ImageIO thumbnail) instead of full decode + preparingForDisplay.
+    /// 1023 Low：先看图头尺寸，单边 >12000px 或总像素 >60MP 直接拒（防解码炸弹），不真解码。
     nonisolated static func downsample(_ d: Data, maxPixel: Int) -> UIImage? {
         guard let src = CGImageSourceCreateWithData(d as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+           let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+           w > 12_000 || h > 12_000 || w * h > 60_000_000 { return nil }
         let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                                      kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: maxPixel]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
@@ -423,25 +522,79 @@ final class PosterCache {
     /// V12 本地 NFO 图片另存一份在 Application Support（系统清 Caches 后从这里补回，不用重读网盘）
     nonisolated static let durableDir: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("nfo-images", isDirectory: true)
     nonisolated static func durable(_ u: URL) -> URL { durableDir.appendingPathComponent(file(u).lastPathComponent) }
+    /// 1023 H1：durable 只认本地图——local.hark 假 URL（scheme 是 https，
+    /// 原条件 `scheme 非 http` 把它排除，清 Caches 后读不回、全占位还去 DNS 重试）
+    /// 或非 http(s) scheme。远程图不读 durable（那是本地 NFO 的备份区）。
+    nonisolated static func hasDurable1023(_ u: URL) -> Bool {
+        isLocalFake1023(u) || !["http", "https"].contains((u.scheme ?? "").lowercased())
+    }
     nonisolated static func readDisk(_ u: URL) -> UIImage? {
         let f = file(u)
         var data = try? Data(contentsOf: f)
-        if data == nil, !(u.scheme ?? "").hasPrefix("http"), let b = try? Data(contentsOf: durable(u)) {
+        var fromDurable1023 = false
+        if data == nil, hasDurable1023(u), let b = try? Data(contentsOf: durable(u)) {
+            // 清 Caches 后自恢复：durable 补回 Caches，不走网络
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try? b.write(to: f, options: .atomic)
-            data = b
+            data = b; fromDurable1023 = true
         }
         guard let d = data else { return nil }
-        if let img = downsample(d, maxPixel: maxPixel(u)) { return img }
+        if d.count <= maxBytes1023(u), let img = downsample(d, maxPixel: maxPixel(u)) { return img }
+        if d.count > maxBytes1023(u) {
+            ScanLog.fail(.poster, "本地图片超体积上限已删除：\(redacted1023(u))（\(d.count >> 20)MB）")
+        }
         try? FileManager.default.removeItem(at: f)
-        ScanLog.fail(.poster, "本地图片损坏，已删除等待重下：\(u.absoluteString)")
+        // Caches 副本坏、durable 还在：从 durable 恢复再试一次，不误杀好副本
+        if !fromDurable1023, hasDurable1023(u), let b = try? Data(contentsOf: durable(u)),
+           b.count <= maxBytes1023(u), let img = downsample(b, maxPixel: maxPixel(u)) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? b.write(to: f, options: .atomic)
+            return img
+        }
+        // durable 副本也坏了就一并删，免得每次读都把坏图补回 Caches 死循环；
+        // 本地图删后靠重扫 LocalNFO.store 从源文件重取，远程图靠重下。
+        if hasDurable1023(u) { try? FileManager.default.removeItem(at: durable(u)) }
+        ScanLog.fail(.poster, "本地图片损坏，已删除等待重下：\(redacted1023(u))")
         return nil
     }
     nonisolated static func onDisk(_ u: URL) -> Bool {
-        FileManager.default.fileExists(atPath: file(u).path) || (!(u.scheme ?? "").hasPrefix("http") && FileManager.default.fileExists(atPath: durable(u).path))
+        FileManager.default.fileExists(atPath: file(u).path)
+            || (hasDurable1023(u) && FileManager.default.fileExists(atPath: durable(u).path))
     }
+    /// 1023 M19 并发合并表：precache（Library 直调 fetch）与屏上 load() 同图
+    /// 只发一份网络请求。原先 precache 绕过 load 的 inflight，同图并发双下。
+    nonisolated private static let fetchLock1023 = NSLock()
+    nonisolated(unsafe) private static var fetchInflight1023: [String: Task<UIImage?, Never>] = [:]
+
     /// Network fetch → display-size image; the validated file goes to disk. Never touches the memory cache.
+    /// 1023：本地假 URL / 非 http(s) 只读磁盘（durable 自恢复），绝不 DNS；
+    /// 先查磁盘（precache 与屏上竞态时后到者不重下）；同图并发合并一份请求
+    /// （先到者的 attempts/background 为准）；超体积上限不解码不落盘。
     nonisolated static func fetch(_ u: URL, attempts: Int = 3, background: Bool = false) async -> UIImage? {
+        if isLocalFake1023(u) || !["http", "https"].contains((u.scheme ?? "").lowercased()) {
+            return readDisk(u)
+        }
+        if let hit = readDisk(u) { return hit }
+        let key = canonical1023(u).absoluteString
+        fetchLock1023.lock()
+        if let t = fetchInflight1023[key] {
+            fetchLock1023.unlock()
+            return await t.value
+        }
+        // detached：任一等待者取消不连带取消共享下载（图落盘后其他格子直接用）
+        let t = Task.detached(priority: background ? .utility : .userInitiated) {
+            await fetchOnce1023(u, attempts: attempts, background: background)
+        }
+        fetchInflight1023[key] = t
+        fetchLock1023.unlock()
+        let img = await t.value
+        fetchLock1023.lock()
+        if fetchInflight1023[key] == t { fetchInflight1023[key] = nil }
+        fetchLock1023.unlock()
+        return img
+    }
+
+    nonisolated private static func fetchOnce1023(_ u: URL, attempts: Int, background: Bool) async -> UIImage? {
         for attempt in 0..<attempts {
             if Task.isCancelled { return nil }
             // V11 奇数次重试换另一条路（直连 ↔ wsrv.nl），成功的那条记下来以后优先
@@ -450,48 +603,64 @@ final class PosterCache {
             r.setValue("image/*", forHTTPHeaderField: "Accept")
             r.networkServiceType = background ? .background : .responsiveData
             if let (d, resp) = try? await (background ? bgSession : session).data(for: r),
-               (resp as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true,
-               let img = downsample(d, maxPixel: maxPixel(u)) {
-                // posters / stills: keep the w500 (w300) bytes as downloaded; hero backdrops re-encoded at display size
-                let out: Data? = isBackdrop(u) ? img.jpegData(compressionQuality: 0.85) : d
+               (resp as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true {
+                // 1023 Low 体积上限：Content-Length 已知超限或实收超限都拒，不解码不落盘。
+                // 无 Content-Length 的响应仍是整包收完才判（URLSession.data 口径），残留见回报。
+                let limit = maxBytes1023(u)
+                guard d.count <= limit, resp.expectedContentLength <= Int64(limit),
+                      let img = downsample(d, maxPixel: maxPixel(u)) else {
+                    if d.count > limit {
+                        ScanLog.fail(.poster, "图片超体积上限已拒绝：\(redacted1023(u))（\(d.count >> 20)MB）")
+                        return nil   // 超限重试也不会变小，不浪费重试
+                    }
+                    if attempt == attempts - 1 { ScanLog.fail(.poster, "下载失败（\(attempts) 次）：\(redacted1023(networkURL(u)))") }
+                    if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 800_000_000) }
+                    continue
+                }
+                // 1023 M9：poster/still/posterHi(w780) 保留原字节不重编码（原 w780 被当
+                // backdrop 二次 JPEG 压缩发糊）；只有大体积 w1280 backdrop 才压到显示档落盘。
+                let out: Data? = (isBackdrop(u) && d.count > 1_500_000) ? img.jpegData(compressionQuality: 0.85) : d
                 if let out {
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     try? out.write(to: file(u), options: .atomic)
+                    pruneDisk1023()
                 }
                 if proxyable(u), useProxy != Hosts.proxied { Hosts.proxied = useProxy }
                 ScrapeFailures.shared.clear(.image(u))
                 Task { @MainActor in PosterBus.ready(u) }
                 return img
             }
-            if attempt == attempts - 1 { ScanLog.fail(.poster, "下载失败（\(attempts) 次）：\(networkURL(u).absoluteString)") }
+            if attempt == attempts - 1 { ScanLog.fail(.poster, "下载失败（\(attempts) 次）：\(redacted1023(networkURL(u)))") }
             if attempt < attempts - 1 { try? await Task.sleep(nanoseconds: UInt64(attempt + 1) * 800_000_000) }
         }
         return nil
     }
-    func cached(_ u: URL) -> UIImage? { mem.object(forKey: u as NSURL) }
+    /// 1023 H7 内存键同样走 canonical：api_key 轮换不丢已缓存图、不占双份。
+    func cached(_ u: URL) -> UIImage? { mem.object(forKey: Self.canonical1023(u) as NSURL) }
     /// 796 开屏已解码的 hero 图种进内存缓存：首页 PosterImage 首帧同步命中，不出占位
     func seed796(_ img: UIImage, _ u: URL) { if cached(u) == nil { remember(img, u) } }
     private func remember(_ img: UIImage, _ u: URL) {
-        mem.setObject(img, forKey: u as NSURL, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
+        mem.setObject(img, forKey: Self.canonical1023(u) as NSURL, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
     }
     /// Memory or disk only, no network. Concurrent asks for one file share a single background decode;
     /// when every asking card has scrolled away (its task cancelled) the decode is cancelled too.
     func loadLocal(_ u: URL) async -> UIImage? {
         if let i = cached(u) { return i }
+        let k = Self.canonical1023(u)   // 1023 解码合并键 canonical，同图不同 api_key 只解一份
         let t: Task<UIImage?, Never>
-        if let d = decoding[u] {
+        if let d = decoding[k] {
             t = d.task
-            decoding[u] = (t, d.waiters + 1)
+            decoding[k] = (t, d.waiters + 1)
         } else {
             t = Task.detached(priority: .userInitiated) { Task.isCancelled ? nil : PosterCache.readDisk(u) }
-            decoding[u] = (t, 1)
+            decoding[k] = (t, 1)
         }
         let img = await withTaskCancellationHandler {
             await t.value
         } onCancel: {
-            Task { @MainActor in PosterCache.shared.dropWaiter(u, t, cancel: true) }
+            Task { @MainActor in PosterCache.shared.dropWaiter(k, t, cancel: true) }
         }
-        if !Task.isCancelled { dropWaiter(u, t, cancel: false) }
+        if !Task.isCancelled { dropWaiter(k, t, cancel: false) }
         if let img, cached(u) == nil { remember(img, u) }
         return img
     }
@@ -507,11 +676,15 @@ final class PosterCache {
     func load(_ u: URL) async -> UIImage? {
         if let i = await loadLocal(u) { return i }
         if Task.isCancelled { return nil }
-        if let t = inflight[u] { return await t.value }
+        // 1023 H1 本地图磁盘/durable 都没有就到此为止，不走网络（fetch 也有同守卫，双保险）；
+        // 恢复靠重扫 LocalNFO.store 从源文件重取，不靠 DNS 重试假域名。
+        if Self.isLocalFake1023(u) || !["http", "https"].contains((u.scheme ?? "").lowercased()) { return nil }
+        let k = Self.canonical1023(u)
+        if let t = inflight[k] { return await t.value }
         let t = Task.detached(priority: .userInitiated) { await PosterCache.fetch(u) }
-        inflight[u] = t
+        inflight[k] = t
         let img = await t.value
-        inflight[u] = nil
+        inflight[k] = nil
         if let img { remember(img, u) }
         return img
     }
@@ -541,7 +714,7 @@ final class PosterCache {
             var i = 0
             while i < list.count {
                 guard gen == self.prefetchGen else { return }
-                let chunk = list[i..<min(i + 2, list.count)].filter { self.cached($0) == nil && self.decoding[$0] == nil }
+                let chunk = list[i..<min(i + 2, list.count)].filter { self.cached($0) == nil && self.decoding[PosterCache.canonical1023($0)] == nil }
                 i += 2
                 guard !chunk.isEmpty else { continue }
                 let got = await withTaskGroup(of: (URL, UIImage?).self) { g -> [(URL, UIImage?)] in
@@ -588,8 +761,33 @@ struct PosterImage: View {
     /// 1003 iPad hero 完整显示不裁头：true 时 scaledToFit（默认 fill，其余调用点不变）
     var fit1003 = false
     @State private var image: UIImage?
+    /// 1023 H2 身份校验：image 属于哪个 URL（主图或 fallback）。格子复用到新条目时
+    /// 旧图身份对不上当前 url/fallback 就绝不显示（原 `image ?? cached(url)` 旧图压新图串图）。
+    @State private var imageFor1023: URL?
+    /// 1023 H2 代次：每次 task 重启 +1。MenuGate 延迟闭包捕获的是旧 View 快照，
+    /// 靠代次（@State 读的是当前存储）判断自己是否已过期，过期不赋值，
+    /// 免得菜单关后旧图盖掉新图、或把新格子打回占位。
+    @State private var gen1023 = 0
+    /// 1023 M13 占位三态：0 加载中（spinner）/ 1 无图（url 为 nil）/ 2 失败（区别图标）。
+    /// 版式颜色字号不变，只换占位中央符号。
+    @State private var phase1023 = 0
+
+    /// 当前可显示的图：身份对得上才用 image；否则同步查内存缓存（主图优先、fallback 次之，
+    /// 两者都按 URL 取，身份天然正确）。
+    private var shown1023: UIImage? {
+        if let image, imageFor1023 == url { return image }
+        if let url, let c = PosterCache.shared.cached(url) { return c }
+        if let image, let f = imageFor1023, f == fallback { return image }
+        if let fallback, let c = PosterCache.shared.cached(fallback) { return c }
+        return nil
+    }
+    private var isFallbackShown1023: Bool {
+        guard let f = imageFor1023 else { return false }
+        return f == fallback && f != url
+    }
+
     var body: some View {
-        let img = image ?? url.flatMap { PosterCache.shared.cached($0) }
+        let img = shown1023
         Group {
             if let img {
                 // fill the frame but never spill past it: Color sizes to the proposed frame, the image is an overlay
@@ -598,58 +796,111 @@ struct PosterImage: View {
                 ZStack {
                     LinearGradient(colors: [NeutralGray1001.top, NeutralGray1001.bottom], startPoint: .top, endPoint: .bottom) // 1001 占位底中性深灰（原海军蓝）
                     VStack(spacing: 6) {
-                        Image(systemName: "film").font(.title2)
+                        if url != nil, phase1023 == 0 {
+                            ProgressView().tint(.white.opacity(0.85))
+                        } else {
+                            Image(systemName: phase1023 == 2 ? "photo.badge.exclamationmark" : "film").font(.title2)
+                        }
                         Text(title).font(.caption.weight(.semibold)).multilineTextAlignment(.center).lineLimit(3).padding(.horizontal, 6)
                     }
                     .foregroundStyle(.white.opacity(0.85))
                 }
             }
         }
-        .task(id: url) {
-            guard let url else { image = nil; return }
-            if let c = PosterCache.shared.cached(url) { if image !== c { image = c }; return }
+        // 1023 M18 task 身份含 fallback：fallback 变化也重载（原只盯 url，换兜底图不生效）
+        .task(id: "\(url.map { PosterCache.canonical1023($0).absoluteString } ?? "-")|\(fallback.map { PosterCache.canonical1023($0).absoluteString } ?? "-")") {
+            gen1023 += 1
+            let gen = gen1023
+            guard let url else {
+                image = nil; imageFor1023 = nil; phase1023 = 1
+                return
+            }
+            let fb = fallback
+            // 身份对不上的旧图先清掉，占位走加载态，不串图
+            if imageFor1023 != url, imageFor1023 != fb { image = nil; imageFor1023 = nil }
+            if imageFor1023 == url, image != nil { phase1023 = 0; PosterBus.done1023(url); return }
+            phase1023 = 0
+            if let c = PosterCache.shared.cached(url) { assign1023(c, for: url, gen: gen); return }
             // saved copy on disk: show at once, no fade
-            if let d = await PosterCache.shared.loadLocal(url) { image = d; return }
-            if Task.isCancelled { return }
-            image = nil
+            if let d = await PosterCache.shared.loadLocal(url) {
+                guard !Task.isCancelled, gen == gen1023 else { return }
+                assign1023(d, for: url, gen: gen); return
+            }
+            if Task.isCancelled || gen != gen1023 { return }
+            // 1023 H1 本地图磁盘/durable 都没有：不网络重试、不记失败账本
+            // （恢复靠重扫从源文件重取）；有 fallback 先顶上，无则失败态占位。
+            if PosterCache.isLocalFake1023(url) {
+                if let fb, let f = await loadFallback(fb, gen: gen) {
+                    guard !Task.isCancelled, gen == gen1023 else { return }
+                    assign1023(f, for: fb, gen: gen)
+                } else if gen == gen1023 { phase1023 = 2 }
+                return
+            }
             // 3 automatic failures in a row: stop asking the network for it (刮削失败账本); still show the fallback
             if ScrapeFailures.shared.blocked(.image(url)) {
-                if let fallback, let f = await loadFallback(fallback) { image = f }
+                if let fb, let f = await loadFallback(fb, gen: gen) {
+                    guard !Task.isCancelled, gen == gen1023 else { return }
+                    assign1023(f, for: fb, gen: gen)
+                } else if gen == gen1023 { phase1023 = 2 }
                 return
             }
             // a failed load (busy network while matching) retries while the tile stays on screen
             for (n, wait) in ([0, 3, 8, 20, 45] as [UInt64]).enumerated() {
                 if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000_000) }
-                if Task.isCancelled { return }
+                if Task.isCancelled || gen != gen1023 { return }
                 if let i = await PosterCache.shared.load(url) {
-                    MenuGate.after("poster." + url.absoluteString) { withAnimation(.easeOut(duration: 0.2)) { image = i } }
+                    if Task.isCancelled || gen != gen1023 { return }
+                    // MenuGate 延迟期间格子可能已复用到别的条目：闭包内复核代次（H2）
+                    MenuGate.after("poster." + PosterCache.canonical1023(url).absoluteString) {
+                        guard gen == gen1023 else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { assign1023(i, for: url, gen: gen) }
+                    }
                     return
                 }
-                if Task.isCancelled { return }
-                // first try failed: show the fallback meanwhile; a later success still replaces it
-                if n == 0, let fallback, image == nil, let f = await loadFallback(fallback) {
-                    withAnimation(.easeOut(duration: 0.2)) { image = f }
-                    break
+                if Task.isCancelled || gen != gen1023 { return }
+                // first try failed: show the fallback meanwhile; later retries still replace it
+                // 1023 M18 原此处 break 退出重试环，主图永远等不到；改继续重试。
+                if n == 0, let fb, imageFor1023 != fb, let f = await loadFallback(fb, gen: gen) {
+                    guard !Task.isCancelled, gen == gen1023 else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { assign1023(f, for: fb, gen: gen) }
                 }
             }
-            if !Task.isCancelled { ScrapeFailures.shared.fail(.image(url)) }
+            if !Task.isCancelled, gen == gen1023 {
+                // 1023 M18 失败账本由 ScrapeFailures 内部按时间窗去重，
+                // 格子反复挂载不再快速攒满封禁；已显示 fallback 时不算失败态。
+                ScrapeFailures.shared.fail(.image(url))
+                if !isFallbackShown1023 { phase1023 = 2 }
+            }
         }
         // a background download finished for this very URL: reload just this card, not the whole wall
         .onReceive(PosterBus.channel(url)) { u0 in
-            // 1.23.69：已经有图就不换（以前后台预缓存每下完一张都把格子重绘一次，长按菜单开着时就会被弹回顶部）
-            let u = u0
-            guard u == url, image == nil, PosterCache.shared.cached(u) == nil else { return }
+            // 1023 通道键已 canonical，u0 是剥钥后的身份，与当前 url 的 canonical 比对；
+            // 已显示主图就不换（1.23.69 防长按菜单被重绘弹回），显示的是 fallback 则允许主图顶替。
+            guard let url, u0 == PosterCache.canonical1023(url), imageFor1023 != url else { return }
+            let gen = gen1023
             Task {
-                guard let i = await PosterCache.shared.loadLocal(u) else { return }
-                MenuGate.after("poster." + u.absoluteString) { if image == nil { withAnimation(.easeOut(duration: 0.2)) { image = i } } }
+                guard let i = await PosterCache.shared.loadLocal(url) else { return }
+                MenuGate.after("poster." + u0.absoluteString) {
+                    guard gen == gen1023, imageFor1023 != url else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { assign1023(i, for: url, gen: gen) }
+                }
             }
         }
     }
 
-    private func loadFallback(_ u: URL) async -> UIImage? {
+    private func assign1023(_ img: UIImage, for u: URL, gen: Int) {
+        guard gen == gen1023 else { return }
+        image = img; imageFor1023 = u; phase1023 = 0
+        if u == url { PosterBus.done1023(u) }
+    }
+
+    private func loadFallback(_ u: URL, gen: Int) async -> UIImage? {
+        if let c = PosterCache.shared.cached(u) { return c }
         if ScrapeFailures.shared.blocked(.image(u)) { return await PosterCache.shared.loadLocal(u) }
         if let i = await PosterCache.shared.load(u) { return i }
-        if !Task.isCancelled { ScrapeFailures.shared.fail(.image(u)) }
+        if !Task.isCancelled, gen == gen1023, !PosterCache.isLocalFake1023(u) {
+            ScrapeFailures.shared.fail(.image(u))
+        }
         return nil
     }
 }
@@ -663,7 +914,6 @@ struct PosterTopFade: ViewModifier {
     func body(content: Content) -> some View {
         content.modifier(HideTopEdge())
     }
-    static func dark(_ c: UIColor?) -> Color { NeutralGray1001.top }   // 1001 去海军蓝（当前无调用方）
 }
 
 private struct HideTopEdge: ViewModifier {
@@ -679,30 +929,12 @@ extension View {
 }
 
 // MARK: - 1.23.122 全局玻璃（液态玻璃 2.0 真清玻璃，旧系统才回退 Material）
-// 新写的 Form / List：Group { … }.glassRows()，白底页配 whitePage758()/sourcePage759()，
-// 深色页才配 glassPage()（海军蓝底）。
+// 新写的 Form / List：Group { … }.glassRows()，白底页配 whitePage758()/sourcePage759()。
+// 旧海军蓝底公用背景零引用已删，各页背景自带。
 extension View {
     /// 763 列表行：浅灰卡底 #F6F6F9 + 细分隔线（行自己写了 listRowBackground 的以行为准）
     func glassRows() -> some View {
         modifier(GlassRowsMod())
-    }
-    /// 1.23.129 深色 Form / List 页背景：铺深色底，去掉系统灰底。
-    /// 1.23.447 默认分支极光/封面色全清，改中性深海军蓝；music / unified 路由保留
-    /// （音乐背景本体在音乐文件里统一处理）。白底页不要用它，走 whitePage758/sourcePage759。
-    func glassPage(music: Bool = false, unified: Bool = false) -> some View {
-        // 849 深底钉深色：原只铺海军蓝底不钉环境，从白页/浅色页呈现时
-        // primary/secondary 仍是深字 → 深底黑字（843 同类）。底与字同侧。
-        scrollContentBackground(.hidden)
-            .background { if unified { MusicUnifiedBackdrop() } else if music { MusicBackdrop() } else { NeutralNavyBackdrop() } }
-            .environment(\.colorScheme, .dark)
-            .preferredColorScheme(.dark)
-    }
-    /// 1.23.129 深色页公用背景（ScrollView / VStack 页面用）：海军蓝底；白底页走 whitePage758
-    func appBackground() -> some View {
-        // 849 同 glassPage：深海军蓝底钉深色环境，浅色页呈现不黑字压深底
-        background { AuroraBackground() }
-            .environment(\.colorScheme, .dark)
-            .preferredColorScheme(.dark)
     }
 }
 

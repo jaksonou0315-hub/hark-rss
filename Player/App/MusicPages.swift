@@ -2592,21 +2592,7 @@ struct NowPlayingView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("MV 画面")
             .accessibilityHint("点按全屏播放")
-            // 973 封面态缓冲可见：原缓冲只在歌词态/全屏显，封面态画面冻住无提示。
-            // 状态胶囊不挡点按全屏，锁定画面/控件布局不动（note 走 toast，
-            // 全屏时 toast 被 cover 盖住、全屏页另有胶囊）。
-            if player.buffering973 {
-                HStack(spacing: 8) {
-                    ProgressView().tint(.white).controlSize(.small)
-                    Text("正在缓冲…").font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-                }
-                .padding(.horizontal, 14).frame(height: 34)
-                .background(Capsule().fill(.black.opacity(0.55)))
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 10)
-                .allowsHitTesting(false)
-                .accessibilityLabel("正在缓冲")
-            }
+            // 1021 缓冲指示只留播放键转圈一处（原槽底胶囊与播放键/歌词胶囊重复叠显、压标题，删）
         }
         .frame(width: w, height: w * 9 / 16)
     }
@@ -2846,7 +2832,7 @@ struct NowPlayingView: View {
     /// 1.23.275 iPad 适配：歌名 / 进度 / 时间 / 控制键 / 音量 / 功能方块整块抽出来，W = 这一块的宽度
     /// （手机 = 窗口宽，和原来一样；iPad 横屏左半边 = 半宽）。进度条 / 音量条本身一点没改，只是宽度跟着 W
     // 851 删 656 死分支：原 big653 参数三处调用恒 false（手机大海报走 old727），
-    // 656 标题/进度 Slider/quality656/scrubEditing656 零引用一并删；plain656 音量档有声书仍用保留。
+    // 656 标题/进度 Slider/quality656/scrubEditing656 零引用一并删；plain656 白色音量档亦零调用已删，有声书走round1017墨色档。
     @ViewBuilder private func controlsBlock(_ t: MusicTrack, width W: CGFloat, fg: Color, old727: Bool = false) -> some View {
         // 1.23.342 回退以前（1.23.273 前 M3 版）：歌名左对齐+爱心+⋯、歌手左对齐、
         // 波浪进度条、时间·音质胶囊·总时长一行、M3 三胶囊（浅/深主色/浅）、
@@ -2928,7 +2914,7 @@ struct NowPlayingView: View {
                 }
                 .accessibilityLabel("上一首")
                 Spacer()
-                if player.loading {
+                if player.loading || player.buffering973 {   // 1021 载入/缓冲只此一处转圈
                     Button { player.toggle() } label: {
                         ProgressView().tint(.white)
                             .frame(minWidth: 72, minHeight: 72)
@@ -2936,7 +2922,7 @@ struct NowPlayingView: View {
                     }
                     .buttonStyle(PressFade())
                     .accessibilityLabel(player.playing ? "暂停" : "播放")
-                    .accessibilityValue("加载中")
+                    .accessibilityValue(player.loading ? "加载中" : "缓冲中")
                 } else {
                     PlainIconButton(systemName: player.playing ? "pause.fill" : "play.fill", size: 40, hitSize: 72) {
                         player.toggle()
@@ -2962,7 +2948,7 @@ struct NowPlayingView: View {
             .accessibilityLabel("上一首")
             Button { player.toggle() } label: {
                 ZStack {
-                    if player.loading { ProgressView().tint(.white) } else {
+                    if player.loading || player.buffering973 { ProgressView().tint(.white) } else {   // 1021 同上只留一处
                         Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 23)).foregroundStyle(.white)
                             .contentTransition(.symbolEffect(.replace))
                             .animation(MusicMotion.swap, value: player.playing)
@@ -2982,7 +2968,7 @@ struct NowPlayingView: View {
         if old727 { Spacer(minLength: 8) }
         HStack(spacing: 12) {
             Image(systemName: "speaker.fill").font(.system(size: 15))
-            // 音量 M3 条（plain656 白色 Slider 档只剩有声书播放页在用）
+            // 音量 M3 条（有声书播放页走round1017墨色小圆thumb档）
             M3VolumeBar()
             Image(systemName: "speaker.wave.3.fill").font(.system(size: 15))
         }
@@ -3364,9 +3350,7 @@ struct MorphPress: ButtonStyle {
 /// 拖动后 1s 内不被轮询拉回、highPriorityGesture。
 struct M3VolumeBar: View {
     var tint: UIColor? = nil
-    var plain656 = false   // 656 播放页照完整代码白色 Slider（默认关，其余调用 M3 样式不变）
-    var round1017 = false   // 1017 有声书666版音量：自绘小圆thumb（系统Slider大白椭圆），逻辑同plain656
-    var dark1018 = false    // 1018 手机有声书浅色版音量墨色轨（默认关，iPad不变）
+    var round1017 = false   // 1017/1018 有声书浅色版音量：自绘墨色小圆thumb（系统Slider大白椭圆）
     @State private var vol = Double(AVAudioSession.sharedInstance().outputVolume)
     @State private var drag = false
     @State private var dragEndedAt = Date.distantPast
@@ -3387,20 +3371,11 @@ struct M3VolumeBar: View {
         return find(host)
     }
     var body: some View {
-        if plain656 || round1017 {
-            Group {
-                if round1017 {
-                    RoundSlider1017(fraction: vol, enabled: !unavailable, dark1018: dark1018,
-                                    onScrub: { vol = $0; apply($0) },
-                                    onCommit: { dragEndedAt = Date() })
-                } else {
-                    Slider(value: Binding(get: { vol }, set: { vol = $0; apply($0) }), in: 0...1) { editing in
-                        drag = editing
-                        if !editing { dragEndedAt = Date() }
-                    }
-                    .tint(Color.white)
-                }
-            }
+        if round1017 {
+            RoundSlider1017(fraction: vol, enabled: !unavailable,
+                            onScrub: { drag = true; vol = $0; apply($0) },
+                            onCommit: { drag = false; dragEndedAt = Date() })
+            .onDisappear { drag = false; dragEndedAt = Date() }   // 拖动中离页/取消兜底，不卡drag态挡系统同步
             .disabled(unavailable)   // 851 失效时禁用，thumb 不停在假位置
             .opacity(unavailable ? 0.4 : 1)
             .frame(height: 34)
@@ -3408,9 +3383,9 @@ struct M3VolumeBar: View {
                 if unavailable {
                     Text("音量暂不可用")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(Color.white)
                         .padding(.horizontal, 8).frame(height: 18)
-                        .background { MusicGlassSurface(shape: Capsule()) }
+                        .background(Capsule().fill(Color(red: 0.12, green: 0.12, blue: 0.12)))   // 墨底白字：纸底上原白字玻璃胶囊看不清
                         .offset(y: -14)
                         .allowsHitTesting(false)
                 }
@@ -3592,7 +3567,10 @@ struct QualityPill: View {
         }
         .padding(.leading, 3).padding(.trailing, rest.isEmpty ? 3 : 9).frame(height: 24)
         // 音质胶囊清玻璃中性灰 tint，常驻不变
-        .background { MusicGlassSurface(shape: Capsule(), tint: accent.opacity(0.20), interactive: true) }
+        // 1022 外层原 interactive:true：胶囊不是按钮，切换曲目文案变宽窄时
+        // interactive 玻璃形变折射背景封面色，短暂闪一颗异色胶囊；改非交互
+        .background { MusicGlassSurface(shape: Capsule(), tint: accent.opacity(0.20)) }
+        .transaction { $0.animation = nil }   // 1022 文案切换不做尺寸动画，免双层玻璃错位残影
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("音质：\(text)")
     }

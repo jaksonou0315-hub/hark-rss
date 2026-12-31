@@ -41,6 +41,7 @@ struct CPPlayerScreen: View {
     // 中央钮改显播放图标；原生内核无 controller，靠 isPlaying 变化兜底暂停。
     @State private var bufferPause983 = false
     @State private var nextCardDismissed917: String?      // 917 看完片尾后本集不再弹下一集卡
+    @State private var voiceOver1017 = UIAccessibility.isVoiceOverRunning   // 1017 M5 旁白态（锁定常驻解锁钮/不自动隐藏）
 
     private enum Presented820: Identifiable, Equatable {
         case secondary(CPSheet)
@@ -53,7 +54,7 @@ struct CPPlayerScreen: View {
         }
     }
     // 1012 截图按钮开关改由 ATVControls917 顶栏读（ctl.shotButton 键不变）
-    @AppStorage("ctl.btnSkipMarks") private var btnSkipMarks851 = true   // 851 片头片尾按钮开关
+    @AppStorage("ctl.btnSkipMarks") private var btnSkipMarks851 = true   // 851 跳过提示 pill 开关（1017 设置改名，只管 pill）
     @AppStorage("ctl.rotateButton") private var rotateButton1013 = true // 1013 右中转屏钮跟随（操控设置「显示转屏按钮」，存储键沿用，原只管画面设置子页转屏行）
 
     private enum PendingSecondary818 {
@@ -81,11 +82,7 @@ struct CPPlayerScreen: View {
         self.onNext = onNext
     }
 
-    /// 任意内核适配器（如 CPNativeBackend 包 NativePlayerModel）
-    init(backend: @escaping @autoclosure () -> CPPlaybackBackend, onNext: @escaping (PlayRequest) -> Void = { _ in }) {
-        _vm = StateObject(wrappedValue: CPPlayerViewModel(backend: backend()))
-        self.onNext = onNext
-    }
+    // 1017 M11 无调用的 init(backend:) 已删（全仓零调用，入口只走 init(request:)）
 
     var body: some View {
         GeometryReader { geometry in
@@ -104,6 +101,13 @@ struct CPPlayerScreen: View {
 
                 gestureLayer
                     .ignoresSafeArea()
+                    // 1017 M5 手势层无障碍：旁白可聚焦整幅画面，双击/自定动作
+                    // 显示控制（锁定态直接解锁），不再只能靠看不见的手势唤出
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("播放画面")
+                    .accessibilityHint("双击\(a11yActionName1017)")
+                    .accessibilityAction { performA11y1017() }
+                    .accessibilityAction(named: Text(a11yActionName1017)) { performA11y1017() }
 
                 if swipeY < -20 {
                     VStack {
@@ -202,13 +206,16 @@ struct CPPlayerScreen: View {
                 // 控制层边距 28 与安全区取大，垂直居中（ZStack 居中）。
                 // 显隐随控制层：未锁定时 controlsVisible 才显、自动隐藏跟随
                 // 收起不常驻遮画面；锁定时点画面唤出 controlsVisible 即可点
-                // 解锁（原解锁钮口径）。更多/抽屉面板与选集展开时不显，不压
-                // 面板与选集标签行；五菜单在右侧不冲突，照常显。
-                if vm.controlsVisible && vm.activePanel == nil && !vm.showEpisodes917 {
+                // 解锁（原解锁钮口径）。抽屉面板与选集展开时不显，不压
+                // 面板与选集标签行。
+                // 1017 M2 菜单开时藏左锁钮（原照常显，压在菜单同侧抢点/抢焦点）；
+                // M5 VoiceOver+锁定常驻可聚焦解锁钮（控件被手动收起也不消失，
+                // 旁白用户不靠手势也能解锁；自动隐藏在 VM 侧已对旁白停用）。
+                if (vm.controlsVisible || (vm.locked && voiceOver1017))
+                    && vm.activePanel == nil && !vm.showEpisodes917 && vm.atvMenu917 == nil {
                     let pm1011 = PM917(phone1007: !Device.isPad)
                     HStack {
                         RoundGlassButton917(symbol: vm.locked ? "lock.fill" : "lock.open",
-                                            small1007: true,
                                             label983: vm.locked ? "解锁" : "锁定屏幕") {
                             if vm.locked {
                                 vm.locked = false
@@ -221,7 +228,7 @@ struct CPPlayerScreen: View {
                             }
                         }
                         .environment(\.pm917, pm1011)
-                        .hit44(4)   // 手机视觉 36，命中扩到 44
+                        // 1017 M10 命中44已在 RoundGlassButton917 内补（原外层 hit44(4) 撤，防双扩）
                         .padding(.leading, max(pm1011.margin, CPLayout.safeInsets.left))
                         Spacer()
                     }
@@ -238,27 +245,27 @@ struct CPPlayerScreen: View {
                 // （手机 36/图标15），右距控制层边距 28 与安全区取大，垂直
                 // 居中。显隐随控制层，锁定/面板/选集/五菜单展开时不显
                 // （菜单右侧锚定、钮在右中会压菜单；锁定下只留解锁钮）。
-                // 操控设置「显示转屏按钮」关掉不显。
+                // 操控设置「显示转屏按钮」只管本右中钮显隐（1017 M6：关掉后
+                // 画面设置抽屉里仍有转屏行兜底，不再无处转屏）。
                 if !Device.isPad && rotateButton1013 && vm.controlsVisible && !vm.locked
                     && vm.activePanel == nil && !vm.showEpisodes917 && vm.atvMenu917 == nil {
                     let pm1013 = PM917(phone1007: true)
                     HStack {
                         Spacer()
                         RoundGlassButton917(symbol: vm.landscape ? "iphone.gen3" : "iphone.gen3.landscape",
-                                            small1007: true,
                                             label983: vm.landscape ? "切换为竖屏" : "切换为横屏") {
                             vm.atvMenu917 = nil
                             vm.rotate()
                         }
                         .environment(\.pm917, pm1013)
-                        .hit44(4)   // 手机视觉 36，命中扩到 44
+                        // 1017 M10 命中44已在 RoundGlassButton917 内补（原外层 hit44(4) 撤，防双扩）
                         .padding(.trailing, max(pm1013.margin, CPLayout.safeInsets.right))
                     }
                     .foregroundStyle(.white)
                     .transition(.opacity)
                 }
 
-                // 851 操控设置「片头片尾按钮」关掉时不显示跳过 pill（自动跳过不受影响）
+                // 851 操控设置「跳过提示按钮」关掉时不显示跳过 pill（自动跳过/顶栏标记菜单不受影响）
                 if btnSkipMarks851, let c = vm.controller, let sk = c.activeSkip, !vm.locked, vm.activePanel == nil, !vm.showNextCard917 {
                     VStack {
                         Spacer()
@@ -387,6 +394,11 @@ struct CPPlayerScreen: View {
             // 切回 App 后保持原来的方向，并重新铺一次画面（785 跟随旋转开着时不强制，跟设备当前方向）
             vm.applyOrientation(force: false)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { vm.applyDisplay840(screen: vm.screenSize) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+            // 1017 M5 旁白中途开启：立即唤出控件且不再自动隐藏（VM scheduleAutoHide 守卫）
+            voiceOver1017 = UIAccessibility.isVoiceOverRunning
+            if voiceOver1017 { vm.controlsVisible = true }
         }
         .onDisappear {
             fallbackTask820?.cancel()   // 820 兜底延时任务随页面走，不在已关页面上弹/恢复
@@ -578,28 +590,47 @@ struct CPPlayerScreen: View {
 
     // MARK: gestures (Hark GestureLayer；单击 = Phase3 的点按逻辑)
 
+    /// 1017 M5 手势层无障碍动作名（随状态：解锁/关面板/关菜单/隐藏/显示控制）
+    private var a11yActionName1017: String {
+        if vm.locked { return "解锁" }
+        if vm.activePanel != nil { return "关闭面板" }
+        if vm.atvMenu917 != nil || vm.showEpisodes917 { return "关闭菜单" }
+        return vm.controlsVisible ? "隐藏控制" : "显示控制"
+    }
+    /// 1017 M5 旁白动作执行：锁定态直接解锁并唤出控件，其余同点按逻辑
+    private func performA11y1017() {
+        if vm.locked {
+            vm.locked = false
+            vm.showControls()
+            return
+        }
+        handleTap1017()
+    }
+    /// 单击逻辑（手势 onTap 与旁白动作共用一份，1017 抽出）
+    private func handleTap1017() {
+        if longLocked { endLong(force: true); return }
+        if vm.locked {
+            if vm.controlsVisible { vm.controlsVisible = false } else { vm.showControls() }
+            return
+        }
+        if vm.activePanel != nil {
+            vm.closePanel()
+        } else if vm.atvMenu917 != nil || vm.showEpisodes917 {
+            // 1008 选集滑出与滑入统一 spring，不生硬不多套打架
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.9)) {
+                vm.atvMenu917 = nil; vm.showEpisodes917 = false
+            }
+            vm.scheduleAutoHide()
+        } else if vm.controlsVisible {
+            withAnimation(.easeOut(duration: 0.22)) { vm.controlsVisible = false }
+        } else {
+            withAnimation(.easeIn(duration: 0.22)) { vm.showControls() }
+        }
+    }
+
     private var gestureLayer: some View {
         GestureLayer(
-            onTap: {
-                if longLocked { endLong(force: true); return }
-                if vm.locked {
-                    if vm.controlsVisible { vm.controlsVisible = false } else { vm.showControls() }
-                    return
-                }
-                if vm.activePanel != nil {
-                    vm.closePanel()
-                } else if vm.atvMenu917 != nil || vm.showEpisodes917 {
-                    // 1008 选集滑出与滑入统一 spring，不生硬不多套打架
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.9)) {
-                        vm.atvMenu917 = nil; vm.showEpisodes917 = false
-                    }
-                    vm.scheduleAutoHide()
-                } else if vm.controlsVisible {
-                    withAnimation(.easeOut(duration: 0.22)) { vm.controlsVisible = false }
-                } else {
-                    withAnimation(.easeIn(duration: 0.22)) { vm.showControls() }
-                }
-            },
+            onTap: { handleTap1017() },
             onDoubleTap: { z in
                 if vm.locked && !lockGestures { vm.showControls(); return }
                 let act = z == .center ? (dtCenter == "play" ? "play" : "none") : dtSides

@@ -531,6 +531,7 @@ struct MusicExpandHost: View {
 
 private struct MusicExpandStage: View {
     var insets: EdgeInsets
+    @Environment(\.horizontalSizeClass) private var hSize1022
     private let ex = MusicExpand.shared
     /// 935 拖动 GestureState 兜底：手势被取消时系统自动复位，
     /// onEnded 却可能不来；复位后延迟检查仍卡着才按取消落定
@@ -653,9 +654,12 @@ private struct MusicExpandStage: View {
         if let t = player.current, ex.progress < 0.999 {
             let radio = RadioStore.isRadio(t)
             let book = MusicExpand.isBook(t)
-            // 1019/1020 有声书浅色版：非文稿态落方封面（手机255/iPad竖480/横居中320），
-            // 文稿态飞行封面淡出；iPad横屏分栏左封面270常显，不淡出飞向左封面
-            let padLand1020 = book && Device.isPad && size.width > size.height && size.width >= 700
+            // 1019/1020 有声书浅色版：非文稿态落方封面（手机/iPad竖/横居中，边长按一屏预算），
+            // 文稿态飞行封面淡出；iPad横屏分栏左封面常显，不淡出飞向左封面。
+            // 闸门与版式一致：isPad+regular才走iPad版（原按宽>=700猜，分屏regular窄窗会飞错落点）；
+            // 窄regular宽<760版式回退上下，飞行同步不走分栏
+            let padRegular1022 = Device.isPad && hSize1022 == .regular
+            let padLand1020 = book && padRegular1022 && size.width > size.height && size.width >= 760
             let small = book ? (ex.bookText && !padLand1020 && !(ex.coverTarget.height > 1 && ex.coverTarget.height < ex.coverTarget.width)) : ex.lyrics
             let from = miniCoverRect(origin: origin, bar: bar)
             // 719 手机竖屏音乐直接判定大海报（同 morphCover phone654），不靠 coverTarget 尺寸猜：
@@ -676,22 +680,27 @@ private struct MusicExpandStage: View {
                                  width: LyricsMiniArt.size, height: LyricsMiniArt.size)
                 }
                 if book {
-                    if Device.isPad && size.width >= 700 {
-                        if size.width > size.height {
-                            // 1020 横屏兜底：文稿分栏左封面270居中于左半，初始态660组内封面320
+                    if padRegular1022 {
+                        if size.width > size.height && size.width >= 760 {
+                            // 1020 横屏兜底：文稿分栏左封面居中于左半，初始态660组内封面；
+                            // 边长同一屏预算（左半固定高451/初始固定高546）
                             if ex.bookText {
-                                let side = min(270, max(200, size.height - 560))
+                                let side = min(270, max(176, size.height - insets.top - insets.bottom - 451))
                                 return CGRect(x: (size.width / 2 - side) / 2, y: insets.top + 58,
                                               width: side, height: side)
                             }
-                            let side = min(320, max(240, size.height - 514))
+                            let side = min(320, max(200, size.height - insets.top - insets.bottom - 546))
                             return CGRect(x: (size.width - min(660, size.width - 96)) / 2,
                                           y: insets.top + 108, width: side, height: side)
                         }
-                        let side: CGFloat = min(480, size.width - 266)
+                        // 竖屏/窄regular回退上下：封面预算同padPortrait1019（固定高662）
+                        let side: CGFloat = min(480, size.width - 266,
+                                                max(240, size.height - insets.top - insets.bottom - 662))
                         return CGRect(x: 48, y: insets.top + 116, width: side, height: side)
                     }
-                    let side = min(size.width * 0.58, 340)
+                    // 手机封面预算同coverRow1018（固定高656，下限172）
+                    let side = min(size.width * 0.58, 340,
+                                   max(172, size.height - insets.top - insets.bottom - 656))
                     return CGRect(x: 32, y: insets.top + 116, width: side, height: side)
                 }
                 return CGRect(x: (size.width - cs) / 2, y: insets.top + 120, width: cs, height: cs)
@@ -700,7 +709,7 @@ private struct MusicExpandStage: View {
             // 654 音乐大封面区落点圆角0、76%后渐隐；1019有声书方封面圆角4/6、无渐隐
             let big653 = phoneBig719 || (!book && NowPlayingChrome.bigPosterZone654(to))
             let corner: CGFloat = book
-                ? 6 + ((Device.isPad && size.width >= 700 ? 6 : 4) - 6) * cp
+                ? 6 + ((padRegular1022 ? 6 : 4) - 6) * cp
                 : 6 + ((big653 ? 0 : (small ? 8 : NowPlayingChrome.corner)) - 6) * cp
             ZStack(alignment: .topLeading) {
                 // 795 High5：794 后落定层已删 blur26 溢出（接缝由无缝背景
@@ -805,8 +814,6 @@ struct NowPlayingBackdrop: View {
     var body: some View {
         let isRadio = track.map(RadioStore.isRadio) ?? false
         let coverKey: String = cover ?? track?.cover ?? ""
-        let pal: AlbumPalette? = coverKey.isEmpty ? nil
-            : ((lookKey == coverKey ? palette : nil) ?? AlbumPaletteStore.cached(coverKey))
         return ZStack {
             if book && !isRadio {
                 // 1.23.495 用户指令有声书播放界面不可以改动：恢复 449-450 原海报背景
@@ -829,23 +836,6 @@ struct NowPlayingBackdrop: View {
         .task(id: book && !isRadio ? coverKey : "") { await loadBookPalette(coverKey) }
     }
 
-    /// 1.23.369 封面色渐变：主色压灰压暗上亮下深 + 同色光晕（仅书模式）
-    @ViewBuilder
-    private func bookColorLayers(pal: AlbumPalette?) -> some View {
-        let c: Color = pal.map { AudiobookTint.accent($0) } ?? AudiobookTheme.fallbackAccent
-        let top: Color = c.mix(with: Color.white, by: 0.42).mix(with: MusicGlassTone.navy, by: 0.38)
-        let mid: Color = c.mix(with: MusicGlassTone.navy, by: 0.55)
-        let bottom: Color = c.mix(with: Color.black, by: 0.72)
-        ZStack {
-            LinearGradient(colors: [top, mid, bottom], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [c.opacity(0.38), Color.clear],
-                           center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: 460)
-            LinearGradient(colors: [Color.white.opacity(0.10), Color.clear, Color.black.opacity(0.28)],
-                           startPoint: .top, endPoint: .bottom)
-        }
-        .animation(.easeInOut(duration: 0.45), value: lookKey)
-    }
-
     /// 1.23.369 书模式取色（缓存优先，没有就后台算主色进 AlbumPaletteStore，同 AudiobookTint）
     private func loadBookPalette(_ k: String) async {
         guard book, !k.isEmpty, lookKey != k else { return }
@@ -862,18 +852,6 @@ struct NowPlayingBackdrop: View {
         }
         if Task.isCancelled { return }
         withAnimation(.easeInOut(duration: 0.45)) { palette = p; lookKey = k }
-    }
-
-    /// BackgroundCrossfade 自带一层遮罩，这里只再轻压底部托文字；
-    /// 旧值底 0.96 双重叠加近乎全黑、封面层次埋没，现底 0.78
-    private var bookVeil: some View {
-        let stops: [Gradient.Stop] = [
-            Gradient.Stop(color: Color(red: 0.03, green: 0.03, blue: 0.10).opacity(0.10), location: 0),
-            Gradient.Stop(color: Color(red: 0.03, green: 0.03, blue: 0.12).opacity(0.30), location: 0.45),
-            Gradient.Stop(color: Color(red: 0.02, green: 0.02, blue: 0.09).opacity(0.62), location: 0.75),
-            Gradient.Stop(color: Color(red: 0.02, green: 0.02, blue: 0.08).opacity(0.78), location: 1),
-        ]
-        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 
 }

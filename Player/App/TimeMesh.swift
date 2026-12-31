@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 1.23.447 全 App 公用背景：中性深海军蓝（#171937 → 更深海军蓝）+ 极淡白晕。
-/// 原按时段换色的动态 Mesh 极光色板/动画已全删（旧 oldBody 死代码一并清），不再有任何极光色残留
+/// 背景暂停开关（API 兼容保留）：原全 App 海军蓝公用背景零引用已删，
+/// 只剩详情季菜单/播放器全屏的暂停标记调用方
 final class TimeMeshPause: ObservableObject {
     static let shared = TimeMeshPause()
     /// 视频播放器全屏时设为 true（API 兼容保留，静态背景不读）
@@ -15,10 +15,3 @@ final class TimeMeshPause: ObservableObject {
         if open { let g = gen; DispatchQueue.main.asyncAfter(deadline: .now() + 40) { if self.gen == g { self.menuOpen = false } } }
     }
 }
-
-struct TimeMeshBackground: View {
-    var body: some View {
-        MusicNavyBackdrop().ignoresSafeArea()
-    }
-}
-

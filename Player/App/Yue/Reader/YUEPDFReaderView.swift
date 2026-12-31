@@ -110,6 +110,7 @@ struct YUEPDFReaderView: View {
             }
         }
         .onAppear { migrateFormatPrefs937(); open() }
+        .onChange(of: mode) { _, m999 in if m999 == .curl { mode = .page } }   // PDF 卷页暂不支持，归一翻页不归滚动
         .onDisappear { openSeq937 += 1 }   // 937 关掉后后台打开结果不再回写
         .statusBarHidden(!chrome)
         .tint(accent)
@@ -181,7 +182,7 @@ struct YUEPDFReaderView: View {
                     }
                     // 937 失败态假钮禁用并写因；正常态说明 PDF 无书签/笔记/听书（进度自动保存）
                     Text(loadFailed ? (loadReason937 ?? "无法打开，已禁用翻页与目录")
-                                    : "进度自动保存 · PDF 暂不支持书签 / 笔记 / 听书")
+                                    : "进度自动保存 · PDF 暂不支持卷页 / 书签 / 笔记 / 听书")
                         .font(.caption2).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     HStack {
@@ -265,6 +266,8 @@ struct YUEPDFReaderView: View {
            let raw = d.string(forKey: "theme"), let t = YUEReaderTheme(rawValue: raw) { theme = t }
         if d.object(forKey: "mode.pdf937") == nil,
            let raw = d.string(forKey: "mode"), let m = YUEReadMode(rawValue: raw) { mode = m }
+        // PDF 无卷页实现：存量/迁移来的 .curl 归一左右翻页，不静默变滚动
+        if mode == .curl { mode = .page }
     }
 
     private func open() {

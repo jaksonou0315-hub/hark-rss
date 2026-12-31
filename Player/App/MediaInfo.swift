@@ -15,6 +15,7 @@ struct MediaInfo: Codable, Hashable {
     var audios: [Audio] = []
     var subs: [Sub] = []
     var probed = false
+    var probedAt: Date? = nil   // 1023 探针时间（可选，旧存档无此键可解）；孤儿条目按新旧修剪
 }
 
 @MainActor
@@ -22,13 +23,22 @@ final class MediaInfoStore: ObservableObject {
     static let shared = MediaInfoStore()
     @Published private(set) var infos: [String: MediaInfo] = [:]
     private var running = Set<String>()
+    private var failedAt1023: [String: Date] = [:]   // 1023 探针失败冷却（内存态，重启可再试）
     private let key = "mediainfo.v1"
 
     private init() {
         if let d = UserDefaults.standard.data(forKey: key), let v = try? JSONDecoder().decode([String: MediaInfo].self, from: d) { infos = v }
     }
     private func persist() {
-        let probed = infos.filter(\.value.probed)
+        // 1023 孤儿修剪：源删除/重加后 file.id 变了，旧条目永不命中却一直占 UserDefaults。
+        // 只留最近探到的 4000 条（无 probedAt 的旧条目最先淘汰），内存与落盘同口径。
+        var probed = infos.filter(\.value.probed)
+        if probed.count > 4000 {
+            let keep = Set(probed.sorted { ($0.value.probedAt ?? .distantPast) > ($1.value.probedAt ?? .distantPast) }
+                .prefix(4000).map(\.key))
+            probed = probed.filter { keep.contains($0.key) }
+            infos = infos.filter { !$0.value.probed || keep.contains($0.key) }
+        }
         if let d = try? JSONEncoder().encode(probed) { UserDefaults.standard.set(d, forKey: key) }
     }
 
@@ -56,24 +66,38 @@ final class MediaInfoStore: ObservableObject {
         if m.audios.isEmpty { m.audios = old?.audios ?? [] }
         if let hint = old?.audios.first?.spatial, !hint.isEmpty, let i = m.audios.indices.first, m.audios[i].spatial.isEmpty,
            ["EAC3", "TrueHD"].contains(m.audios[i].codec) { m.audios[i].spatial = hint }
+        m.probed = true; m.probedAt = Date()   // 1023 播放时读到的是真值，标记已探不再 VLC 重探
+        failedAt1023[fileId] = nil
         infos[fileId] = m
         persist()
     }
     func isProbing(_ id: String) -> Bool { running.contains(id) }
+    /// 1023 最近探针失败且在冷却内（占位卡显示「读取失败」而不是整卡消失）
+    func probeFailed1023(_ id: String) -> Bool {
+        guard let t = failedAt1023[id] else { return false }
+        return Date().timeIntervalSince(t) < 600
+    }
 
     func probe(_ f: LibraryFile) async {
         if infos[f.id]?.probed == true || running.contains(f.id) { return }
+        if probeFailed1023(f.id) { return }   // 1023 冷却内不重复探（签名 URL 过期/断网时每次进详情都等 VLC 超时）
         guard let src = SourceStore.shared.source(f.sourceId) else { return }
         // 1.23.39：115 不为媒体信息主动读文件（风控），只用文件名和播放时读到的
         if src.kind == .pan115 { return }
         running.insert(f.id); objectWillChange.send()
         defer { running.remove(f.id); objectWillChange.send() }
         let provider = SourceStore.shared.provider(for: src)
-        guard let p = try? await DownloadStore.shared.playable(provider, f.file) else { return }
+        // 1023 playable 每次现取（签名 URL 不落盘）；取不到/探不到轨道不标记 probed，
+        // 原实现失败也 probed=true，过期链接探一次就永久空信息、再不重试。
+        guard let p = try? await DownloadStore.shared.playable(provider, f.file) else {
+            failedAt1023[f.id] = Date(); return
+        }
         let tracks = await VLCProbe.tracks(p)
+        guard !tracks.isEmpty else { failedAt1023[f.id] = Date(); return }
         var m = Self.guess(f)
-        if !tracks.isEmpty { Self.merge(&m, tracks) }
-        m.probed = true
+        Self.merge(&m, tracks)
+        m.probed = true; m.probedAt = Date()
+        failedAt1023[f.id] = nil
         infos[f.id] = m
         persist()
     }
@@ -253,7 +277,13 @@ struct MediaInfoCards: View {
 
     var body: some View {
         let m = store.info(file)
-        let cardCount1004 = 1 + (m.audios.isEmpty ? 0 : 1) + ((!m.subs.isEmpty || store.isProbing(file.id)) ? 1 : 0)
+        // 1023 占位状态：探针中/失败冷却内预留音频+字幕卡位，探完卡片不凭空增减跳高；
+        // 已探且无字幕保留字幕卡写「没有字幕」（原探完整卡消失）。
+        let probing1023 = store.isProbing(file.id)
+        let failed1023 = store.probeFailed1023(file.id)
+        let showAudio1023 = !m.audios.isEmpty || probing1023 || failed1023
+        let showSubs1023 = !m.subs.isEmpty || probing1023 || failed1023 || m.probed
+        let cardCount1004 = 1 + (showAudio1023 ? 1 : 0) + (showSubs1023 ? 1 : 0)
         let cardW1004 = cardWidth1004(count: cardCount1004)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -273,9 +303,12 @@ struct MediaInfoCards: View {
                         row("码率", bitrate(m))
                         row("容器", m.container)
                     }
-                    // 1.23.39：没有音频 / 字幕信息就不显示空卡
-                    if !m.audios.isEmpty {
+                    // 1.23.39：没有音频 / 字幕信息就不显示空卡；1023 探针中/失败先占位（见 showAudio1023）
+                    if showAudio1023 {
                         card(m.audios.count > 1 ? "音频（\(m.audios.count) 条音轨）" : "音频", "music.note", width1004: cardW1004) {
+                            if m.audios.isEmpty {
+                                Text(failed1023 ? "读取失败，稍后重试" : "读取中…").font(.subheadline).foregroundStyle(.white.opacity(0.6))
+                            }
                             ForEach(Array(m.audios.enumerated()), id: \.offset) { i, a in
                                 if m.audios.count > 1 {
                                     Text("音轨 \(i + 1)" + (a.language.isEmpty ? "" : " · \(a.language)")).font(.footnote.bold()).padding(.top, i == 0 ? 0 : 6)
@@ -288,10 +321,10 @@ struct MediaInfoCards: View {
                             }
                         }
                     }
-                    if !m.subs.isEmpty || store.isProbing(file.id) {
+                    if showSubs1023 {
                     card(m.subs.isEmpty ? "字幕" : "字幕（\(m.subs.count)）", "captions.bubble", width1004: cardW1004) {
                         if m.subs.isEmpty {
-                            Text(m.probed ? "没有字幕" : "读取中…").font(.subheadline).foregroundStyle(.white.opacity(0.6))
+                            Text(failed1023 ? "读取失败，稍后重试" : m.probed ? "没有字幕" : "读取中…").font(.subheadline).foregroundStyle(.white.opacity(0.6))
                         }
                         ForEach(Array(m.subs.enumerated()), id: \.offset) { i, s in
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -310,6 +343,7 @@ struct MediaInfoCards: View {
                 .padding(.horizontal, 20)
             }
         }
+        .dynamicTypeSize(.large)   // 1023 字号锁定（不跟系统文字大小变）
         .task(id: file.id) { await store.probe(file) }
     }
 

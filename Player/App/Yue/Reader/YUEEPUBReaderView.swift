@@ -141,6 +141,7 @@ struct YUEEPUBReaderView: View {
             .dynamicTypeSize(.large)
         }
         .onReceive(tick) { _ in tick958() }
+        .onChange(of: mode) { _, m999 in if m999 == .curl { mode = .page } }   // EPUB 卷页暂不支持，归一翻页不归滚动
         .onChange(of: fontSize) { _, _ in scheduleStyle937() }
         .onChange(of: lineSpacing) { _, _ in scheduleStyle937() }
         // 937 外链明说再打开（原点外链静默无反应像假钮）
@@ -474,7 +475,9 @@ struct YUEEPUBReaderView: View {
                     bottomButton("slider.horizontal.3", "设置") { showSettings = true }
                         .popover(isPresented: $showSettings, arrowEdge: .bottom) {
                             YUEReaderSettings(fontSize: $fontSize, lineSpacing: $lineSpacing, theme: $theme, mode: $mode,
-                                           font: $font, conversion: $conversion, accent: accent)
+                                           font: $font, conversion: $conversion,
+                                           allowedModes: [.page, .scroll], modeNote: "EPUB 暂不支持卷页",
+                                           accent: accent)
                                 .tint(accent)
                                 .dynamicTypeSize(.large)
                                 .yueReaderPopover446(idealWidth: 420, minHeight: 560)
@@ -563,6 +566,8 @@ struct YUEEPUBReaderView: View {
            let raw = d.string(forKey: "theme"), let t = YUEReaderTheme(rawValue: raw) { theme = t }
         if d.object(forKey: "mode.epub937") == nil,
            let raw = d.string(forKey: "mode"), let m = YUEReadMode(rawValue: raw) { mode = m }
+        // EPUB 无卷页实现：存量/迁移来的 .curl 归一左右翻页，不静默变滚动
+        if mode == .curl { mode = .page }
     }
 
     private func scheduleStyle937() {
