@@ -43,7 +43,7 @@ enum AudioProbe {
         switch ext.lowercased() {
         case "flac":
             guard let f = await MusicTagReader.flacInfo(m) else { return nil }
-            return AudioInfo(codec: "FLAC", bits: f.bits, sr: f.sr, ch: 0, dur: f.samples > 0 && f.sr > 0 ? Double(f.samples) / Double(f.sr) : 0, total: f.total)
+            return AudioInfo(codec: "FLAC", bits: f.bits, sr: f.sr, ch: f.ch, dur: f.samples > 0 && f.sr > 0 ? Double(f.samples) / Double(f.sr) : 0, total: f.total)
         case "m4a", "m4b", "mp4", "m4r", "alac": return await mp4(m)
         case "wav": return await wav(m)
         case "aif", "aiff", "aifc": return await aiff(m)

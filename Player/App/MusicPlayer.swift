@@ -1587,7 +1587,7 @@ final class MusicPlayer: ObservableObject {
         guard let tr = current else { return }
         let id = tr.id
         let probed = AudioProbe.handles(tr.file.ext)
-        if probed, let f = AudioProbe.cache[id] {
+        if probed, let f = AudioProbe.cache[id], !(f.codec == "FLAC" && f.ch == 0) {   // 1035 旧缓存 FLAC 声道写死 0，落下去重探补声道
             quality = Self.probeLine(f, tr: tr, ch: ch, dur: duration, kbps: kbps)
             qualityPending = false
             return
@@ -1626,7 +1626,8 @@ final class MusicPlayer: ObservableObject {
     static func probeLine(_ f: AudioInfo, tr: MusicTrack, ch: Int, dur: Double, kbps: Int) -> String {
         let k = sizeKbps(tr, dur: f.dur > 0 ? f.dur : dur, total: f.total) ?? (f.kbps > 0 ? f.kbps : kbps)
         let bits = AudioProbe.lossless.contains(f.codec) ? f.bits : 0
-        return qualityLine(codec: f.codec, bits: bits, sr: Double(f.sr), ch: f.ch > 0 ? f.ch : ch, kbps: k)
+        let channels = ch > 0 ? ch : f.ch   // 1035 引擎报的声道优先，文件头只在引擎没报时兜底
+        return qualityLine(codec: f.codec, bits: bits, sr: Double(f.sr), ch: channels, kbps: k)
     }
 
     static func qualityLine(codec: String, bits: Int, sr: Double, ch: Int, kbps: Int) -> String {

@@ -205,7 +205,7 @@ enum MusicTagReader {
 
     /// 1.23.136 远程 FLAC：Range 只取前 64KB（服务器不认 Range 回 200 也只读前 64KB 就断开），
     /// 解析 STREAMINFO 位深 / 采样率 / 总采样数，文件总长取 Content-Range 或 Content-Length。
-    struct FlacInfo: Codable { var bits: Int; var sr: Int; var samples: Int64; var total: Int64 }
+    struct FlacInfo: Codable { var bits: Int; var sr: Int; var ch: Int = 0; var samples: Int64; var total: Int64 }
     static func flacInfo(_ m: PlayableMedia) async -> FlacInfo? {
         guard let (d0, total) = await head(m, from: 0, count: 65536), d0.count >= 42 else { return nil }
         var d = d0, base = 0
@@ -218,12 +218,14 @@ enum MusicTagReader {
         }
         guard d.count >= base + 42, TagBytes.ascii(d, base, 4) == "fLaC", d[base + 4] & 0x7F == 0 else { return nil }
         let b = base + 8
+        // 1035 STREAMINFO 字节 10..13：采样率 20bit | 声道数-1 3bit | 位深-1 5bit | 总样本数高 4bit
         let sr = (Int(d[b + 10]) << 12) | (Int(d[b + 11]) << 4) | (Int(d[b + 12]) >> 4)
+        let ch = ((Int(d[b + 12]) >> 1) & 0x07) + 1
         let bits = (((Int(d[b + 12]) & 0x01) << 4) | (Int(d[b + 13]) >> 4)) + 1
         var samples = Int64(d[b + 13] & 0x0F)
         for i in 14...17 { samples = (samples << 8) | Int64(d[b + i]) }
         guard sr > 0, bits >= 4 else { return nil }
-        return FlacInfo(bits: bits, sr: sr, samples: samples, total: total)
+        return FlacInfo(bits: bits, sr: sr, ch: ch, samples: samples, total: total)
     }
 
     /// 读前 count 字节 + 文件总长（0 = 不知道）。206 / 200 都行，读够就断开，不下整首。

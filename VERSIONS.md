@@ -1,3 +1,6 @@
+## 1.23.1035 (1220)
+声道数修复（本地攒批不出包，叠1034，用户发代码）。现行错处：probeLine 文件头声道优先于引擎（f.ch > 0 ? f.ch : ch），文件头读错就盖掉引擎真值；FLAC STREAMINFO 只读采样率/位深/总样本、声道压根没读，AudioProbe 写死 ch: 0。修：probeLine 改引擎声道优先 ch > 0 ? ch : f.ch，文件头兜底；MusicTags flacInfo 按 STREAMINFO 字节10..13 位段补声道 ((d[b+12] >> 1) & 0x07) + 1（采样率/位深/总样本公式与用户代码核对一致未动），FlacInfo 加 ch（默认0兼容旧解码），AudioProbe 传 f.ch；旧缓存 FLAC ch=0 不命中缓存、重探补声道。同类格式声道解析全查（MP4/ALAC/WAV/AIFF/APE/DSF/DFF/MP3/ADTS）无同错。改动 MusicPlayer/MusicTags/AudioProbe/project.yml/VERSIONS.md。未编译未真机验。
+
 ## 1.23.1034 (1219)
 海报全图片加载失败修复（本地攒批不出包，叠1033，用户截图最近更新/BL/类型卡全失败占位）。根因：1031 分通道后手机链只剩 poster 一张、iPad 只剩 backdrop，单张失败无兜底（以前跨通道兜底把 poster 失败盖住）；PosterChain strict 一遍定案不重试，网络忙/预缓存抢带宽一次失败就永久占位；非严格链与 PosterImage 被失败账封禁时整卡跳过加载、网络恢复也不试。修：同通道多尺寸兜底（手机竖图 w780/w342、iPad 横图 w780，仍不跨通道）；PosterChain 在屏重试 3/8/20 秒成功换图；失败账封禁只挡后台自动活、不挡在屏卡（PosterChain/PosterImage/loadFallback），成功清账；空链显无图不显失败。改动 HomeView/Glass/project.yml/VERSIONS.md。未编译未真机验。
 
