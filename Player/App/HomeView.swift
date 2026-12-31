@@ -333,7 +333,7 @@ struct PosterChain1023: View {
         let ids = healIDs1053
         guard !ids.isEmpty else { return }
         if healSent1050 == chainID1026, let at = healSentAt1053,
-           Date().timeIntervalSince(at) < 3600   // 1055 同链重报窗 12 小时→1 小时 { return }
+           Date().timeIntervalSince(at) < 3600 { return }   // 1055 同链重报窗 12 小时→1 小时
         // 1055 TMDB 图全链失败也报：旧址可能已被 TMDB 删除/换图，
         // 自愈最后一环重新刮削刷新详情拿新址（网络问题则冷却后重试）。
         healSent1050 = chainID1026
