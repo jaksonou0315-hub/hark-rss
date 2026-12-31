@@ -1,3 +1,6 @@
+## 1.23.1034 (1219)
+海报全图片加载失败修复（本地攒批不出包，叠1033，用户截图最近更新/BL/类型卡全失败占位）。根因：1031 分通道后手机链只剩 poster 一张、iPad 只剩 backdrop，单张失败无兜底（以前跨通道兜底把 poster 失败盖住）；PosterChain strict 一遍定案不重试，网络忙/预缓存抢带宽一次失败就永久占位；非严格链与 PosterImage 被失败账封禁时整卡跳过加载、网络恢复也不试。修：同通道多尺寸兜底（手机竖图 w780/w342、iPad 横图 w780，仍不跨通道）；PosterChain 在屏重试 3/8/20 秒成功换图；失败账封禁只挡后台自动活、不挡在屏卡（PosterChain/PosterImage/loadFallback），成功清账；空链显无图不显失败。改动 HomeView/Glass/project.yml/VERSIONS.md。未编译未真机验。
+
 ## 1.23.1033 (1218)
 编译修复（叠1032，用户改完出包后 CI 失败）。真错误 PendingMatchView.swift:38:68 LibraryItem has no member flatMap：rows.first?.item.flatMap 可选链把 flatMap 查找落到非可选 LibraryItem 上。修：改 rows.first.flatMap { itemArtURL1031($0.item) }，同文件/全仓同类 ?.非可选成员.flatMap 扫过无第二处。只修编译，布局/颜色/功能/字号不变。改动 PendingMatchView/project.yml/VERSIONS.md。
 

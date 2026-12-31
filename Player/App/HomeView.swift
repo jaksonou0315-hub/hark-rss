@@ -38,9 +38,14 @@ func dedup1031(_ xs: [URL?]) -> [URL?] {
     return xs.filter { u in guard let u else { return false }; return seen.insert(u).inserted }
 }
 func artChain1031(poster: URL?, backdrop: URL?, posterHi: URL? = nil, detailsBackdrop: URL? = nil) -> [URL?] {
-    if Device.isPad { return dedup1031([backdrop, detailsBackdrop]) }
+    // 1034 同通道多尺寸兜底：分通道后手机链只剩 poster 一张、iPad 只剩 backdrop，
+    // 单张一次下载失败/被失败账封禁就整卡占位（1033 全屏图片加载失败，
+    // 以前跨通道兜底把 poster 的失败盖住了）。同一张图的其它尺寸档仍是本通道：
+    // 手机竖图 w780/w342、iPad 横图 w780，链首失败落下一档，不跨通道。
+    if Device.isPad { return dedup1031([backdrop, detailsBackdrop, tmdbSize1023(backdrop, "w780")]) }
     let hiFirst = posterHi != nil && (poster == nil || sameArt1023(posterHi, poster))
-    return dedup1031([hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi])
+    return dedup1031([hiFirst ? posterHi : nil, poster, hiFirst ? nil : posterHi,
+                      tmdbSize1023(poster, "w780"), tmdbSize1023(poster, "w342")])
 }
 /// 1032 R2 链首图：预取/取色/背景与显示同一张。
 func firstArt1031(_ chain: [URL?]) -> URL? { chain.lazy.compactMap { $0 }.first }
@@ -214,20 +219,29 @@ struct PosterChain1023: View {
         let list = chain
         if strict1028 && !hero1030 {
             // 1028 原口径：链首（原竖海报）先完整加载，成功即显示；
-            // 只有链首真失败才轮到 backdrop 兜底，backdrop 不再先上屏顶掉海报。
-            for u in list {
+            // 只有链首真失败才轮到下一档兜底，不拿别的图先上屏顶掉海报。
+            // 1034 原一遍定案：网络忙/预缓存抢带宽时一次失败就永久「图片加载失败」，
+            // 格子不重建永不重试。改同 PosterImage 节奏在屏重试 3/8/20 秒，
+            // 失败占位先显、成功即换图；失败账封禁不挡在屏卡（用户正看着）。
+            guard !list.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; return }
+            for wait1034 in [0, 3, 8, 20] as [UInt64] {
+                if wait1034 > 0 { try? await Task.sleep(nanoseconds: wait1034 * 1_000_000_000) }
                 if Task.isCancelled { return }
-                if let img = await PosterCache.shared.load(u) {
+                for u in list {
                     if Task.isCancelled { return }
-                    show1023(img, u); return
+                    if let img = await PosterCache.shared.load(u) {
+                        if Task.isCancelled { return }
+                        ScrapeFailures.shared.clear(.image(u))
+                        show1023(img, u); return
+                    }
+                    let host = (u.host ?? "").lowercased()
+                    if ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark",
+                       !ScrapeFailures.shared.blocked(.image(u)) {
+                        ScrapeFailures.shared.fail(.image(u))
+                    }
                 }
-                let host = (u.host ?? "").lowercased()
-                if ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark",
-                   !ScrapeFailures.shared.blocked(.image(u)) {
-                    ScrapeFailures.shared.fail(.image(u))
-                }
+                if !Task.isCancelled { phase1023 = 1 }
             }
-            if !Task.isCancelled { phase1023 = 1 }
             return
         }
         guard !list.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; return }
@@ -258,7 +272,8 @@ struct PosterChain1023: View {
             // 本地假 URL / 非 http：盘上没有就下一张，不发必失败请求、不记账
             let host = (u.host ?? "").lowercased()
             guard ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark" else { continue }
-            if ScrapeFailures.shared.blocked(.image(u)) && !hero1030 { continue }
+            // 1034 失败账封禁只挡后台自动活，不挡在屏卡：原封禁期整卡跳过加载
+            // 直接失败占位，网络恢复了也不试（1033 横版卡/类型卡底全失败）。
             if let img = await loadChecked1030(u) {
                 if Task.isCancelled { return }
                 show1023(img, u); return
@@ -290,6 +305,21 @@ struct PosterChain1023: View {
         if Task.isCancelled { return }
         phase1023 = 1
         if let l = loadedURL, !list.contains(l) { image = nil; loadedURL = nil }
+        // 1034 同 strict：在屏重试 3/8/20 秒，成功换图，不一遍定案永久占位。
+        for wait1034 in [3, 8, 20] as [UInt64] {
+            try? await Task.sleep(nanoseconds: wait1034 * 1_000_000_000)
+            if Task.isCancelled { return }
+            for u in list {
+                if Task.isCancelled { return }
+                let host = (u.host ?? "").lowercased()
+                guard ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark" else { continue }
+                if let img = await loadChecked1030(u) {
+                    if Task.isCancelled { return }
+                    ScrapeFailures.shared.clear(.image(u))
+                    show1023(img, u); return
+                }
+            }
+        }
     }
 }
 

@@ -867,14 +867,8 @@ struct PosterImage: View {
                 } else if gen == gen1023 { phase1023 = 2; onFailure1032?() }
                 return
             }
-            // 3 automatic failures in a row: stop asking the network for it (刮削失败账本); still show the fallback
-            if ScrapeFailures.shared.blocked(.image(url)) {
-                if let fb, let f = await loadFallback(fb, gen: gen) {
-                    guard !Task.isCancelled, gen == gen1023 else { return }
-                    assign1023(f, for: fb, gen: gen)
-                } else if gen == gen1023 { phase1023 = 2; onFailure1032?() }
-                return
-            }
+            // 1034 失败账封禁只挡后台自动活（预缓存/刮削），不挡在屏格子：
+            // 原封禁期直接失败占位、网络恢复也不试。下方重试环照常试，成功清账。
             // a failed load (busy network while matching) retries while the tile stays on screen
             for (n, wait) in ([0, 3, 8, 20, 45] as [UInt64]).enumerated() {
                 if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000_000) }
@@ -927,7 +921,7 @@ struct PosterImage: View {
 
     private func loadFallback(_ u: URL, gen: Int) async -> UIImage? {
         if let c = PosterCache.shared.cached(u) { return c }
-        if ScrapeFailures.shared.blocked(.image(u)) { return await PosterCache.shared.loadLocal(u) }
+        // 1034 在屏 fallback 同样不被失败账封禁挡（见主图口径）
         if let i = await PosterCache.shared.load(u) { return i }
         if !Task.isCancelled, gen == gen1023, !PosterCache.isLocalFake1023(u) {
             ScrapeFailures.shared.fail(.image(u))
