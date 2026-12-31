@@ -1,3 +1,6 @@
+## 1.23.1033 (1218)
+编译修复（叠1032，用户改完出包后 CI 失败）。真错误 PendingMatchView.swift:38:68 LibraryItem has no member flatMap：rows.first?.item.flatMap 可选链把 flatMap 查找落到非可选 LibraryItem 上。修：改 rows.first.flatMap { itemArtURL1031($0.item) }，同文件/全仓同类 ?.非可选成员.flatMap 扫过无第二处。只修编译，布局/颜色/功能/字号不变。改动 PendingMatchView/project.yml/VERSIONS.md。
+
 ## 1.23.1032 (1217)
 海报分通道修订版 R1-R6 落地（本地攒批不出包，叠1031，用户定开屏候选保留、选集图失败按我方）。R1 合集统一 collectionArtURL1031（品牌/网格/预取，iPad 无合集横图靠成员 backdrop）；R2 预取/品牌顶渐变改 firstArt1031(heroChain) 与显示链首一致（posterHi 源 TMDB 缓存）；R3 EpisodeThumb 手机 still 失败走 PosterImage onFailure1032 保 PosterCache/失败账/重试链，切灰底居中竖图不裁、成功切回；R4 Device.isPad 本就 idiom 判断不动；R5 dedup1031 链出口去 nil/重复；R6 DetailView poster 改名 channelArt、heroChain1023 删死参数 padWide（4 调用处）。开屏候选列表保留未动。字号锁定。未编译未真机验。
 

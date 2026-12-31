@@ -35,7 +35,7 @@ struct PendingMatchView: View {
                         }
                     }
                 }
-            }.glassRows() }.videoSheet942(poster: rows.first?.item.flatMap { itemArtURL1031($0) })   // 942 海报底分组卡取代海军蓝
+            }.glassRows() }.videoSheet942(poster: rows.first.flatMap { itemArtURL1031($0.item) })   // 942 海报底分组卡取代海军蓝
             .navigationTitle("待确认匹配")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
