@@ -27,8 +27,8 @@ settings:
     # Release whole-module frontend peak memory/timeout is prime suspect.
     # Per-file compilation keeps -O, drops WMO peak, parallelizes across files.
     SWIFT_COMPILATION_MODE: incremental
-    MARKETING_VERSION: "1.23.1026"
-    CURRENT_PROJECT_VERSION: "1211"
+    MARKETING_VERSION: "1.23.1027"
+    CURRENT_PROJECT_VERSION: "1212"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""

@@ -55,6 +55,8 @@ struct PosterChain1023: View {
     var bare1023 = false
     /// 演职头像：方框 fill 但顶对齐，裁下巴不裁头（M11）
     var fillTop1023 = false
+    /// 1027 手机海报卡：恒 fill 裁切，不留上下色带（backdrop 进 2:3 卡也填满）
+    var fillOnly1027 = false
     @State private var image: UIImage?
     @State private var loadedURL: URL?
     @State private var phase1023 = 0   // 0 加载中 1 失败 2 无图
@@ -101,7 +103,7 @@ struct PosterChain1023: View {
         let frameA = size.width / max(size.height, 1)
         // 横图进竖框（比值>1.35 会裁成竖条）或竖图进横/方框（frameA/imgA>1.02
         // 会上下裁标题/头）→ 完整显示；其余接近同比例 fill 只裁一点边。
-        let fit = !fillTop1023 && (imgA / frameA > 1.35 || frameA / imgA > 1.02)
+        let fit = !fillOnly1027 && !fillTop1023 && (imgA / frameA > 1.35 || frameA / imgA > 1.02)
         if fit {
             ZStack {
                 Image(uiImage: img).resizable().scaledToFill()
@@ -1485,7 +1487,7 @@ struct HomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items.prefix(30)) { it in
-                            NavigationLink(value: DetailRoute(it, "shelf|" + title)) { PosterTile(item: it, zoomID: DetailRoute(it, "shelf|" + title).src) }.buttonStyle(.plain).categoryMenu(it)
+                            NavigationLink(value: DetailRoute(it, "shelf|" + title)) { PosterTile(item: it, width: Device.isPad ? 112 : 104, zoomID: DetailRoute(it, "shelf|" + title).src) }.buttonStyle(.plain).categoryMenu(it)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -2002,7 +2004,7 @@ struct WideTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // 1023 backdrop dead 回 poster（完整显示+模糊铺底，与详情选集同口径）
-            PosterChain1023(urls: [item.backdrop, item.poster], title: item.title)
+            PosterChain1023(urls: [item.backdrop, item.poster], title: item.title, fillOnly1027: !Device.isPad)
                 .frame(width: width, height: width * 0.5625)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2045,7 +2047,7 @@ struct PosterTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             // 1023 H3 poster nil/dead 回 backdrop（完整显示不再永久占位/竖条）
-            PosterChain1023(urls: [item.poster, item.backdrop], title: item.title)
+            PosterChain1023(urls: [item.poster, item.backdrop], title: item.title, fillOnly1027: !Device.isPad)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2144,7 +2146,7 @@ struct GenreCard: View {
                     ForEach(Array(artItems.enumerated()), id: \.offset) { _, it in
                         // 恒按三格宽算 2:3，少于三张也不放大裁切
                         let pw: CGFloat = max(0, (width1026 - 4) / 3)
-                        PosterChain1023(urls: [it.poster, it.backdrop], title: it.title)
+                        PosterChain1023(urls: [it.poster, it.backdrop], title: it.title, fillOnly1027: !Device.isPad)
                             .frame(width: pw, height: pw * 1.5)
                             .clipped()
                     }
@@ -2599,7 +2601,7 @@ struct ItemGridView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(g.1.prefix(30)) { it in
-                                NavigationLink(value: DetailRoute(it, "sub|" + g.0)) { PosterTile(item: it, zoomID: DetailRoute(it, "sub|" + g.0).src) }.buttonStyle(.plain)
+                                NavigationLink(value: DetailRoute(it, "sub|" + g.0)) { PosterTile(item: it, width: Device.isPad ? 112 : 104, zoomID: DetailRoute(it, "sub|" + g.0).src) }.buttonStyle(.plain)
                                     .lockedContextMenu {
                                         if bl { BLSubMenuItems(item: it) }
                                         if disney { DisneySubMenuItems(item: it, studio: studio) }
@@ -3062,7 +3064,7 @@ struct CollectionTile: View {
                     .frame(width: width - 16, height: width * 1.5).offset(y: -8)
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.2))
                     .frame(width: width - 8, height: width * 1.5).offset(y: -4)
-                PosterChain1023(urls: chain1026, title: name)
+                PosterChain1023(urls: chain1026, title: name, fillOnly1027: !Device.isPad)
                     .frame(width: width, height: width * 1.5)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(alignment: .bottomTrailing) { countBadge1026 }
