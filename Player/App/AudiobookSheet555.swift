@@ -628,6 +628,7 @@ struct SheetSep667: View {
 struct SleepSheet555: View {
     /// 当前集剩余秒（播完本集/2 集右值），无则 0
     var chapterRemaining: Double = 0
+    var tint1058: Color? = nil   // 1058 手机400版：封面色平面实底去玻璃；默认nil原石墨玻璃不变
     var onClose: () -> Void
 
     @ObservedObject private var player = MusicPlayer.shared
@@ -635,8 +636,9 @@ struct SleepSheet555: View {
     @State private var customMinutes555 = 20
 
     var body: some View {
-        MusicSheet552(tint: AudiobookSheet555.tint, size623: .height667(380),
-                      neutral667: true, glass787: true, onClose: onClose) {
+        MusicSheet552(tint: tint1058 ?? AudiobookSheet555.tint, size623: .height667(380),
+                      neutral667: true, glass787: tint1058 == nil,
+                      flat1058: tint1058, onClose: onClose) {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
                     // 定时进行中副题显示真实剩余（原大倒计时收进副题，380 定高放得下）
@@ -749,6 +751,7 @@ struct SleepSheet555: View {
 
 struct TocSheet555: View {
     var book: MusicAlbum
+    var tint1058: Color? = nil   // 1058 手机400版：封面色平面实底去玻璃；默认nil原石墨玻璃不变
     var onClose: () -> Void
 
     @ObservedObject private var player = MusicPlayer.shared
@@ -767,8 +770,9 @@ struct TocSheet555: View {
         let order: [Int] = reversed555
             ? Array(book.tracks.indices.reversed())
             : Array(book.tracks.indices)
-        MusicSheet552(tint: AudiobookSheet555.tint, size623: .large,
-                      neutral667: true, glass787: true, onClose: onClose) {
+        MusicSheet552(tint: tint1058 ?? AudiobookSheet555.tint, size623: .large,
+                      neutral667: true, glass787: tint1058 == nil,
+                      flat1058: tint1058, onClose: onClose) {
             SheetHeader667(title: "目录",
                            sub: "\(book.tracks.count) 集 · 已听 " + BookStats.percentText(st.fraction),
                            onDone: onClose) {

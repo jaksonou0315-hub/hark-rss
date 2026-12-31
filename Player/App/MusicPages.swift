@@ -3389,6 +3389,7 @@ struct MorphPress: ButtonStyle {
 struct M3VolumeBar: View {
     var tint: UIColor? = nil
     var round1017 = false   // 1017/1018 有声书浅色版音量：自绘墨色小圆thumb（系统Slider大白椭圆）
+    var white1058 = false   // 1058 手机400版深底：白轨白thumb（默认墨色，iPad不变）
     @State private var vol = Double(AVAudioSession.sharedInstance().outputVolume)
     @State private var drag = false
     @State private var dragEndedAt = Date.distantPast
@@ -3410,7 +3411,7 @@ struct M3VolumeBar: View {
     }
     var body: some View {
         if round1017 {
-            RoundSlider1017(fraction: vol, enabled: !unavailable,
+            RoundSlider1017(fraction: vol, enabled: !unavailable, white1058: white1058,
                             onScrub: { drag = true; vol = $0; apply($0) },
                             onCommit: { drag = false; dragEndedAt = Date() })
             .onDisappear { drag = false; dragEndedAt = Date() }   // 拖动中离页/取消兜底，不卡drag态挡系统同步
@@ -3421,9 +3422,9 @@ struct M3VolumeBar: View {
                 if unavailable {
                     Text("音量暂不可用")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(white1058 ? Color.black : Color.white)
                         .padding(.horizontal, 8).frame(height: 18)
-                        .background(Capsule().fill(Color(red: 0.12, green: 0.12, blue: 0.12)))   // 墨底白字：纸底上原白字玻璃胶囊看不清
+                        .background(Capsule().fill(white1058 ? Color.white : Color(red: 0.12, green: 0.12, blue: 0.12)))   // 墨底白字/1058深底白底黑字，平面无玻璃
                         .offset(y: -14)
                         .allowsHitTesting(false)
                 }

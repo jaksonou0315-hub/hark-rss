@@ -27,11 +27,12 @@ struct MusicSheet552<Content: View>: View {
     var size623: SheetSize623 = .fit
     var neutral667: Bool = false   // 667 有声书播放页弹窗中性深底不用紫、圆角22
     var glass787: Bool = false     // 787 音乐/788 有声书：MusicSheetStyle 玻璃底（无 presentationBackground、圆角38、白字）
+    var flat1058: Color? = nil     // 1058 手机有声书400版：平面实底（封面色）去玻璃，圆角38白字；默认nil旧行为不变
     var onClose: () -> Void
     @ViewBuilder var content: () -> Content
     @Environment(\.isWhitePage758) private var whitePage758
     /// 781 音乐白页菜单白底深字；电子书 cream614 奶油、有声书 neutral667 深底优先，不被白标记带偏
-    private var white781: Bool { whitePage758 && !cream614 && !neutral667 && !glass787 }
+    private var white781: Bool { whitePage758 && !cream614 && !neutral667 && !glass787 && flat1058 == nil }
 
     var body: some View {
         if glass787 {
@@ -42,7 +43,9 @@ struct MusicSheet552<Content: View>: View {
         } else {
         SystemSheet623(size: size623, background: {
             ZStack {
-                if neutral667 {
+                if let flat1058 {
+                    flat1058   // 1058 平面实底，无玻璃无模糊
+                } else if neutral667 {
                     Color(red: 0.11, green: 0.11, blue: 0.12)
                 } else if cream614 {
                     EbookHomeInk769.bg   // 777 电子书三点菜单纸纹暖米底#F6EDE0（cream614仅电子书首页用）
@@ -57,7 +60,7 @@ struct MusicSheet552<Content: View>: View {
                 }
             }
             .ignoresSafeArea()
-        }, cornerRadius623: neutral667 ? 22 : 28, onClose: onClose) {
+        }, cornerRadius623: flat1058 != nil ? 38 : (neutral667 ? 22 : 28), onClose: onClose) {
             sheetContent781
         }
         }
@@ -65,7 +68,7 @@ struct MusicSheet552<Content: View>: View {
 
     @ViewBuilder private var sheetContent781: some View {
         // 781 白/奶油菜单字号锁定不跟系统文字大小变；深底（有声书/电台）保持原缩放不锁
-        if cream614 || white781 || glass787 {
+        if cream614 || white781 || glass787 || flat1058 != nil {
             sheetStack781.dynamicTypeSize(.large)   // 字号锁定不跟系统文字大小变
         } else {
             sheetStack781
@@ -82,7 +85,7 @@ struct MusicSheet552<Content: View>: View {
             .environment(\.colorScheme, (cream614 || white781) ? .light : .dark)
             .environment(\.isWhitePage758, white781)   // 781 把白分支明确传给菜单子组件；奶油/深底传 false 不串色
             .environment(\.isSheetGlass787, glass787)   // 787 子组件切玻璃分组/分隔/字色
-            .preferredColorScheme(glass787 ? .dark : nil)   // 787 白页上玻璃也走深色，白字可读
+            .preferredColorScheme((glass787 || flat1058 != nil) ? .dark : nil)   // 787/1058 白页上也走深色，白字可读
             .foregroundStyle(cream614 ? Color.ink623 : (white781 ? SourceInk759.primary : Color.white))
     }
 }
