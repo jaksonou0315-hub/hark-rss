@@ -114,14 +114,23 @@ struct PosterChain1023: View {
     /// 1040 最后兜底链：主链全档真失败后才试，绝不 interim 顶替；
     /// 兜底图上屏后仍按 3/8/20 秒重试主链，成功换回。兜底图恒 fit 完整显示不放大裁。
     var fallback1040: [URL?] = []
-    /// 1040 类型卡快速定案：先查任意档缓存，再并行竞速、在屏 attempts=1，
-    /// 不再串行三档×三次重试转圈最坏约 3 分钟。
+    /// 1040 类型卡快速定案：先查任意档缓存，再并行竞速、在屏 attempts=2
+    /// （1050：原 attempts=1 只试记忆中的一条代理路，试错路就定案失败；
+    /// 2 次直连/代理两路各试一次），不再串行三档×三次重试转圈。
     var fast1040 = false
+    /// 1050 竖海报全链失败时触发条目海报自愈（重列目录拿新地址/重读 NFO），
+    /// LibraryStore 侧去重+12 小时冷却+串行批量，视图层只报 item id。
+    var healItemID1050: String? = nil
+    /// 1053 M2 合集卡报自愈：合集图/成员图全链失败时逐个成员报（Library
+    /// 侧按各自图状态去重/冷却，TMDB 成员自动跳过）。
+    var healItemIDs1053: [String] = []
     /// 1040 图上屏回调（类型卡卡底复用首图，不再第二份 PosterChain 重复加载同图）
     var onImage1040: ((UIImage) -> Void)? = nil
     @State private var image: UIImage?
     @State private var loadedURL: URL?
     @State private var phase1023 = 0   // 0 加载中 1 失败 2 无图
+    @State private var healSent1050: String? = nil   // 1050 同一链只触发一次自愈
+    @State private var healSentAt1053: Date? = nil   // 1053 M3 冷却过期后同链可重报
 
     private var chain: [URL] {
         var seen = Set<URL>(); var out: [URL] = []
@@ -157,6 +166,7 @@ struct PosterChain1023: View {
             .clipped()
         }
         .task(id: chainID1026) { await load1023() }
+        .task(id: "heal1053|" + chainID1026) { await healCooldownRetry1053() }   // 1053 M3
         // 后台预缓存/重刮把链首图落盘了：当前显示的是兜底图或占位时换回链首
         .onReceive(PosterBus.channel(chain.first)) { u in
             guard loadedURL != u else { return }
@@ -269,7 +279,7 @@ struct PosterChain1023: View {
                 ScrapeFailures.shared.clear(.image(hit.1)); show1023(img, hit.1); return true
             }
             let raced1040: (URL, UIImage)? = await withTaskGroup(of: (URL, UIImage?).self) { g in
-                for u in list { g.addTask { (u, await PosterCache.shared.load(u, attempts1040: 1)) } }
+                for u in list { g.addTask { (u, await PosterCache.shared.load(u, attempts1040: 2)) } }   // 1050 两路各试一次
                 var found: (URL, UIImage)? = nil
                 for await r in g {
                     if found == nil, let img = r.1 { found = (r.0, img); g.cancelAll() }
@@ -295,6 +305,40 @@ struct PosterChain1023: View {
         return false
     }
 
+    /// 1050 全链失败/无图时报自愈：非 TMDB 图（网盘签名过期/local.hark 盘缺）
+    /// 才有意义，TMDB 图失败是网络问题不触发重列目录。LibraryStore 再验一遍。
+    /// 1053 M1/M2/M3：链首 TMDB 但兜底/成员有非 TMDB 死图也报（原链首
+    /// TMDB 直接 return，backdrop/logo/合集成员死图永不自愈）；同一链
+    /// 12 小时冷却过期后可重报（原 healSent 永久挡住，卡不重建永不重试）。
+    private var healIDs1053: [String] {
+        var seen = Set<String>(); var out: [String] = []
+        for id in [healItemID1050].compactMap({ $0 }) + healItemIDs1053 where seen.insert(id).inserted { out.append(id) }
+        return out
+    }
+    private func requestHeal1050() {
+        let ids = healIDs1053
+        guard !ids.isEmpty else { return }
+        if healSent1050 == chainID1026, let at = healSentAt1053,
+           Date().timeIntervalSince(at) < 12 * 3600 { return }
+        let allTMDB1053 = (chain + fallbackChain1040).allSatisfy { LibraryStore.isTMDBArt1050($0) }
+        if allTMDB1053, !chain.isEmpty { return }
+        healSent1050 = chainID1026
+        healSentAt1053 = Date()
+        for id in ids { LibraryStore.shared.requestPosterHeal1050(id) }
+    }
+    /// 1053 M3 卡还在屏上时等冷却过期自动重报一次（视图消失即取消）。
+    private func healCooldownRetry1053() async {
+        let ids = healIDs1053
+        guard !ids.isEmpty else { return }
+        let wait1053 = ids.map { LibraryStore.shared.healCooldownRemaining1053($0) }.max() ?? 0
+        guard wait1053 > 0 else { return }
+        try? await Task.sleep(nanoseconds: UInt64((wait1053 + 2) * 1_000_000_000))
+        guard !Task.isCancelled, image == nil else { return }
+        healSent1050 = nil
+        healSentAt1053 = nil
+        requestHeal1050()
+    }
+
     private func recordFail1040(_ u: URL) {
         let host = (u.host ?? "").lowercased()
         if ["http", "https"].contains(u.scheme?.lowercased() ?? ""), host != "local.hark",
@@ -312,7 +356,7 @@ struct PosterChain1023: View {
             // 格子不重建永不重试。改同 PosterImage 节奏在屏重试 3/8/20 秒，
             // 失败占位先显、成功即换图；失败账封禁不挡在屏卡（用户正看着）。
             let fallback = fallbackChain1040
-            guard !list.isEmpty || !fallback.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; return }
+            guard !list.isEmpty || !fallback.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; requestHeal1050(); return }
             var fallbackShown1040 = false
             for wait1034 in [0, 3, 8, 20] as [UInt64] {
                 if wait1034 > 0 { try? await Task.sleep(nanoseconds: wait1034 * 1_000_000_000) }
@@ -326,11 +370,11 @@ struct PosterChain1023: View {
                     continue
                 }
                 if Task.isCancelled { return }
-                if !fallbackShown1040 { phase1023 = 1 }
+                if !fallbackShown1040 { phase1023 = 1; requestHeal1050() }
             }
             return
         }
-        guard !list.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; return }
+        guard !list.isEmpty else { image = nil; loadedURL = nil; phase1023 = 2; requestHeal1050(); return }
         if loadedURL == nil || !list.contains(loadedURL!) { phase1023 = 0 }
         // 第一遍：内存/磁盘按序找，低优先图先上屏（interim），链首命中直接完事
         var interim: URL?
@@ -390,6 +434,7 @@ struct PosterChain1023: View {
         if interim != nil { return }   // 兜底图已上屏，高优先图失败不撤图
         if Task.isCancelled { return }
         phase1023 = 1
+        requestHeal1050()
         if let l = loadedURL, !list.contains(l) { image = nil; loadedURL = nil }
         // 1034 同 strict：在屏重试 3/8/20 秒，成功换图，不一遍定案永久占位。
         for wait1034 in [3, 8, 20] as [UInt64] {
@@ -1922,6 +1967,7 @@ struct PadHero1036<Overlay: View>: View {
     var detailsBackdrop: URL?
     var title: String
     var pageColor: Color
+    var healItemID1053: String? = nil   // 1053 M1 iPad 大图 backdrop/poster 死图报自愈
     @ViewBuilder var overlay: () -> Overlay
     @ObservedObject private var orient = PadOrientation1036.shared
 
@@ -1952,7 +1998,7 @@ struct PadHero1036<Overlay: View>: View {
                 Group {
                     PosterChain1023(urls: chain1042, title: title, bare1023: true,
                                     fillTop1023: orient.portrait, strict1028: true,
-                                    fallback1040: fallback1042)
+                                    fallback1040: fallback1042, healItemID1050: healItemID1053)   // 1053 M1
                         .frame(width: w, height: h)
                         .clipped()
                     LinearGradient(colors: [.clear, .black.opacity(0.28)], startPoint: .center, endPoint: .bottom)
@@ -2170,7 +2216,7 @@ struct HeroCarousel: View {
         return ZStack(alignment: .top) {
                 // 1030 主页轮播 hero 原版口径：同图 posterHi 竖海报先、完整显示
                 // 不 fill 裁人、兜底后重试换回；iPad 口径不变
-                PosterChain1023(urls: chain, bare1023: true, hero1030: !Device.isPad)
+                PosterChain1023(urls: chain, bare1023: true, hero1030: !Device.isPad, healItemID1050: it.id)   // 1053 M1
                     .frame(width: width, height: padWide || landscape ? heroH : min(heroH, width * 1.5))
                     .clipped()
             }
@@ -2190,7 +2236,7 @@ struct HeroCarousel: View {
             VStack(spacing: 10) {
                 if let logo = it.logo ?? d?.logo {
                     // 1023 H5 logo 加载失败回文字标题，不再留空
-                    LogoImage(url: logo) { title(it) }   // 1.23.168 本地 local.hark logo 也能显示
+                    LogoImage(url: logo, healItemID1053: it.id) { title(it) }   // 1.23.168 本地 logo；1053 M1 死图自愈
                     .frame(maxWidth: width * 0.62, maxHeight: 84)
                     .shadow(color: .black.opacity(0.4), radius: 6)
                 } else {
@@ -2223,7 +2269,7 @@ struct HeroCarousel: View {
             return AnyView(
                 PadHero1036(poster: it.poster, posterHi: d?.posterHi,
                             backdrop: it.backdrop, detailsBackdrop: d?.backdrop,
-                            title: it.title, pageColor: HomeStyle.bg) {
+                            title: it.title, pageColor: HomeStyle.bg, healItemID1053: it.id) {   // 1053 M1
                     VStack(spacing: 10) {
                         Text(it.title).font(.system(size: 26, weight: .bold)).lineLimit(2)
                             .multilineTextAlignment(.center)
@@ -2414,7 +2460,8 @@ struct WideTile: View {
             // 1044 首页最近更新：手机/iPad 都横图 backdrop 优先填满横框、竖海报失败兜底
             PosterChain1023(urls: home1036 ? wideChain1040(item) : itemArtChain1031(item),
                             title: item.title, strict1028: home1036 || !Device.isPad,
-                            fallback1040: home1036 ? wideFallback1040(item) : (Device.isPad ? homeCardChain1036(item) : backdropChain1040(item)))
+                            fallback1040: home1036 ? wideFallback1040(item) : (Device.isPad ? homeCardChain1036(item) : backdropChain1040(item)),
+                            healItemID1050: item.id)   // 1053 M1 backdrop 死图自愈通道
                 .frame(width: width, height: width * 0.5625)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2460,7 +2507,7 @@ struct PosterTile: View {
             // 1046 竖卡（首页书架/网格/搜索/精选全走此组件）只用竖海报：
             // 去掉 backdrop 最后兜底，竖图全链失败显占位重试。
             PosterChain1023(urls: homeCardChain1036(item), title: item.title,
-                            fillOnly1027: true, strict1028: true)
+                            fillOnly1027: true, strict1028: true, healItemID1050: item.id)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -2539,8 +2586,18 @@ struct GenreCard: View {
 
     // 1026 编译修复：类型卡 body 拆命名子视图 + 取图集合显式类型
     private var artItems1026: [LibraryItem] {
-        // 1045 全页只认竖海报（无竖图不进卡）；1046 竖图失败也不拿横图兜底
-        return Array(bucket.items.filter { $0.poster != nil }.prefix(3))
+        // 1045 全页只认竖海报（无竖图不进卡）；1046 竖图失败也不拿横图兜底。
+        // 1050 改最近添加序 + 跳过已知死图（失败账封禁且无内存缓存）递补，
+        // 不再恒选桶内原始库序前三张死图跨类型桶重复失败；全死才显死图
+        // （失败触发自愈）。只扫最近 60 张，body 里不做磁盘 IO。
+        let recent = bucket.items.filter { $0.poster != nil }
+            .sorted { $0.added > $1.added }.prefix(60)
+        func dead1050(_ it: LibraryItem) -> Bool {
+            guard let p = it.poster else { return true }
+            return ScrapeFailures.shared.blocked(.image(p)) && PosterCache.shared.cached(p) == nil
+        }
+        let alive = recent.filter { !dead1050($0) }
+        return Array((alive.isEmpty ? Array(recent) : alive).prefix(3))
     }
 
     @ViewBuilder private var cardBG1026: some View {
@@ -2572,7 +2629,7 @@ struct GenreCard: View {
                             let it = artItems[idx]
                             PosterChain1023(urls: homeCardChain1036(it), title: it.title,
                                             fillOnly1027: true, strict1028: true,
-                                            fast1040: true,
+                                            fast1040: true, healItemID1050: it.id,
                                             onImage1040: idx == 0 ? { img in
                                                 if firstID1040 == nil || firstID1040 == it.id {
                                                     firstID1040 = it.id; firstImage1040 = img
@@ -2836,7 +2893,7 @@ struct ItemGridView: View {
                       switch e {
                       case .col(_, let name, let poster, let ms):
                         NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
-                            CollectionTile(name: name, posters: poster, count: ms.count, width: 104)
+                            CollectionTile(name: name, posters: poster, count: ms.count, width: 104, healItemIDs1053: ms.map(\.id))   // 1053 M2
                         }.buttonStyle(.plain)
                       case .item(let it):
                         if selecting { selectingCell1026(it) } else { normalCell1026(it) }
@@ -3484,6 +3541,7 @@ struct CollectionTile: View {
     let posters: [URL]   // 1023 图链：合集海报→成员 poster/backdrop
     let count: Int
     var width: CGFloat = 104
+    var healItemIDs1053: [String] = []   // 1053 M2 合集卡全链失败报成员自愈
     // 1026 编译修复：图链/角标拆显式类型与命名子视图
     private var chain1026: [URL?] { posters.map { $0 as URL? } }
     private var countBadge1026: some View {
@@ -3497,7 +3555,7 @@ struct CollectionTile: View {
                     .frame(width: width - 16, height: width * 1.5).offset(y: -8)
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.2))
                     .frame(width: width - 8, height: width * 1.5).offset(y: -4)
-                PosterChain1023(urls: chain1026, title: name, fillOnly1027: true, strict1028: true)   // 1046 合集竖卡只竖海报
+                PosterChain1023(urls: chain1026, title: name, fillOnly1027: true, strict1028: true, healItemIDs1053: healItemIDs1053)   // 1046 合集竖卡只竖海报；1053 M2 报自愈
                     .frame(width: width, height: width * 1.5)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(alignment: .bottomTrailing) { countBadge1026 }

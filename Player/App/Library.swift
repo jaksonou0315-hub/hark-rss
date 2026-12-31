@@ -594,7 +594,7 @@ final class LibraryStore: ObservableObject {
             var xs = items
             for i in xs.indices {
                 guard let d = pending[xs[i].id] else { continue }
-                Self.applyDetails(d, to: &xs[i])
+                Self.applyDetails(d, to: &xs[i], manual1053: overrides[xs[i].id]?.match != nil)   // 1053 M4 手动图不被详情顶掉
             }
             pending = [:]; lastFlush = Date()
             items = xs
@@ -633,13 +633,20 @@ final class LibraryStore: ObservableObject {
     }
 
     /// 把 TMDB 详情里的分类信息写进条目。类型有就写，没有就写空数组（算已补全，不再重查）
-    static func applyDetails(_ d: TMDBDetails, to it: inout LibraryItem) {
+    static func applyDetails(_ d: TMDBDetails, to it: inout LibraryItem, manual1053: Bool = false) {
+        // 1050 刷新在线数据补刷海报：TMDB 换图后旧 poster/backdrop 不再冻结。
+        // 1053 M4/H5：本地图（local.hark 在盘）与手动匹配选定的 TMDB 图不被
+        // 详情图覆盖；旧图为 nil/非 TMDB（死签名等）时放行补 TMDB 图，
+        // 手动 override 只挡换匹配、不挡补图。详情无图保留旧图，不清成无图。
+        if let p = tmdbSize1023(d.posterHi, "w500"), Self.canReplaceArt1053(old: it.poster, manual1053: manual1053) { it.poster = p }
+        if let b = d.backdrop, Self.canReplaceArt1053(old: it.backdrop, manual1053: manual1053) { it.backdrop = b }
         it.genres = d.genres.isEmpty ? (it.genres ?? []) : d.genres
         it.certification = d.certification ?? ""
         it.countries = d.countries
         // runtime kept as "rt:<分钟>" (BL 微电影 = 50 分钟以内的电影)
         it.keywords = d.keywords + (d.runtime.map { ["rt:\($0)"] } ?? [])
-        it.collectionId = d.collectionId; it.collectionName = d.collectionName; it.collectionPoster = d.collectionPoster
+        it.collectionId = d.collectionId; it.collectionName = d.collectionName
+        it.collectionPoster = d.collectionPoster ?? it.collectionPoster   // 1053 详情无合集图不清旧图
         it.regions = d.regionCodes; it.lang = d.lang
     }
 
@@ -713,7 +720,7 @@ final class LibraryStore: ObservableObject {
         guard let d = await TMDB.details(id: tid, tv: it.isTV) else { return }
         guard let j = items.firstIndex(where: { $0.id == id }) else { return }
         var x = items[j]
-        Self.applyDetails(d, to: &x)
+        Self.applyDetails(d, to: &x, manual1053: overrides[id]?.match != nil)   // 1053 M4
         items[j] = x
         var f = failed; f[id] = nil
         UserDefaults.standard.set(f, forKey: "enrich.failed")
@@ -774,6 +781,8 @@ final class LibraryStore: ObservableObject {
 
     /// force = list every folder now (重新扫描文件); otherwise a delta pass that only lists dirs past their TTL.
     /// 设置 › 资源库 › 刷新在线影视数据: re-fetch episode titles / stills and details for everything, no folder listing.
+    /// 1050 补刷海报：TMDB 条目随 enrich 详情更新 poster/backdrop（applyDetails）；
+    /// 非 TMDB 死图（网盘签名过期/local.hark 盘缺/无图）进自愈队列重列目录拿新地址。
     @Published private(set) var refreshingOnline = false
     func refreshOnlineData() async {
         await waitLoaded()
@@ -783,6 +792,11 @@ final class LibraryStore: ObservableObject {
         ScanLog.log(.info, "刷新在线影视数据：\(items.count) 部")
         defer { refreshingOnline = false; progress = ""; ScanLog.log(.info, "刷新在线影视数据结束") }
         TMDBCache.shared.clearSeasons()
+        // 1053 H5/M4 手动刷新清 enrich 失败账：原 enrich() 见 failed 直接跳过，
+        // 手动匹配死图/详情失败条目永远补不回 TMDB 图。detailTried 一并清，
+        // 否则这次再失败进详情也不重试。
+        UserDefaults.standard.removeObject(forKey: "enrich.failed")
+        UserDefaults.standard.removeObject(forKey: "enrich.detailTried")
         var xs = items
         for i in xs.indices where (xs[i].tmdbId ?? 0) >= 0 {             // V4 本地 NFO 条目（tmdbId<0）不清，免得丢本地分集信息
             xs[i].keywords = nil                                     // enrich() refetches details for these
@@ -794,7 +808,267 @@ final class LibraryStore: ObservableObject {
         await matchLoop()
         TMDBCache.shared.flush()
         await enrich()
+        // 1053 H3 手动刷新选图不再看失败账（本函数开头 reset 已清账，
+        // posterNeedsHeal1050 靠 blocked 永远选不中签名死图）：非 TMDB 且
+        // 非 local 在盘的图（含无图/backdrop/logo 死签名）直接进队列，
+        // 绕过冷却重拿地址（后台串行，不堵界面）。
+        let heal1050 = items.filter { Self.refreshArtNeedsHeal1053($0) }.map(\.id)
+        if !heal1050.isEmpty {
+            progress = "正在更新海报地址：\(heal1050.count) 部…"
+            ScanLog.log(.info, "刷新在线影视数据：\(heal1050.count) 部海报进自愈队列")
+            for id in heal1050 { requestPosterHeal1050(id, force: true) }
+        }
         precachePosters(items)
+    }
+
+    // MARK: 1050 海报地址自动更新（解冻 + 失败自愈）
+    // 根因：未匹配 TMDB 的网盘条目 poster 是网盘缩略图签名 URL，过期后旧地址
+    // 被 buildItems 冻结、失败只同地址重试，永不自愈；1046 竖位禁 backdrop
+    // 兜底后死图显形。显示口径不动，只更新地址本身。
+    nonisolated static func isTMDBArt1050(_ u: URL?) -> Bool {
+        guard let h = u?.host?.lowercased() else { return false }
+        return h == "tmdb.org" || h.hasSuffix(".tmdb.org")
+    }
+    nonisolated static func isLocalArt1050(_ u: URL?) -> Bool { u?.host?.lowercased() == "local.hark" }
+    /// 旧图与新扫到图的合并：TMDB 图不被网盘缩略图顶掉；local.hark 盘上有
+    /// 副本就保留（本地 NFO 图优先）；其余旧图（网盘签名/服务器图）允许被
+    /// 新扫到的图替换，签名过期靠重扫换新地址。无新图保留旧图等自愈。
+    nonisolated static func mergedArt1050(old: URL?, fresh: URL?) -> URL? {
+        guard let old else { return fresh }
+        if isTMDBArt1050(old) { return old }
+        if isLocalArt1050(old), PosterCache.onDisk(old) { return old }
+        return fresh ?? old
+    }
+    /// 1053 M4 详情图能否覆盖旧图：本地在盘图不覆盖；手动匹配的 TMDB
+    /// 图不覆盖；nil/非 TMDB 旧图放行补图（H5）。
+    nonisolated static func canReplaceArt1053(old: URL?, manual1053: Bool) -> Bool {
+        guard let old else { return true }
+        if isLocalArt1050(old), PosterCache.onDisk(old) { return false }
+        if manual1053, isTMDBArt1050(old) { return false }
+        return true
+    }
+    /// 1053 M1 单张图是否死图：非 TMDB 且（local 盘缺或已被失败账封禁）。
+    nonisolated static func deadArt1053(_ u: URL?) -> Bool {
+        guard let u, !isTMDBArt1050(u) else { return false }
+        if isLocalArt1050(u) { return !PosterCache.onDisk(u) }
+        return ScrapeFailures.shared.blocked(.image(u))
+    }
+    /// 海报是否需要自愈：无图、或 poster/backdrop/logo 任一死图
+    /// （1053 M1：backdrop/logo 签名死图同走自愈通道，不再只看 poster）。
+    nonisolated static func posterNeedsHeal1050(_ it: LibraryItem) -> Bool {
+        if it.poster == nil { return true }
+        return deadArt1053(it.poster) || deadArt1053(it.backdrop) || deadArt1053(it.logo)
+    }
+    /// 1053 H3 手动刷新选图：不看失败账，非 TMDB 且非 local 在盘即进
+    /// 队列（签名地址可能已过期、账本又刚被 reset 清掉）。TMDB 图与
+    /// local 在盘图不进；backdrop/logo 同口径（M1）。
+    nonisolated static func refreshArtNeedsHeal1053(_ it: LibraryItem) -> Bool {
+        func stale1053(_ u: URL?) -> Bool {
+            guard let u, !isTMDBArt1050(u) else { return false }
+            return !(isLocalArt1050(u) && PosterCache.onDisk(u))
+        }
+        return it.poster == nil || stale1053(it.poster) || stale1053(it.backdrop) || stale1053(it.logo)
+    }
+    /// 1053 M3 卡片冷却过期重报用：距可再自愈还剩几秒（0 = 可报）。
+    func healCooldownRemaining1053(_ id: String) -> TimeInterval {
+        guard let t = healAt1053()[id] else { return 0 }
+        return max(0, Self.healCooldown1050 - (Date().timeIntervalSince1970 - t))
+    }
+
+    private var healAtCache1053: [String: Double]? = nil   // 1053 卡片频繁查冷却，不反复读 UserDefaults
+    private func healAt1053() -> [String: Double] {
+        if let healAtCache1053 { return healAtCache1053 }
+        let at = (UserDefaults.standard.dictionary(forKey: Self.healAtKey1050) as? [String: Double]) ?? [:]
+        healAtCache1053 = at
+        return at
+    }
+    private var healQueue1050: [String] = []
+    private var healQueued1050 = Set<String>()
+    private var healRunning1050 = false
+    private static let healAtKey1050 = "poster.heal1050.at"
+    private static let healCooldown1050: TimeInterval = 12 * 3600
+
+    /// 竖海报全链失败后由卡片触发（PosterChain healItemID1050）：同条目去重、
+    /// 失败冷却 12 小时、后台串行批量处理，滚动不会连环打网盘。
+    /// 1053 H5 手动 override 只挡换匹配、不挡补图：poster 为 nil/非 TMDB
+    /// 死图时放行自愈（mergedArt1050/canReplaceArt1053 保护手动 TMDB 图
+    /// 不被网盘图顶掉）；backdrop/logo 死图同放行（M1）。
+    /// 返回 false = 被冷却挡下（卡片据此等冷却过期重报，M3）；true = 已
+    /// 入队/已在队/无需自愈。
+    @discardableResult
+    func requestPosterHeal1050(_ id: String, force: Bool = false) -> Bool {
+        guard let it = items.first(where: { $0.id == id }) else { return true }
+        guard Self.posterNeedsHeal1050(it) || (force && Self.refreshArtNeedsHeal1053(it)) else { return true }
+        guard !healQueued1050.contains(id) else { return true }
+        if !force, healCooldownRemaining1053(id) > 0 { return false }
+        healQueued1050.insert(id)
+        healQueue1050.append(id)
+        pumpPosterHeal1050()
+        return true
+    }
+
+    private func pumpPosterHeal1050() {
+        guard !healRunning1050, !healQueue1050.isEmpty else { return }
+        healRunning1050 = true
+        Task(priority: .utility) { @MainActor [weak self] in
+            guard let self else { return }
+            await self.waitLoaded()
+            while !self.healQueue1050.isEmpty {
+                let batch = Array(self.healQueue1050.prefix(60))
+                self.healQueue1050.removeFirst(batch.count)
+                await self.healBatch1050(batch)
+                for id in batch { self.healQueued1050.remove(id) }
+            }
+            self.healRunning1050 = false
+        }
+    }
+
+    /// 1053 一批自愈：先逐部重读本地 NFO 图（art.* 在文件 meta 里），剩下
+    /// 的按父目录分组重列（H3：原按源只重列代表作一部，其余同源条目
+    /// 父目录没重列却全批烧冷却），再逐部复查/补读 NFO。
+    /// 冷却只记真尝试（NFO 真读过或父目录真重列过）且失败者；成功清
+    /// 冷却；没真尝试到的不烧冷却，下次报上来还能试。
+    private func healBatch1050(_ ids: [String]) async {
+        var at = healAt1053()
+        var attempted1053 = Set<String>()
+        var remaining: [String] = []
+        for id in ids {
+            guard let it = items.first(where: { $0.id == id }) else { continue }
+            // 入队后已被别路修好（TMDB 补图/重扫）：不尝试、不烧冷却
+            guard Self.posterNeedsHeal1050(it) || Self.refreshArtNeedsHeal1053(it) else { at[id] = nil; continue }
+            let r = await healFromNFO1050(it)
+            if r.attempted { attempted1053.insert(id) }
+            if r.success { at[id] = nil; continue }
+            remaining.append(id)
+        }
+        let before1053: [String: (URL?, URL?, URL?, Bool, Bool, Bool)] = Dictionary(uniqueKeysWithValues: remaining.compactMap { id in
+            items.first(where: { $0.id == id }).map { it in
+                (id, (it.poster, it.backdrop, it.logo,
+                      it.poster.map { PosterCache.onDisk($0) } ?? false,
+                      it.backdrop.map { PosterCache.onDisk($0) } ?? false,
+                      it.logo.map { PosterCache.onDisk($0) } ?? false))
+            }
+        })
+        let relisted1053 = await relistHeal1053(remaining.compactMap { id in items.first(where: { $0.id == id }) })
+        attempted1053.formUnion(relisted1053)
+        for id in remaining {
+            guard let it = items.first(where: { $0.id == id }) else { continue }
+            // 1053 H4/M1 成功 = 新 poster 非 nil、poster/backdrop/logo 均非
+            // 死图，且至少一图真换了新地址/本地真落盘；变 nil、同地址
+            // 未封禁（失败账刚被刷新清掉）都不算成功。
+            let b = before1053[id] ?? (nil, nil, nil, false, false, false)
+            let changed1053 = Self.artChanged1053(before: b.0, after: it.poster, beforeOnDisk1053: b.3)
+                || Self.artChanged1053(before: b.1, after: it.backdrop, beforeOnDisk1053: b.4)
+                || Self.artChanged1053(before: b.2, after: it.logo, beforeOnDisk1053: b.5)
+            if it.poster != nil, changed1053, !Self.posterNeedsHeal1050(it) {
+                for u in [it.poster, it.backdrop, it.logo] {
+                    if let u { ScrapeFailures.shared.clear(.image(u)); PosterBus.ready(u) }
+                }
+                at[id] = nil
+                ScanLog.log(.info, "海报自愈成功（重列父目录换新地址）：「\(it.title)」")
+                continue
+            }
+            let r = await healFromNFO1050(it)
+            if r.attempted { attempted1053.insert(id) }
+            if r.success { at[id] = nil; continue }
+            if attempted1053.contains(id) {
+                at[id] = Date().timeIntervalSince1970
+                ScanLog.fail(.poster, "海报自愈失败，保留失败占位（12 小时后可重试）：「\(it.title)」")
+            } else {
+                ScanLog.log(.info, "海报自愈未真尝试（父目录不在快照/源不可用），不记冷却：「\(it.title)」")
+            }
+        }
+        healAtCache1053 = at
+        UserDefaults.standard.set(at, forKey: Self.healAtKey1050)
+        save()
+    }
+
+    /// 1053 图真变好：新地址非 nil 且与旧不同，或同 local 地址这次真落盘。
+    nonisolated static func artChanged1053(before: URL?, after: URL?, beforeOnDisk1053: Bool) -> Bool {
+        guard let after else { return false }
+        if after != before { return true }
+        // 同 local 地址只有这次真落盘（尝试前不在盘）才算变好，
+        // 原本就在盘的图不变不算成功（防 backdrop 未修被误判）。
+        return isLocalArt1050(after) && !beforeOnDisk1053 && PosterCache.onDisk(after)
+    }
+
+    /// 1053 H3 按父目录分组重列：同批条目的每个不同父目录只重列一次
+    /// （原按源只重列代表作的父目录，同源其他目录的死图永不换地址），
+    /// 涉及的源只重建一次。返回真重列到父目录（或媒体服务器重建）的
+    /// 条目 id，供冷却只记真尝试。
+    private func relistHeal1053(_ its: [LibraryItem]) async -> Set<String> {
+        guard !its.isEmpty else { return [] }
+        var attempted = Set<String>()
+        let sids = Set(its.flatMap { $0.files.map(\.sourceId) })
+        for sid in sids {
+            guard let src = SourceStore.shared.source(sid) else { continue }
+            let mine = its.filter { $0.files.contains { $0.sourceId == sid } }
+            if src.kind.isMediaServer { attempted.formUnion(mine.map(\.id)); continue }
+            let db = ScanCenter.shared.db(sid)
+            let fileIds = Set(mine.flatMap { $0.files.filter { $0.sourceId == sid }.map(\.file.id) })
+            let parents = db.dirs.values.filter { $0.children.contains { fileIds.contains($0.id) } }
+            guard !parents.isEmpty else { continue }
+            let childIds = Set(parents.flatMap { $0.children.map(\.id) })
+            for it in mine where it.files.contains(where: { $0.sourceId == sid && childIds.contains($0.file.id) }) {
+                attempted.insert(it.id)
+            }
+            for snap in parents {
+                _ = try? await ScanCenter.shared.browse(src, snap.dir)
+                for m in snap.children where m.isDir && m.name.lowercased() == "metadata" {
+                    _ = try? await ScanCenter.shared.browse(src, m)
+                }
+            }
+            if mine.contains(where: \.isTV) {
+                await relistSeasons(src, db: db, parents: parents, limit1053: max(2, parents.count))
+            }
+        }
+        await serialItemsOp { [weak self] in
+            guard let self else { return }
+            let f = await ScanCenter.shared.snapshotFound(self.folders.filter { sids.contains($0.sourceId) })
+            let current = self.items
+            var (built, _) = await Task.detached(priority: .userInitiated) { Self.buildItems(f, current: current) }.value
+            for sid in sids { built = self.keepOtherSourceFiles(built, source: sid) }
+            let have = Set(built.map(\.id))
+            self.items = built + self.items.filter { !have.contains($0.id) }
+        }
+        return attempted
+    }
+
+    /// 重读本地 NFO/poster.jpg 并只应用图字段（不改标题/匹配，TMDB 条目
+    /// 的元数据不被 NFO 覆盖）。1053：success = poster 非 nil 且三图均
+    /// 非死图、至少一图真变好；只修好 backdrop/logo 而 poster 仍死时
+    /// 应用已修部分但不算成功，继续走重列。attempted = 真读了 NFO。
+    private func healFromNFO1050(_ it: LibraryItem) async -> (success: Bool, attempted: Bool) {
+        let hasArt = it.files.contains { f in
+            ["art.nfo", "art.poster", "art.backdrop", "art.logo"].contains { f.file.meta[$0] != nil }
+        }
+        guard hasArt else { return (false, false) }
+        let diskP1053 = it.poster.map { PosterCache.onDisk($0) } ?? false
+        let diskB1053 = it.backdrop.map { PosterCache.onDisk($0) } ?? false
+        let diskL1053 = it.logo.map { PosterCache.onDisk($0) } ?? false
+        guard let r = await LocalNFO.load(it) else { return (false, true) }
+        guard let j = items.firstIndex(where: { $0.id == it.id }) else { return (false, true) }
+        var x = items[j]
+        let manual1053 = overrides[it.id]?.match != nil
+        let beforeP = x.poster, beforeB = x.backdrop, beforeL = x.logo
+        // 手动 TMDB 图/本地在盘图不被 NFO 图顶掉；nil/非 TMDB 放行补图（H5/M4）
+        if let p = r.poster, Self.canReplaceArt1053(old: x.poster, manual1053: manual1053),
+           Self.isLocalArt1050(p) ? PosterCache.onDisk(p) : p != beforeP { x.poster = p }
+        if let b = r.backdrop, Self.canReplaceArt1053(old: x.backdrop, manual1053: manual1053),
+           Self.isLocalArt1050(b) ? PosterCache.onDisk(b) : b != beforeB { x.backdrop = b }
+        if let l = r.logo, Self.canReplaceArt1053(old: x.logo, manual1053: manual1053),
+           Self.isLocalArt1050(l) ? PosterCache.onDisk(l) : l != beforeL { x.logo = l }
+        let changed1053 = Self.artChanged1053(before: beforeP, after: x.poster, beforeOnDisk1053: diskP1053)
+            || Self.artChanged1053(before: beforeB, after: x.backdrop, beforeOnDisk1053: diskB1053)
+            || Self.artChanged1053(before: beforeL, after: x.logo, beforeOnDisk1053: diskL1053)
+        guard changed1053 else { return (false, true) }
+        items[j] = x
+        for u in [x.poster, x.backdrop, x.logo] {
+            if let u { ScrapeFailures.shared.clear(.image(u)); PosterBus.ready(u) }
+        }
+        let ok1053 = x.poster != nil && !Self.posterNeedsHeal1050(x)
+        if ok1053 { ScanLog.log(.info, "海报自愈成功（重读本地 NFO 图）：「\(x.title)」") }
+        return (ok1053, true)
     }
 
     /// 924 已被影视扫进去的其他分类数据不在影视库显示：文件挂在其他分类文件夹名下、
@@ -1082,6 +1356,8 @@ final class LibraryStore: ObservableObject {
                                  season: p.season, episode: p.episode, subtitles: f.subs)
             if let sk = splits[lf.id] { key = sk }
             if groups[key] == nil { groups[key] = ScanGroup(parsed: p, files: [], serverPoster: f.file.posterURL, serverOverview: f.file.overview); order.append(key) }
+            // 1050 组海报取第一个有图的版本（原只认首文件，首文件无缩略图整组无图）
+            if groups[key]?.serverPoster == nil { groups[key]?.serverPoster = f.file.posterURL }
             groups[key]?.files.append(lf)
         } }
 
@@ -1107,13 +1383,20 @@ final class LibraryStore: ObservableObject {
                 newFileCount += fresh
                 if prev.tmdbId != nil {
                     item.title = prev.title; item.originalTitle = prev.originalTitle; item.year = prev.year; item.overview = prev.overview
-                    item.poster = prev.poster; item.backdrop = prev.backdrop; item.rating = prev.rating; item.tmdbId = prev.tmdbId
+                    // 1050 海报解冻：TMDB 图/local.hark 盘上有副本才冻结沿用；
+                    // 网盘签名图/local.hark 盘缺允许新扫到的图替换（签名过期靠重扫换新）。
+                    // 手动 override 海报是 TMDB 图，受 mergedArt1050 保护不被网盘图顶掉。
+                    item.poster = Self.mergedArt1050(old: prev.poster, fresh: g.serverPoster)
+                    // 1053 M1 backdrop/logo 同走 mergedArt1050：local 盘缺不再清成
+                    // nil（清掉就没地址可自愈），保留旧址等 NFO/详情补图替换。
+                    item.backdrop = Self.mergedArt1050(old: prev.backdrop, fresh: nil)
+                    item.rating = prev.rating; item.tmdbId = prev.tmdbId
                     item.kind = prev.kind
                     item.genres = prev.genres; item.certification = prev.certification; item.countries = prev.countries; item.keywords = prev.keywords
                     item.collectionId = prev.collectionId; item.collectionName = prev.collectionName; item.collectionPoster = prev.collectionPoster
                     item.regions = prev.regions; item.lang = prev.lang
                     item.dbId = prev.dbId; item.dbRating = prev.dbRating; item.dbIntro = prev.dbIntro; item.dbGenres = prev.dbGenres
-                    item.logo = item.logo ?? prev.logo; item.nfoTmdb = item.nfoTmdb ?? prev.nfoTmdb      // V4
+                    item.logo = Self.mergedArt1050(old: prev.logo, fresh: item.logo); item.nfoTmdb = item.nfoTmdb ?? prev.nfoTmdb      // V4
                     for i in item.files.indices {
                         if let pf = prev.files.first(where: { $0.id == item.files[i].id }) {
                             item.files[i].episodeTitle = pf.episodeTitle; item.files[i].still = pf.still
@@ -1127,6 +1410,16 @@ final class LibraryStore: ObservableObject {
                             }
                         }
                     }
+                } else {
+                    // 1053 H4 未匹配条目旧图不再被清：原 item.poster 直接取本轮
+                    // serverPoster，本轮没扫到图（nil）就把旧海报清掉、自愈还
+                    // 误判变 nil 为成功。同走 mergedArt1050：有新图换新图，
+                    // 无新图保留旧图等自愈；backdrop/logo/overview 同保留。
+                    item.poster = Self.mergedArt1050(old: prev.poster, fresh: g.serverPoster)
+                    item.backdrop = Self.mergedArt1050(old: prev.backdrop, fresh: nil)
+                    item.logo = Self.mergedArt1050(old: prev.logo, fresh: item.logo)
+                    item.overview = item.overview ?? prev.overview
+                    item.nfoTmdb = item.nfoTmdb ?? prev.nfoTmdb
                 }
             } else {
                 newFileCount += g.files.count
@@ -1606,11 +1899,11 @@ final class LibraryStore: ObservableObject {
 
     /// The show folder above the season folders: list it, then any season folder it has that was never listed
     /// (only folders that look like seasons, so a category folder above a film never fans out).
-    private func relistSeasons(_ src: MediaSource, db: SnapshotDB, parents: [DirSnap]) async {
+    private func relistSeasons(_ src: MediaSource, db: SnapshotDB, parents: [DirSnap], limit1053: Int = 2) async {
         let ids = Set(parents.compactMap { $0.dir?.id })
         let shows = db.dirs.values.filter { $0.children.contains { ids.contains($0.id) } }
         let seasonRe = try? NSRegularExpression(pattern: "^(season ?\\d+|s\\d{1,3}|第.{1,3}季|specials?)$", options: [.caseInsensitive])
-        for show in shows.prefix(2) {
+        for show in shows.prefix(limit1053) {   // 1053 批量自愈多父目录时不只重列前 2 部剧
             guard let list = try? await ScanCenter.shared.browse(src, show.dir) else { continue }
             for d in list where d.isDir && !ids.contains(d.id) {
                 let n = d.name.trimmingCharacters(in: .whitespaces)

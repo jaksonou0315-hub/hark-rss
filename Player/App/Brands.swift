@@ -251,7 +251,7 @@ struct BrandPageView: View {
                         NavigationLink(value: DetailRoute(it, "bgrid|" + g.id)) { BrandPosterTile1023(item: it, width: w, zoomID: DetailRoute(it, "bgrid|" + g.id).src) }.buttonStyle(.plain).categoryMenu(it)
                     case .col(_, let name, let poster, let fallback, let ms):
                         NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
-                            BrandCollectionTile1023(name: name, poster: poster, fallback: fallback, count: ms.count, width: w)
+                            BrandCollectionTile1023(name: name, poster: poster, fallback: fallback, count: ms.count, width: w, healItemIDs1053: ms.map(\.id))   // 1053 M2
                         }.buttonStyle(.plain)
                     }
                 }
@@ -284,7 +284,7 @@ struct BrandPageView: View {
                             NavigationLink(value: DetailRoute(it, "brow|" + g.id)) { BrandPosterTile1023(item: it, zoomID: DetailRoute(it, "brow|" + g.id).src) }.buttonStyle(.plain).categoryMenu(it)
                         case .col(_, let name, let poster, let fallback, let ms):
                             NavigationLink(value: ShelfRoute.collection(name, ms.map(\.id))) {
-                                BrandCollectionTile1023(name: name, poster: poster, fallback: fallback, count: ms.count, width: 112)
+                                BrandCollectionTile1023(name: name, poster: poster, fallback: fallback, count: ms.count, width: 112, healItemIDs1053: ms.map(\.id))   // 1053 M2
                             }.buttonStyle(.plain)
                         }
                     }
@@ -329,7 +329,7 @@ struct BrandPosterTile1023: View {
     var zoomID: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            PosterChain1023(urls: homeCardChain1036(item), title: item.title, fillOnly1027: true, strict1028: true)   // 1046 品牌竖卡只竖海报
+            PosterChain1023(urls: homeCardChain1036(item), title: item.title, fillOnly1027: true, strict1028: true, healItemID1050: item.id)   // 1046 品牌竖卡只竖海报；1050 失败自愈
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .detailZoomSource(zoomID, cornerRadius: 12)
@@ -368,6 +368,7 @@ struct BrandCollectionTile1023: View {
     var fallback: URL? = nil
     let count: Int
     var width: CGFloat = 104
+    var healItemIDs1053: [String] = []   // 1053 M2 合集卡全链失败报成员自愈
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             ZStack {
@@ -375,7 +376,9 @@ struct BrandCollectionTile1023: View {
                     .frame(width: width - 16, height: width * 1.5).offset(y: -8)
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.2))
                     .frame(width: width - 8, height: width * 1.5).offset(y: -4)
-                PosterImage(url: poster ?? fallback, title: name, fallback: poster != nil ? fallback : nil)
+                // 1053 M2 原 PosterImage 无自愈通道：改同 CollectionTile 的
+                // PosterChain（竖位只竖海报口径不变），全链失败报成员自愈。
+                PosterChain1023(urls: [poster, fallback], title: name, fillOnly1027: true, strict1028: true, healItemIDs1053: healItemIDs1053)
                     .frame(width: width, height: width * 1.5)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(alignment: .bottomTrailing) {

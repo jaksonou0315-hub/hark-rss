@@ -446,7 +446,7 @@ struct DetailView: View {
                 // 文字层在下方 depth0 单独压渐隐区，滚动收缩不跟着缩放。
                 PadHero1036(poster: item.poster, posterHi: details?.posterHi,
                             backdrop: item.backdrop, detailsBackdrop: details?.backdrop,
-                            title: item.title, pageColor: tone.color) { EmptyView() }
+                            title: item.title, pageColor: tone.color, healItemID1053: item.id) { EmptyView() }   // 1053 M1
                     .frame(width: width, height: height)
             } else {
             // 1030 hero 原版口径：手机同图 posterHi（w780 竖海报）→poster→backdrop，
@@ -456,7 +456,7 @@ struct DetailView: View {
             PosterChain1023(urls: heroChain1023(poster: item.poster, backdrop: item.backdrop,
                                                 posterHi: details?.posterHi,
                                                 detailsBackdrop: details?.backdrop),
-                            bare1023: true, hero1030: !padDetail1004)
+                            bare1023: true, hero1030: !padDetail1004, healItemID1050: item.id)   // 1053 M1
             .frame(width: width, height: height)
             .clipped()
             // fade the poster out into the frosted backdrop below it instead of into a flat colour
@@ -476,7 +476,7 @@ struct DetailView: View {
                 // 1.23.39：标题区固定高度（标题图 / 文字都一样高），换成标题图时下面的内容不跳
                 Group {
                     if let logo = item.logo ?? details?.logo, MetaPrefs.showLogo(tv: item.isTV) {   // 1.23.168 本地 clearlogo 优先
-                        LogoImage(url: logo) { titleText(item) }   // 1023 H5 失败回文字标题
+                        LogoImage(url: logo, healItemID1053: item.id) { titleText(item) }   // 1023 H5；1053 M1
                             .frame(maxWidth: width * 0.62, maxHeight: 110)
                             .shadow(color: .black.opacity(0.35), radius: 6)
                     } else {
@@ -521,7 +521,7 @@ struct DetailView: View {
         return HStack(alignment: .bottom, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
                 if let logo = item.logo ?? details?.logo, MetaPrefs.showLogo(tv: item.isTV) {
-                    LogoImage(url: logo) { titleText(item, size1004: 40) }
+                    LogoImage(url: logo, healItemID1053: item.id) { titleText(item, size1004: 40) }   // 1053 M1
                         .frame(maxWidth: portrait ? 300 : 340, maxHeight: 64, alignment: .leading)
                         .shadow(color: .black.opacity(0.35), radius: 6)
                 } else {
@@ -1117,7 +1117,7 @@ struct DetailView: View {
                             NavigationLink(value: DetailRoute(it, "rel|\(itemId)")) {
                                 VStack(alignment: .leading, spacing: 5) {
                                     // 1047 相关推荐竖海报统一大小：手机/iPad 全同 124×186 严格 2:3，只用竖海报（1046）
-                                    PosterChain1023(urls: homeCardChain1036(it), title: it.title, fillOnly1027: true, strict1028: true)
+                                    PosterChain1023(urls: homeCardChain1036(it), title: it.title, fillOnly1027: true, strict1028: true, healItemID1050: it.id)
                                         .frame(width: Self.relW1047, height: Self.relH1047)
                                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                         .detailZoomSource("rel|\(itemId)|\(it.id)", cornerRadius: 14)
@@ -1422,13 +1422,15 @@ struct AllEpisodesSheet: View {
 /// M9：TMDB logo w500 在 hero 宽下发糊，先试 w780，404 回原档。
 struct LogoImage<Fallback: View>: View {
     let url: URL
+    var healItemID1053: String? = nil   // 1053 M1 logo 死图报自愈（Library 再验图状态）
     @ViewBuilder var fallback: () -> Fallback
     @State private var img: UIImage?
     @State private var failed1023 = false
     @State private var loadedURL1023: URL?
 
-    init(url: URL, @ViewBuilder fallback: @escaping () -> Fallback) {
+    init(url: URL, healItemID1053: String? = nil, @ViewBuilder fallback: @escaping () -> Fallback) {
         self.url = url
+        self.healItemID1053 = healItemID1053
         self.fallback = fallback
         _img = State(initialValue: PosterCache.shared.cached(url))
     }
@@ -1469,7 +1471,13 @@ struct LogoImage<Fallback: View>: View {
                 }
                 if !Task.isCancelled { ScrapeFailures.shared.fail(.image(u)) }
             }
-            if !Task.isCancelled { failed1023 = true }
+            if !Task.isCancelled {
+                failed1023 = true
+                // 1053 M1 非 TMDB logo 死图（签名过期/local 盘缺）报自愈
+                if let healItemID1053, !LibraryStore.isTMDBArt1050(url) {
+                    LibraryStore.shared.requestPosterHeal1050(healItemID1053)
+                }
+            }
         }
     }
 }

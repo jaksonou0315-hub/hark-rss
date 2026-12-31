@@ -716,7 +716,16 @@ private struct MusicExpandStage: View {
                 // ①③承担），飞行封面同步删 blur26 层；mask 改与落定 morphCover
                 // 同五段剖面（0.72 全显→0.82/0.90/0.96 渐隐→1 透明），
                 // 落定瞬间下沿剖面不跳变。749 几何 (0,0,W,W) 不动。
-            MusicCoverFill(cover: ex.cover(for: t))
+            // 1053 M13：飞行封面与落定 morphCover 用同一组件，避脸模糊随
+            // 展开进度后段渐入（intensity 0→1），落定不再突然变糊；收起反向。
+            // 起点飞行期就按本封面算/查缓存（faceActive 只大海报非 MV，M17），
+            // 落定 morphCover 同键同步命中。非大海报/有声书/MV 只清晰底。
+            CoverBlurB1037(cover: ex.cover(for: t),
+                           size: CGSize(width: r.width,
+                                        height: (phoneBig719 || book) ? r.height : (big653 ? r.width : r.height)),
+                           blurActive: phoneBig719 && !t.isMV914 && Self.smooth((cp - 0.55) / 0.45) > 0.01,
+                           faceActive: phoneBig719 && !t.isMV914,
+                           intensity: CGFloat(Self.smooth((cp - 0.55) / 0.45)))
                 .frame(width: r.width, height: (phoneBig719 || book) ? r.height : (big653 ? r.width : r.height))   // 1019 有声书方封面用实高   // 749 手机飞行封面落点正方形
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 .mask {

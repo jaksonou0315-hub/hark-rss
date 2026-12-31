@@ -854,6 +854,15 @@ extension FSyncDomains890C {
         // x-emby-token/refresh_token 等），路径令牌段一并脱敏
         guard var c = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { return nil }
+        // 1050 网盘签名图（query 带秘密参数、非媒体服务器图）发布置空：
+        // 剥签名后的地址到另一台必死且被冻结；置空后接收端无图触发
+        // 海报自愈（重列本机目录拿新地址），不冻结坏 URL。TMDB 图无秘密
+        // 参数不受影响；媒体服务器图走下方占位 host + 本机 token 还原。
+        let isMediaServerArt1050 = url.path.contains("/Items/") && url.path.contains("/Images/")
+        if !isMediaServerArt1050,
+           (c.queryItems ?? []).contains(where: { SyncDrive.isSecretQueryName($0.name) }) {
+            return nil
+        }
         c.user = nil
         c.password = nil
         c.fragment = nil

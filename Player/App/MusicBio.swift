@@ -286,10 +286,13 @@ private struct BioFullSheet: View {
     }
 }
 
-/// 歌手页底部「关于」卡；没有简介整块不显示
+/// 歌手页底部「关于」卡；页内没有简介整块不显示（锁定版式不变）。
+/// 1053 H2：i 钮 sheet 传 showEmpty1053=true——查无简介时显「暂无歌手简介」
+/// + 出生/流派 facts 独立呈现，不再空白 sheet、facts 不被简介缺失吞掉。
 struct ArtistAboutCard: View {
     var name: String
     var ink806: Color? = nil   // 806 歌手页按背景明暗显式传墨色
+    var showEmpty1053 = false   // 1053 只 i 钮 sheet 传 true；页内底部卡保持查无即隐藏
     @State private var r: MusicBioResult?
     @State private var full = false
     @State private var retry933 = 0
@@ -308,22 +311,26 @@ struct ArtistAboutCard: View {
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 16)
-            }
-            if let t = r?.text {
+            } else if let t = r?.text, !t.trimmed.isEmpty {
                 let f = MusicBio.facts(name)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("关于").musicSubSection597().padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 12)   // 606 .sec
+                    // 1048 关于卡按预览定版：题 24 bold、扁平半透明卡（墨色 10%，深底即白 10%）无玻璃边
+                    Text("关于").font(.system(size: 24, weight: .bold)).foregroundStyle(ink738)
+                        .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 12)
                     VStack(alignment: .leading, spacing: 12) {
                         Button { full = true } label: {
-                            Text(t).font(.system(size: 15)).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
+                            Text(t).font(.system(size: 15)).lineSpacing(8).lineLimit(4).multilineTextAlignment(.leading)   // 1048 行高 23
+                                .foregroundStyle(ink738)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .overlay(alignment: .bottomTrailing) {
-                                    Text("更多").font(.system(size: 15, weight: .semibold)).foregroundStyle(ink738)
-                                        .padding(.leading, 18)
-                                        .background(LinearGradient(colors: [.clear, scheme738 == .dark ? Color(white: 0.12) : Color(white: 0.88)], startPoint: .leading, endPoint: UnitPoint(x: 0.3, y: 0.5)))
-                                }
                         }
                         .buttonStyle(.plain)
+                        // 1048 更多右下独立一行，不压字、无黑块遮罩
+                        HStack { Spacer()
+                            Button { full = true } label: {
+                                Text("更多 ›").font(.system(size: 14, weight: .bold)).foregroundStyle(ink738)
+                            }
+                            .buttonStyle(.plain)
+                        }
                         if f.born != nil || f.genres != nil {
                             Divider().overlay(ink738.opacity(0.1))
                             HStack(alignment: .top) {
@@ -332,13 +339,38 @@ struct ArtistAboutCard: View {
                             }
                         }
                     }
-                    .padding(16)
-                    .background { MusicGlassSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), tint: ink738.opacity(0.06), clear: true, rim: false) }   // 606 .list 同款
+                    .padding(18)
+                    .artistCard1051()   // 1051 关于卡同分区卡口径白10%圆角26描边
                     .padding(.horizontal, 16)
                     Text("来源：" + ([r?.source].compactMap { $0 } + (f.born != nil || f.genres != nil ? ["MusicBrainz"] : [])).joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(ink738.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
                 }
                 .sheet(isPresented: $full) { BioFullSheet(title: ArtistAlias.display(name), text: t, source: r?.source).sheetSize623(.fixed, corner787: 38) }
+            } else if showEmpty1053 {
+                // 1053 H2 查无简介（非加载/非失败）：同关于卡口径显暂无 + facts，不空白
+                let f = MusicBio.facts(name)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("关于").font(.system(size: 24, weight: .bold)).foregroundStyle(ink738)
+                        .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 12)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("暂无歌手简介").font(.system(size: 15)).foregroundStyle(ink738.opacity(0.75))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if f.born != nil || f.genres != nil {
+                            Divider().overlay(ink738.opacity(0.1))
+                            HStack(alignment: .top) {
+                                if let b = f.born { fact("出生", b) }
+                                if let g = f.genres { fact("流派", g) }
+                            }
+                        }
+                    }
+                    .padding(18)
+                    .artistCard1051()
+                    .padding(.horizontal, 16)
+                    if f.born != nil || f.genres != nil {
+                        Text("来源：MusicBrainz")
+                            .font(.system(size: 11)).foregroundStyle(ink738.opacity(0.45)).padding(.horizontal, 20).padding(.top, 8)
+                    }
+                }
             }
         }
         .task(id: "\(name)|\(retry933)") { r = await MusicBio.artist(name, force933: retry933 > 0) }
@@ -346,7 +378,7 @@ struct ArtistAboutCard: View {
     private func fact(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(k).font(.system(size: 12)).foregroundStyle(ink738.opacity(0.5))
-            Text(v).font(.system(size: 15, weight: .medium))
+            Text(v).font(.system(size: 16, weight: .bold)).foregroundStyle(ink738)   // 1048 值 16 bold
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

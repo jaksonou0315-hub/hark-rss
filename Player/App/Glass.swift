@@ -363,7 +363,7 @@ final class PosterCache {
     static let shared = PosterCache()
     /// a 640 px poster is ~1 MB decoded; 300 of them keeps two or three screens of a wall without eating an iPhone's RAM
     private let mem: NSCache<NSURL, UIImage> = { let c = NSCache<NSURL, UIImage>(); c.countLimit = 300; c.totalCostLimit = 256 << 20; return c }()
-    private var inflight: [URL: Task<UIImage?, Never>] = [:]
+    private var inflight: [URL: (task: Task<UIImage?, Never>, attempts: Int)] = [:]   // 1050 记首建者 attempts，等待者要求更高时补试
     /// disk decodes shared by every card asking for the same file; cancelled when no card is waiting any more
     private var decoding: [URL: (task: Task<UIImage?, Never>, waiters: Int)] = [:]
     private var prefetchGen = 0
@@ -569,7 +569,7 @@ final class PosterCache {
     /// 1023 M19 并发合并表：precache（Library 直调 fetch）与屏上 load() 同图
     /// 只发一份网络请求。原先 precache 绕过 load 的 inflight，同图并发双下。
     nonisolated private static let fetchLock1023 = NSLock()
-    nonisolated(unsafe) private static var fetchInflight1023: [String: Task<UIImage?, Never>] = [:]
+    nonisolated(unsafe) private static var fetchInflight1023: [String: (task: Task<UIImage?, Never>, attempts: Int)] = [:]   // 1050 同上
 
     /// Network fetch → display-size image; the validated file goes to disk. Never touches the memory cache.
     /// 1023：本地假 URL / 非 http(s) 只读磁盘（durable 自恢复），绝不 DNS；
@@ -582,19 +582,26 @@ final class PosterCache {
         if let hit = readDisk(u) { return hit }
         let key = canonical1023(u).absoluteString
         fetchLock1023.lock()
-        if let t = fetchInflight1023[key] {
+        if let e = fetchInflight1023[key] {
             fetchLock1023.unlock()
-            return await t.value
+            let img = await e.task.value
+            if img != nil || e.attempts >= attempts || Task.isCancelled { return img }
+            // 1050 首建者 attempts 更低（如类型卡 fast=1/2 先建）：等待者要求
+            // 更高时不被毒化，共享下载失败后按自己的 attempts 补试一轮。
+            fetchLock1023.lock()
+            if fetchInflight1023[key]?.task == e.task { fetchInflight1023[key] = nil }
+            fetchLock1023.unlock()
+            return await fetch(u, attempts: attempts, background: background)
         }
         // detached：任一等待者取消不连带取消共享下载（图落盘后其他格子直接用）
         let t = Task.detached(priority: background ? .utility : .userInitiated) {
             await fetchOnce1023(u, attempts: attempts, background: background)
         }
-        fetchInflight1023[key] = t
+        fetchInflight1023[key] = (t, attempts)
         fetchLock1023.unlock()
         let img = await t.value
         fetchLock1023.lock()
-        if fetchInflight1023[key] == t { fetchInflight1023[key] = nil }
+        if fetchInflight1023[key]?.task == t { fetchInflight1023[key] = nil }
         fetchLock1023.unlock()
         return img
     }
@@ -686,11 +693,22 @@ final class PosterCache {
         // 恢复靠重扫 LocalNFO.store 从源文件重取，不靠 DNS 重试假域名。
         if Self.isLocalFake1023(u) || !["http", "https"].contains((u.scheme ?? "").lowercased()) { return nil }
         let k = Self.canonical1023(u)
-        if let t = inflight[k] { return await t.value }
+        if let e = inflight[k] {
+            let img = await e.task.value
+            if img != nil || e.attempts >= attempts1040 || Task.isCancelled {
+                if let img { remember(img, u) }
+                return img
+            }
+            // 1050 同 fetch：低 attempts 首建者失败后，高要求等待者补试
+            if inflight[k]?.task == e.task { inflight[k] = nil }
+            return await load(u, attempts1040: attempts1040)
+        }
         let t = Task.detached(priority: .userInitiated) { await PosterCache.fetch(u, attempts: attempts1040) }
-        inflight[k] = t
+        inflight[k] = (t, attempts1040)
         let img = await t.value
-        inflight[k] = nil
+        // 1053 M5 只清自己建的那条：等待者可能已清掉本条并新建补试任务，
+        // 无条件清表会把新任务的 inflight 抹掉，后来者重复发请求。
+        if inflight[k]?.task == t { inflight[k] = nil }
         if let img { remember(img, u) }
         return img
     }
