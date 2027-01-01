@@ -40,20 +40,21 @@ actor ArtistBackgroundProvider1051 {
     }()
     private var inflight: [String: Task<ArtistAssets1051?, Never>] = [:]
 
-    private nonisolated func key(_ source: String, _ cg: CGImage) -> String {
-        "1056|" + source + "|" + ArtworkFingerprint.of(cg)   // 1056 底色/压暗公式变，旧缓存作废
+    private nonisolated func key(_ source: String, _ cg: CGImage, solid1065: Bool = false) -> String {
+        // 1056 底色/压暗公式变，旧缓存作废；1065 iPad 纯色版单独键（无模糊图）
+        (solid1065 ? "1065solid|" : "1056|") + source + "|" + ArtworkFingerprint.of(cg)
     }
-    nonisolated func cachedAssets(for source: String) -> ArtistAssets1051? {
+    nonisolated func cachedAssets(for source: String, solid1065: Bool = false) -> ArtistAssets1051? {
         guard let cg = ArtworkManager.cached(source, .thumb)?.cgImage else { return nil }
-        return cache.object(forKey: key(source, cg) as NSString)?.assets
+        return cache.object(forKey: key(source, cg, solid1065: solid1065) as NSString)?.assets
     }
-    func assets(for source: String) async -> ArtistAssets1051? {
+    func assets(for source: String, solid1065: Bool = false) async -> ArtistAssets1051? {
         guard let img = await ArtworkManager.shared.image(source, .thumb),
               let cg = img.cgImage, !Task.isCancelled else { return nil }
-        let k = key(source, cg)
+        let k = key(source, cg, solid1065: solid1065)
         if let hit = cache.object(forKey: k as NSString) { return hit.assets }
         if let running = inflight[k] { return await running.value }
-        let task = Task.detached(priority: .utility) { Self.compute(img) }
+        let task = Task.detached(priority: .utility) { Self.compute(img, solid1065: solid1065) }
         inflight[k] = task
         let result = await task.value
         inflight[k] = nil
@@ -65,7 +66,7 @@ actor ArtistBackgroundProvider1051 {
     }
 
     /// 边缘取色 + HSV 压亮度 + 缩图大模糊。nonisolated，只在 detached 跑。
-    private nonisolated static func compute(_ image: UIImage) -> ArtistAssets1051? {
+    private nonisolated static func compute(_ image: UIImage, solid1065: Bool = false) -> ArtistAssets1051? {
         guard let edge = edgeAverage1051(image) else { return nil }
         var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
         edge.getHue(&h, saturation: &s, brightness: &v, alpha: &a)
@@ -83,8 +84,9 @@ actor ArtistBackgroundProvider1051 {
         // IU v≈0.46 压约 0.01，贝多芬 v≈0.55 压约 0.06），浅图不再把
         // 复合背景抬成浅灰。压暗在预模糊图上一次做完，滚动零实时滤镜。
         let darken1056 = min(max((v - 0.44) * 0.55, 0), 0.32)
+        // 1065 iPad 纯色底：只读边缘色，不生成模糊图
         return ArtistAssets1051(red: Double(r), green: Double(g), blue: Double(b),
-                                blurred: blurredCopy1051(image, darken: Float(darken1056)))
+                                blurred: solid1065 ? nil : blurredCopy1051(image, darken: Float(darken1056)))
     }
 
     /// 左右 12% + 顶边 10%，上部 69% 行（60×75 网格：左右各 7 列、顶 7 行、行 0..<52）。
@@ -204,6 +206,7 @@ actor ArtistBackgroundProvider1051 {
 /// 固定铺满不随内容滚动，无分割线。渐深只在背景层，不压头图本体。
 struct ArtistSeamlessBackground1051: ViewModifier {
     let artworkSource: String?
+    var solid1065 = false   // 1065 iPad：纯边缘色底，无模糊层无渐深（手机默认关不变）
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var assets: ArtistAssets1051?
     @State private var backgroundID = 0
@@ -234,9 +237,9 @@ struct ArtistSeamlessBackground1051: ViewModifier {
                     return
                 }
                 let provider = ArtistBackgroundProvider1051.shared
-                let cached = provider.cachedAssets(for: source)
+                let cached = provider.cachedAssets(for: source, solid1065: solid1065)
                 let loaded: ArtistAssets1051?
-                if let cached { loaded = cached } else { loaded = await provider.assets(for: source) }
+                if let cached { loaded = cached } else { loaded = await provider.assets(for: source, solid1065: solid1065) }
                 guard !Task.isCancelled else { return }
                 guard let loaded else {
                     assets = nil; backgroundID += 1
@@ -255,7 +258,7 @@ struct ArtistSeamlessBackground1051: ViewModifier {
     private func layer(_ p: ArtistAssets1051, size: CGSize) -> some View {
         ZStack {
             p.base
-            if let img = p.blurred {
+            if !solid1065, let img = p.blurred {
                 Image(decorative: img, scale: 1)
                     .resizable().scaledToFill()
                     .frame(width: size.width, height: size.height)
@@ -263,10 +266,12 @@ struct ArtistSeamlessBackground1051: ViewModifier {
             }
             // 1056 向下渐深：名字/卡片区往下逐段沉下去，下半页不再整片平灰；
             // 顶部为零，头图淡出区背景仍是同图模糊色，不制造新交界。
-            LinearGradient(stops: [.init(color: .clear, location: 0),
-                                   .init(color: .black.opacity(0.10), location: 0.45),
-                                   .init(color: .black.opacity(0.38), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
+            if !solid1065 {
+                LinearGradient(stops: [.init(color: .clear, location: 0),
+                                       .init(color: .black.opacity(0.22), location: 0.45),   // 1064 中段渐深加深，暗边白中心图名字区不发灰
+                                       .init(color: .black.opacity(0.38), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
@@ -274,8 +279,8 @@ struct ArtistSeamlessBackground1051: ViewModifier {
 }
 
 extension View {
-    func artistSeamlessBackground1051(_ source: String?) -> some View {
-        modifier(ArtistSeamlessBackground1051(artworkSource: source))
+    func artistSeamlessBackground1051(_ source: String?, solid1065: Bool = false) -> some View {
+        modifier(ArtistSeamlessBackground1051(artworkSource: source, solid1065: solid1065))
     }
 
     /// 1051 分区卡：白 10% 底、圆角 26、白 14% 描边 1（不加 padding，调用方内边距不变）

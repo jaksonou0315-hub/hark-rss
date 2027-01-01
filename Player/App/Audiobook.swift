@@ -1348,8 +1348,9 @@ struct AudiobookNowPlayingView: View {
 
     /// 1058 当前封面400版配色：已取色用状态、未取到先查缓存、都没有青绿兜底（换书交叉淡入在 loadPalette1058）
     private func look1058(cover: String?) -> Book400Look1058 {
-        let pal: AlbumPalette? = paletteKey1058 == (cover ?? "") ? palette1058
-            : AlbumPaletteStore.cached(cover)
+        // 1064 状态色缺失时读后来进缓存的色，不被首取失败钉死
+        let pal: AlbumPalette? = (paletteKey1058 == (cover ?? "") ? palette1058 : nil)
+            ?? AlbumPaletteStore.cached(cover)
         return Book400Look1058.make(pal)
     }
 
@@ -1370,6 +1371,8 @@ struct AudiobookNowPlayingView: View {
             if let pal { AlbumPaletteStore.put(pal, k) }
         }
         if Task.isCancelled { return }
+        // 1064 取色失败不写 key：封面晚到/换章重跑还能再取，不整本兜底色
+        guard pal != nil else { return }
         withAnimation(.easeInOut(duration: reduceMotion ? 0.25 : 0.45)) {
             palette1058 = pal
             paletteKey1058 = k
@@ -1382,8 +1385,10 @@ struct AudiobookNowPlayingView: View {
                                              dur: Double, cover: String?) -> some View {
         let look = look1058(cover: cover)
         let win = Device.windowSize
-        // 封面公式：min(屏宽×0.56, 屏高-610, 360)，440屏=246；极短屏下限140防封面消失（靠滚动兜底）
-        let coverSide = max(140, min(win.width * 0.56, win.height - 610, 360)).rounded(.down)
+        // 封面公式：min(屏宽×0.56, 屏高-650, 360)，440屏=246；极短屏下限140防封面消失（靠滚动兜底）
+        // 1064 一屏预算少算约40（顶栏/安全区/音量行）：610→650，
+        // 非 Max 机型音量行不再沉到屏外靠滚动；440×956 仍宽封顶246不变。
+        let coverSide = max(140, min(win.width * 0.56, win.height - 650, 360)).rounded(.down)
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
                 Capsule().fill(Color.white.opacity(0.35)).frame(width: 40, height: 5)
@@ -1392,9 +1397,10 @@ struct AudiobookNowPlayingView: View {
                 topBar4001058(t, book: book)
                     .padding(.top, 10)
                 if inlineText, let t {
-                    // 文字稿占封面+标题同高（封面+160），一屏预算与封面态一致、控件仍钉底
+                    // 1064 文字稿与封面态同槽高（封面+138，含标题块），
+                    // 切态下半控件不下移跳位、一屏不转滚动
                     inlinePanel(t, dark1058: true)
-                        .frame(height: coverSide + 160)
+                        .frame(height: coverSide + 138)
                         .padding(.top, 18)
                         .transition(.opacity)
                     Spacer(minLength: 10)
@@ -1468,7 +1474,7 @@ struct AudiobookNowPlayingView: View {
                            startPoint: .top, endPoint: .bottom)
             RadialGradient(colors: [look.glow.opacity(0.38), Color.clear],
                            center: .top, startRadius: 0, endRadius: max(width, 1) * 0.9)
-            LinearGradient(colors: [Color(red: 0.02, green: 0.03, blue: 0.10).opacity(0.10),
+            LinearGradient(colors: [Color(red: 0.02, green: 0.03, blue: 0.10).opacity(0.28),   // 1064 亮封面顶部白图标/文字对比
                                     Color(red: 0.02, green: 0.03, blue: 0.10).opacity(0.78)],
                            startPoint: .top, endPoint: .bottom)
         }

@@ -455,13 +455,13 @@ struct AlbumTrackRow: View {
             if !sel {
                 TrackMenu550Button(track: track) {
                     Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(ink739.opacity(0.55))   // 739
-                        .frame(width: 32, height: 36).contentShape(Rectangle())
+                        .frame(width: 32, height: height == 45 ? 32 : 36).contentShape(Rectangle())   // 1064 iPad行45真高
                 }
                 .accessibilityLabel("更多").hit44(4)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 6)   // 627 .track-row 内边距 6/14
-        .frame(minHeight: 48)   // 627 .track-row min-height 48（原约 60）
+        .padding(.horizontal, 14).padding(.vertical, height == 45 ? 4 : 6)   // 627 内边距6/14；1064 iPad档4使行高真45
+        .frame(minHeight: height ?? 48)   // 627 min-height 48；1062 iPad 专辑页传45，余不变
         .lockedContextMenu { if !sel { TrackMenu(tracks: [track], onSelect: select?.begin) } }
     }
 

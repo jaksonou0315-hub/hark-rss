@@ -204,6 +204,7 @@ struct RelatedArtistsRow: View {
     let name: String
     /// 这一页自己的转场排名（带页面实例标记，栈里同一位歌手出现两次也不会重复登记来源）
     let row: String
+    var inset1063: CGFloat = 16   // 1063 iPad 整宽边距32（默认16手机不变）
     @State private var list: [String] = []
 
     var body: some View {
@@ -211,7 +212,7 @@ struct RelatedArtistsRow: View {
             if !list.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("相关艺人").musicSubSection597().frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 12)   // 606 .sec
+                        .padding(.horizontal, inset1063).padding(.top, 26).padding(.bottom, 12)   // 606 .sec
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack(alignment: .top, spacing: 16) {
                             ForEach(list, id: \.self) { n in
@@ -226,7 +227,7 @@ struct RelatedArtistsRow: View {
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, inset1063)
                     }
                 }
                 .transition(.opacity.combined(with: .offset(y: MusicMotion.rise)))
@@ -248,6 +249,7 @@ struct RelatedArtistsRow: View {
 /// 匹配到的名字写法（只展示，不能输入）
 struct ArtistSpellingsBlock: View {
     let names: [String]
+    var inset1063: CGFloat = 16
     @Environment(\.colorScheme) private var scheme738   // 738 歌手页浅底黑字
     var body: some View {
         // 606 名字写法：题 16/700 上距 26 下距 12，正文 13 行高 1.6 白 55%
@@ -258,6 +260,6 @@ struct ArtistSpellingsBlock: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.top, 26)
+        .padding(.horizontal, inset1063).padding(.top, 26)
     }
 }

@@ -1473,9 +1473,10 @@ struct LogoImage<Fallback: View>: View {
             }
             if !Task.isCancelled {
                 failed1023 = true
-                // 1053 M1 非 TMDB logo 死图（签名过期/local 盘缺）报自愈
-                if let healItemID1053, !LibraryStore.isTMDBArt1050(url) {
-                    LibraryStore.shared.requestPosterHeal1050(healItemID1053)
+                // 1064 logo 全链真失败一律报恢复（含 TMDB logo，原只报
+                // 非 TMDB 且不带 confirmedDead，TMDB 死 logo 永不恢复）
+                if let healItemID1053 {
+                    LibraryStore.shared.requestPosterHeal1050(healItemID1053, confirmedDead1055: true)
                 }
             }
         }

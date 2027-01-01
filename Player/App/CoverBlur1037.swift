@@ -118,18 +118,6 @@ final class FaceBlurStartCache1037: @unchecked Sendable {
         return v
     }
 
-    /// 1053 M14 预取：邻歌封面缩略图 + 人脸起点提前算好，
-    /// 横滑切过去时起点同步命中，模糊带不异步下移。
-    func prefetch(cover: String) async {
-        guard !cover.isEmpty else { return }
-        var img = ArtworkManager.cached(cover, .thumb)
-        if img == nil { img = await ArtworkManager.shared.image(cover, .thumb) }
-        guard let img else { return }
-        let k = Self.key(cover: cover, image: img)
-        if cached(key: k) != nil { return }
-        _ = await chin(for: img, key: k)
-    }
-
     /// 返回 nil = 检测失败（无 cgImage / Vision 抛错），调用方不缓存。
     private static func detect(_ image: UIImage) async -> FaceChin1037? {
         guard let cg = image.cgImage else { return nil }
@@ -195,6 +183,7 @@ struct CoverBlurB1037: View {
     var hazeOpacityOverride1056: Double? = nil
     /// 1056 歌手页高清图拿不到时退回原图地址（同 MusicCoverFill fallback 口径）
     var fallback1056: String? = nil
+    var steps1064: Int? = nil   // 1064 iPad 大头图降层数减逐帧 blur 合成
 
     private var band1056: CGFloat { bandOverride1056 ?? CoverBlur1037.band }
     private var radius1056: CGFloat { radiusOverride1056 ?? CoverBlur1037.maxRadius }
@@ -217,7 +206,7 @@ struct CoverBlurB1037: View {
          visible: Bool = true, intensity: CGFloat = 1, motionTrack: MusicTrack? = nil,
          bandOverride1056: CGFloat? = nil, radiusOverride1056: CGFloat? = nil,
          hazeRadiusOverride1056: CGFloat? = nil, hazeOpacityOverride1056: Double? = nil,
-         fallback1056: String? = nil) {
+         fallback1056: String? = nil, steps1064: Int? = nil) {
         self.cover = cover
         self.size = size
         self.blurActive = blurActive
@@ -230,6 +219,7 @@ struct CoverBlurB1037: View {
         self.hazeRadiusOverride1056 = hazeRadiusOverride1056
         self.hazeOpacityOverride1056 = hazeOpacityOverride1056
         self.fallback1056 = fallback1056
+        self.steps1064 = steps1064
         _imgState = State(initialValue: Self.initialState(cover, fallback: fallback1056))
     }
 
@@ -311,7 +301,7 @@ struct CoverBlurB1037: View {
 
     @ViewBuilder private func blurLayers(_ img: UIImage, start: CGFloat) -> some View {
         let end = min(1, start + band1056)
-        let n = CoverBlur1037.steps
+        let n = steps1064 ?? CoverBlur1037.steps   // 1064
         ForEach(1...n, id: \.self) { i in
             let a = start + (end - start) * CGFloat(i - 1) / CGFloat(n)
             let b = start + (end - start) * CGFloat(i) / CGFloat(n)

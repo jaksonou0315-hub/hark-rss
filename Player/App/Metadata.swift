@@ -238,12 +238,14 @@ enum TMDB {
     }
 
     /// 1.23.47：候选打分 + 剧集结构核对 + 豆瓣 / Bangumi 换词。没把握的返回 .pending（前 3 个候选）。
-    static func search(title: String, year: Int?, tv: Bool, hint: MatchHint) async -> MatchOutcome {
+    static func search(title: String, year: Int?, tv: Bool, hint: MatchHint, fresh1064: Bool = false) async -> MatchOutcome {
         let key = "v2|" + TMDBCache.searchKey(title, year, tv) + hint.tag
-        if let hit = TMDBCache.shared.match(key) { return .match(hit) }
+        // 1064 海报恢复重新刮削绕 30 天匹配缓存：缓存里正是已死旧图时，
+        // 不绕过就永远拿回同一死地址。fresh 只用于恢复链，普通匹配不变。
+        if !fresh1064, let hit = TMDBCache.shared.match(key) { return .match(hit) }
         // 1023 匹配缓存过期（30 天，见 TMDBCache）：重搜刷新 poster/backdrop 等字段；
         // 重搜无果/待确认/断网时沿用旧匹配并延后 7 天再试，不把已匹配的片打回未匹配。
-        let stale1023 = TMDBCache.shared.staleMatch(key)
+        let stale1023 = fresh1064 ? nil : TMDBCache.shared.staleMatch(key)   // 1064 fresh 不沿用旧死图兜底
         var queries = queryVariants(title)
         if queries.isEmpty { queries = [title] }
         var pool: [Int: MatchCandidate] = [:]          // key: id * 2 + (tv ? 1 : 0)
@@ -546,16 +548,18 @@ extension TMDB {
                        collectionPoster: c?.str("poster_path").flatMap { URL(string: imageBase + "w500" + $0) })
     }
 
-    static func details(id: Int, tv: Bool) async -> TMDBDetails? {
+    static func details(id: Int, tv: Bool, fresh1064: Bool = false) async -> TMDBDetails? {
         guard id > 0 else { return nil }
         let key = "\(tv ? "tv" : "movie")-\(id)"
-        if let c = cached(key) { return c }
+        // 1064 海报恢复绕 30 天详情缓存真拉新图；拉取失败也不回旧缓存
+        // （旧缓存正是死图来源），返回 nil 让恢复链判失败进冷却重试。
+        if !fresh1064, let c = cached(key) { return c }
         let lang = AppSettings.shared.tmdbLanguage
         let short = String(lang.prefix(2))
         guard let r = request("/\(tv ? "tv" : "movie")/\(id)",
                               ["append_to_response": tv ? "aggregate_credits,images,content_ratings,recommendations,similar,keywords" : "credits,images,release_dates,recommendations,similar,keywords",
                                "include_image_language": "\(short),en,null"]),
-              let o = try? await HTTP.json(r) else { return cachedStale1023(key) }   // 1023
+              let o = try? await HTTP.json(r) else { return fresh1064 ? nil : cachedStale1023(key) }   // 1023；1064 fresh 不回旧死图
         let rawDate = o.str(tv ? "first_air_date" : "release_date") ?? ""
         var date: String?
         let parts = rawDate.split(separator: "-").compactMap { Int($0) }

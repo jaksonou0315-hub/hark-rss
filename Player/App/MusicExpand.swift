@@ -666,8 +666,12 @@ private struct MusicExpandStage: View {
             // 落点上报可能还是旧方卡尺寸，猜错时飞行封面整段带玻璃框+高光边（用户视频）
             let phoneBig719 = NowPlayingChrome.bigPoster654(width: size.width, height: size.height,
                                                             isRadio: radio, isBook: book)
+            // 1060 iPad 竖屏大海报飞行同口径：regular 竖向非电台非有声书非 MV，落点方图贴顶、
+            // 全程无玻璃框/高光边、五段渐隐+⑤压暗同落定 morphCover（1061 避脸模糊已去）；横屏/分屏/手机不变
+            let padBig1060 = Device.isPad && hSize1022 == .regular && size.width >= 700 && size.width <= size.height
+                && !radio && !book && !t.isMV914
             let to: CGRect = {
-                if phoneBig719 { return CGRect(x: 0, y: 0, width: size.width, height: size.width) }   // 749 飞行落点屏顶 y=0 正方形，状态栏压封面上、顶部无模糊
+                if phoneBig719 || padBig1060 { return CGRect(x: 0, y: 0, width: size.width, height: size.width) }   // 749/1060 飞行落点屏顶 y=0 正方形
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
                 // 889 飞行落点兜底（coverTarget 未上报时）与播放页 singleCover889 同口径按可用高压缩，
                 // 横屏半屏不再落到旧 451 大卡再跳回 340；有声书分支不动，手机大海报已在上面分支返回。
@@ -707,7 +711,7 @@ private struct MusicExpandStage: View {
             }()
             let r = Self.lerp(from, to, radio ? 0 : cp)
             // 654 音乐大封面区落点圆角0、76%后渐隐；1019有声书方封面圆角4/6、无渐隐
-            let big653 = phoneBig719 || (!book && NowPlayingChrome.bigPosterZone654(to))
+            let big653 = phoneBig719 || padBig1060 || (!book && NowPlayingChrome.bigPosterZone654(to))   // 1060 无玻璃框/圆角0
             let corner: CGFloat = book
                 ? 6 + ((padRegular1022 ? 6 : 4) - 6) * cp
                 : 6 + ((big653 ? 0 : (small ? 8 : NowPlayingChrome.corner)) - 6) * cp
@@ -716,20 +720,18 @@ private struct MusicExpandStage: View {
                 // ①③承担），飞行封面同步删 blur26 层；mask 改与落定 morphCover
                 // 同五段剖面（0.72 全显→0.82/0.90/0.96 渐隐→1 透明），
                 // 落定瞬间下沿剖面不跳变。749 几何 (0,0,W,W) 不动。
-            // 1053 M13：飞行封面与落定 morphCover 用同一组件，避脸模糊随
-            // 展开进度后段渐入（intensity 0→1），落定不再突然变糊；收起反向。
-            // 起点飞行期就按本封面算/查缓存（faceActive 只大海报非 MV，M17），
-            // 落定 morphCover 同键同步命中。非大海报/有声书/MV 只清晰底。
+            // 1061 飞行封面同落定 morphCover 去掉避脸模糊，只清晰底，
+            // 落定剖面只靠外层五段渐隐 mask，不再变糊。
             CoverBlurB1037(cover: ex.cover(for: t),
                            size: CGSize(width: r.width,
-                                        height: (phoneBig719 || book) ? r.height : (big653 ? r.width : r.height)),
-                           blurActive: phoneBig719 && !t.isMV914 && Self.smooth((cp - 0.55) / 0.45) > 0.01,
-                           faceActive: phoneBig719 && !t.isMV914,
-                           intensity: CGFloat(Self.smooth((cp - 0.55) / 0.45)))
-                .frame(width: r.width, height: (phoneBig719 || book) ? r.height : (big653 ? r.width : r.height))   // 1019 有声书方封面用实高   // 749 手机飞行封面落点正方形
+                                        height: (phoneBig719 || padBig1060 || book) ? r.height : (big653 ? r.width : r.height)),
+                           blurActive: false,
+                           faceActive: false,
+                           motionTrack: book ? nil : t)   // 1064 飞行同落定动态封面，落定不跳图
+                .frame(width: r.width, height: (phoneBig719 || padBig1060 || book) ? r.height : (big653 ? r.width : r.height))   // 1019 有声书方封面用实高   // 749/1060 飞行封面落点正方形
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 .mask {
-                    LinearGradient(stops: phoneBig719
+                    LinearGradient(stops: phoneBig719 || padBig1060
                                    ? [.init(color: .white, location: 0),
                                       .init(color: .white, location: 0.72),   // 795 五段同 morphCover 落定剖面
                                       .init(color: .white.opacity(0.8), location: 0.82),
@@ -764,11 +766,11 @@ private struct MusicExpandStage: View {
                     }
                 }
                 .shadow(color: .black.opacity(big653 ? 0 : (book ? 0.2 : 0.25) * Double(cp)), radius: big653 ? 0 : (book ? 14 : 18) * cp, y: big653 ? 0 : 8 * cp)   // 719 大海报过渡全程无影无边；1019有声书落定阴影黑20%r14y8
-                .position(x: r.midX, y: (phoneBig719 || book) ? r.midY : (big653 ? r.minY + r.width / 2 : r.midY))
+                .position(x: r.midX, y: (phoneBig719 || padBig1060 || book) ? r.midY : (big653 ? r.minY + r.width / 2 : r.midY))
                 // 795 High5：⑤ 歌词区压暗随飞行进度 cp 淡入（数值/位置同
                 // morphCover ⑤：r*0.9 透明→r*1.6 黑0.28→底黑0.35，r=W/H），
                 // cp=1 与落定 ⑤ 重合交接，展开途中下半不再突然变暗。
-                if phoneBig719 {
+                if phoneBig719 || padBig1060 {   // 1060 ⑤ 压暗随飞行淡入同落定
                     let r795 = size.width / max(size.height, 1)
                     LinearGradient(stops: [
                         .init(color: .clear, location: 0),

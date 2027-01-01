@@ -3190,6 +3190,7 @@ struct LyricsPane: View {
     var big = false
     /// 654 播放页下半歌词：30 heavy、当前句居中靠左逐字填白、远句越淡越虚、上下渐隐
     var full654 = false
+    var plain1060 = false   // 1060 iPad竖屏大海报歌词空态按钮平面去玻璃（其余恒 false）
     var onActivity: (() -> Void)? = nil
     /// 1.23.151 点空白处（或没时间轴的歌词行）回调，用于全屏播放页切回封面卡
     var onBlank: (() -> Void)? = nil
@@ -3213,8 +3214,18 @@ struct LyricsPane: View {
                     if !player.lyricsLoading {
                         Text("默认只用和歌曲同名的 .lrc / .ttml 或文件内嵌歌词。").font(.system(size: 12)).foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center).padding(.horizontal, 40)
-                        Button { player.searchLyricsOnline() } label: { Label("在线搜索歌词", systemImage: "magnifyingglass") }
-                            .glassButton().padding(.top, 4)
+                        if plain1060 {
+                            Button { player.searchLyricsOnline() } label: {
+                                Label("在线搜索歌词", systemImage: "magnifyingglass")
+                                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                                    .padding(.horizontal, 18).frame(height: 44)
+                                    .background(Capsule().fill(.white.opacity(0.18)))
+                            }
+                            .buttonStyle(PressFade()).padding(.top, 4)
+                        } else {
+                            Button { player.searchLyricsOnline() } label: { Label("在线搜索歌词", systemImage: "magnifyingglass") }
+                                .glassButton().padding(.top, 4)
+                        }
                     }
                     Spacer()
                 }

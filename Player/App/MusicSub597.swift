@@ -284,6 +284,7 @@ struct MusicSubTrackRow597: View {
     var pinkHeart630 = false   // 630 仅收藏页 .fav-heart 粉 #ff6b8b（用户确认，其他音乐页不带粉）
     var playingTitle649 = false   // 649 最近播放正在播放行歌名提亮白/700（封面动画保留，其余页原样）
     var ink806: Color? = nil   // 806 歌手页按背景明暗显式传墨色，不只靠 colorScheme 环境
+    var pad1063 = false   // 1063 iPad 歌手页排行行：封面52/歌名16/副题13（默认关，手机不变）
     var action: () -> Void
     @ObservedObject private var player = MusicPlayer.shared
     @ObservedObject private var offline = MusicOffline.shared
@@ -301,18 +302,18 @@ struct MusicSubTrackRow597: View {
                 HStack(spacing: 12) {
                     if sel { MusicCheck(on: select?.picked == true, ink806: ink806) }
                     ZStack {
-                        MusicCover(cover: track.cover, size: 44, corner: 9)
+                        MusicCover(cover: track.cover, size: pad1063 ? 52 : 44, corner: 9)
                         if now {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(Color.black.opacity(0.45)).frame(width: 44, height: 44)
+                                .fill(Color.black.opacity(0.45)).frame(width: pad1063 ? 52 : 44, height: pad1063 ? 52 : 44)
                             MusicLGBars(playing: player.playing, color: .white)   // 781 封面黑罩上小柱保持白，不随白底翻黑
                         }
                     }
                     .musicCoverRim(9)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title).font(.system(size: 15, weight: playingTitle649 && now ? .bold : .semibold))
+                        Text(track.title).font(.system(size: pad1063 ? 16 : 15, weight: playingTitle649 && now ? .bold : .semibold))
                             .foregroundStyle(ink738).lineLimit(1).truncationMode(.tail)
-                        Text(subtitle).font(.system(size: 12))
+                        Text(subtitle).font(.system(size: pad1063 ? 13 : 12))
                             .foregroundStyle(sub738).lineLimit(1).truncationMode(.tail)
                     }
                     Spacer(minLength: 0)

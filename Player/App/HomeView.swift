@@ -344,13 +344,21 @@ struct PosterChain1023: View {
     private func healCooldownRetry1053() async {
         let ids = healIDs1053
         guard !ids.isEmpty else { return }
-        let wait1053 = ids.map { LibraryStore.shared.healCooldownRemaining1053($0) }.max() ?? 0
-        guard wait1053 > 0 else { return }
-        try? await Task.sleep(nanoseconds: UInt64((wait1053 + 2) * 1_000_000_000))
-        guard !Task.isCancelled, image == nil else { return }
-        healSent1050 = nil
-        healSentAt1053 = nil
-        requestHeal1050()
+        // 1064 停在当前页也重试：原任务启动时冷却还没记上（wait=0）
+        // 直接返回，失败后冷却过期永不重报。改循环等：冷却中睡到
+        // 过期、未进冷却每 30 秒复查，图上屏/视图消失即停。
+        while !Task.isCancelled, image == nil {
+            let wait1053 = ids.map { LibraryStore.shared.healCooldownRemaining1053($0) }.max() ?? 0
+            if wait1053 > 0 {
+                try? await Task.sleep(nanoseconds: UInt64((wait1053 + 2) * 1_000_000_000))
+                guard !Task.isCancelled, image == nil else { return }
+                healSent1050 = nil
+                healSentAt1053 = nil
+                requestHeal1050()
+            } else {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+            }
+        }
     }
 
     private func recordFail1040(_ u: URL) {
@@ -381,6 +389,9 @@ struct PosterChain1023: View {
                 // 兜底已上屏时后续轮次只重试主链，成功换回，不撤图不闪失败占位。
                 if !fallbackShown1040, await tryChain1040(fallback) {
                     fallbackShown1040 = true
+                    // 1064 主链（hero 横图/最近更新 backdrop）真失败、兜底
+                    // 竖图上屏也报恢复：原兜底成功就不报，横图永远死着。
+                    requestHeal1050()
                     continue
                 }
                 if Task.isCancelled { return }
@@ -440,12 +451,13 @@ struct PosterChain1023: View {
                     }
                 }
             }
-            if interim != nil { return }
+            if interim != nil { requestHeal1050(); return }   // 1064 hero 主图死、兜底上屏也进恢复
             if Task.isCancelled { return }
             phase1023 = 1
+            requestHeal1050()   // 1064 hero 全失败原漏报
             return
         }
-        if interim != nil { return }   // 兜底图已上屏，高优先图失败不撤图
+        if interim != nil { requestHeal1050(); return }   // 兜底图已上屏不撤图；1064 高优先死图仍报恢复
         if Task.isCancelled { return }
         phase1023 = 1
         requestHeal1050()
