@@ -1,3 +1,6 @@
+## 1.23.1076 (1261)
+1075编译修复（用户出包）：Audiobook.swift titleBlock4001058 两行 `book?.artist.flatMap`/`t?.artist.flatMap` 可选链把 flatMap 绑到非可选 String 的字符序列上（$0 为 Character 无 isEmpty）编译错误，加括号改 `(book?.artist).flatMap`/`(t?.artist).flatMap` 走 Optional.flatMap。只修编译不改布局颜色功能。改Audiobook/project.yml/VERSIONS.md。未真机验。
+
 ## 1.23.1075 (1260)
 修音乐播放页背景（叠1074，攒批不出包，用户截图：浅色封面背景洗灰白字不清、律动只有下半部分）。根因：无缝背景①③浅色模糊层上半无压暗（⑤只压下半）、②流动层mask下半才显且shader六光斑全在y0.58–0.90、流动层峰值上限0.68灰白字对比约2.2:1。修（手机+iPad，MV锁定页不动）：Seamless去②下半mask全屏铺满，③过渡层半透0.55顶部律动透出；新增自适应压暗罩scrim1075盖①②③（morphCover清晰封面在其上不压），按封面相对亮度（平均色与strip亮斑取大）等比降亮保色相饱和、目标相对亮度0.15白字对比约5.25:1，深色/饱和封面不罩，切歌0.35s平滑；流动层峰值封顶0.68→0.46（Seamless按strip收紧、非无缝路径iPad横屏/卡片态经fluidCeiling795 env同封顶，灰对比约4.6:1）；shader光斑全屏分布spotHomeFull1075低频靠底高频靠顶（uniform fullSpots开关，MV传0原下半分布）；非MV流动层钉深色口径；⑤下半压暗0.28/0.35→0.16/0.22防与全屏罩双压过黑。改MusicPages/SeamlessCoverBackground/FluidArtworkBackground/project.yml/VERSIONS.md。未编译未真机验。
 

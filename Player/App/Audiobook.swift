@@ -1621,8 +1621,8 @@ struct AudiobookNowPlayingView: View {
     }
 
     @ViewBuilder private func titleBlock4001058(_ t: MusicTrack?, book: MusicAlbum?, pad1070: Bool = false, land1070: Bool = false) -> some View {
-        let author: String? = book?.artist.flatMap { ($0.isEmpty || $0 == "未知歌手") ? nil : $0 }
-        let narrator: String? = t?.artist.flatMap { ($0.isEmpty || $0 == book?.artist) ? nil : $0 }
+        let author: String? = (book?.artist).flatMap { ($0.isEmpty || $0 == "未知歌手") ? nil : $0 }
+        let narrator: String? = (t?.artist).flatMap { ($0.isEmpty || $0 == book?.artist) ? nil : $0 }
         VStack(alignment: .leading, spacing: 0) {
             Text((book?.title ?? t?.album ?? "").displayBookTitle664)
                 .font(.system(size: pad1070 ? (land1070 ? 30 : 36) : 26, weight: .medium)).tracking(2)
