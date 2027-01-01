@@ -284,15 +284,37 @@ extension View {
     }
 
     /// 1051 分区卡：白 10% 底、圆角 26、白 14% 描边 1（不加 padding，调用方内边距不变）
-    func artistCard1051() -> some View {
-        background {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(Color.white.opacity(0.10))
+    /// 1068 old1068=true（手机恢复1051前）：628 平淡底白 8%、圆角 20、无描边无影，
+    /// 浅底时随 colorScheme 翻黑 8%（旧卡墨色口径）；iPad 默认 false 保持 1051 卡。
+    func artistCard1051(old1068: Bool = false) -> some View {
+        modifier(ArtistCard1068(old: old1068))
+    }
+}
+
+
+/// 1068 分区卡两档（见 artistCard1051 注释）
+private struct ArtistCard1068: ViewModifier {
+    var old: Bool
+    @Environment(\.colorScheme) private var scheme1068
+    func body(content: Content) -> some View {
+        if old {
+            content
+                .background {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill((scheme1068 == .dark ? Color.white : Color.black).opacity(0.08))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        } else {
+            content
+                .background {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .fill(Color.white.opacity(0.10))
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 }

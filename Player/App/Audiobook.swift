@@ -1220,7 +1220,9 @@ struct AudiobookNowPlayingView: View {
     private var inlineText: Bool { ex.bookText }
     @State private var savedLines: [TranscriptJob.Line] = []
     @State private var scrollTop1017 = true   // 滚动偏移在顶（<=0）：只有此时下拉才接collapseDrag，滚下去先滚回顶不误收起
-    @State private var palette1058: AlbumPalette?   // 1058 手机400版封面主色（iPad不读此状态，版式零变化）
+    @State private var scrollFits1069 = true   // 1069 内容一屏放得下：禁滚动，下拉直达collapseDrag跟手缩小
+    @State private var collapseAxis1069 = 0    // 1069 下拉方向锁：0未定 1向下占优(收起) 2其它(不接管，同音乐935)
+    @State private var palette1058: AlbumPalette?   // 1058/1070 400版封面主色（手机+iPad共用）
     @State private var paletteKey1058 = ""
 
     var body: some View {
@@ -1323,28 +1325,25 @@ struct AudiobookNowPlayingView: View {
 
     // 1.23.270 补：主体从 body 拆出（body 只留计算和 sheet）
     @ViewBuilder private func mainStack(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int, st: (fraction: Double, remaining: Double, done: Int)?, dur: Double, cover: String?) -> some View {
-        // 1019 iPad regular走浅色大海报版（竖屏照预览/1020横屏居中+文字稿分栏）；手机1018不动，
+        // 1070 iPad regular同步手机深色400版（竖封面520/横居中660封面430/横文字稿左移右区无竖线）；
         // iPad分屏窄窗（compact）回退手机口径
         if Device.isPad && hSize1019 == .regular {
-            padStack1019(t, book: book, idx: idx, total: total, st: st, dur: dur, cover: cover)
+            padStack1070(t, book: book, idx: idx, total: total, st: st, dur: dur, cover: cover)
         } else {
             phoneStack1058(t, book: book, idx: idx, total: total, st: st, dur: dur, cover: cover)
         }
     }
 
-    // MARK: 1058 手机有声书播放页回退400版去玻璃（1018奶油组件保留给1019/1020 iPad，数值不动）
+    // MARK: 1058/1070 有声书播放页400版去玻璃（手机+iPad同步，1070删1018奶油组件）
     // 参考图实测（1125px图→440pt，比例0.391）：边距32；顶栏图标约26、间距约28；
     // 正在收听14字距2；封面255（屏宽58%）圆角4；右栏当前章节13、大数字64serif、
     // /总数16、红点竖线高56点7、全书/剩约14灰；书名32、作者16、演播15灰；
     // 章节行20、上下章图标18；进度轨2.5小圆thumb11、时间14；
     // 主控文字稿27、快退/快进圆箭头32、黑圆播放84白图标32、目录25，五者均布；
     // 底行语速/定时/书签16图标18；音量轨小圆thumb两端喇叭14。
-    private var paper1018: Color { Color(red: 0.96, green: 0.94, blue: 0.91) }
-    private var ink1018: Color { Color(red: 0.12, green: 0.12, blue: 0.12) }
-    private var gray1018: Color { Color(red: 0.41, green: 0.40, blue: 0.38) }   // 纸底对比约5.0:1（原0.45档约4.3不达4.5）
 
-    /// 1058 手机400版判定：与 mainStack 同闸门（iPad regular 走1019/1020，其余手机口径含iPad分屏窄窗）
-    private var phone4001058: Bool { !(Device.isPad && hSize1019 == .regular) }
+    /// 1070 手机+iPad同400版判定（弹窗深色底）
+    private var phone4001058: Bool { true }   // 1070 iPad同步400版，弹窗同深色底
 
     /// 1058 当前封面400版配色：已取色用状态、未取到先查缓存、都没有青绿兜底（换书交叉淡入在 loadPalette1058）
     private func look1058(cover: String?) -> Book400Look1058 {
@@ -1385,10 +1384,9 @@ struct AudiobookNowPlayingView: View {
                                              dur: Double, cover: String?) -> some View {
         let look = look1058(cover: cover)
         let win = Device.windowSize
-        // 封面公式：min(屏宽×0.56, 屏高-650, 360)，440屏=246；极短屏下限140防封面消失（靠滚动兜底）
-        // 1064 一屏预算少算约40（顶栏/安全区/音量行）：610→650，
-        // 非 Max 机型音量行不再沉到屏外靠滚动；440×956 仍宽封顶246不变。
-        let coverSide = max(140, min(win.width * 0.56, win.height - 650, 360)).rounded(.down)
+        // 1067 按预览封面加大280（440×956），边距32、右栏约82；小屏按宽/高预算收，
+        // 间距同步收紧约40抵封面+34，底部胶囊/音量一屏完整（极短屏滚动兜底）。
+        let coverSide = max(140, min(280, win.width - 158, win.height - 676)).rounded(.down)
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
                 Capsule().fill(Color.white.opacity(0.35)).frame(width: 40, height: 5)
@@ -1400,7 +1398,7 @@ struct AudiobookNowPlayingView: View {
                     // 1064 文字稿与封面态同槽高（封面+138，含标题块），
                     // 切态下半控件不下移跳位、一屏不转滚动
                     inlinePanel(t, dark1058: true)
-                        .frame(height: coverSide + 138)
+                        .frame(height: coverSide + 124)
                         .padding(.top, 18)
                         .transition(.opacity)
                     Spacer(minLength: 10)
@@ -1410,17 +1408,17 @@ struct AudiobookNowPlayingView: View {
                             .foregroundStyle(Color.white.opacity(0.7))
                         Rectangle().fill(Color.white.opacity(0.25)).frame(height: 1)
                     }
-                    .padding(.top, 20)
+                    .padding(.top, 12)
                     coverRow4001058(t, book: book, idx: idx, total: total, st: st,
                                     cover: cover, side: coverSide)
-                        .padding(.top, 18)
+                        .padding(.top, 12)
                     titleBlock4001058(t, book: book)
-                        .padding(.top, 22)
+                        .padding(.top, 14)
                     Spacer(minLength: 10)
                 }
                 chapterRow4001058(t, book: book, idx: idx)
                 progress4001058(dur: dur)
-                    .padding(.top, 6)
+                    .padding(.top, 2)
                 if let e = player.error {
                     Text(e).font(.system(size: 13))
                         .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5)).lineLimit(2)
@@ -1430,9 +1428,10 @@ struct AudiobookNowPlayingView: View {
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
                 }
                 mainRow4001058(look: look)
-                    .padding(.top, 14)
+                    .padding(.top, 8)
                 Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
-                    .padding(.top, 18)
+                    .padding(.top, 10)
+                // 1067 五胶囊等宽（maxWidth均分），上下各12居中于上横线与音量之间
                 bottomRow4001058(t, book: book)
                     .padding(.top, 12)
                 HStack(spacing: 14) {
@@ -1442,25 +1441,34 @@ struct AudiobookNowPlayingView: View {
                     Image(systemName: "speaker.wave.3.fill").font(.system(size: 13))
                         .foregroundStyle(Color.white.opacity(0.7))
                 }
-                .padding(.top, 8)
+                .padding(.top, 12)
             }
-            .padding(.horizontal, 26)
+            .padding(.horizontal, 32)   // 1067 预览边距32，右栏文字贴右边距
             .padding(.top, inOverlay ? 14 : MusicExpandHost.windowInsets.top + 14)
             .padding(.bottom, inOverlay ? 18 : MusicExpandHost.windowInsets.bottom + 18)
             .frame(minHeight: max(0, win.height
                                   - MusicExpandHost.windowInsets.top
                                   - MusicExpandHost.windowInsets.bottom - 32))
         }
-        .onScrollGeometryChange(for: CGFloat.self) { g in
-            (g.contentOffset.y + g.contentInsets.top).rounded()
-        } action: { _, v in scrollTop1017 = v <= 0 }
+        .onScrollGeometryChange(for: [CGFloat].self) { g in
+            // 1069 [偏移, 内容高-容器高]：后者<=1即一屏放得下
+            [(g.contentOffset.y + g.contentInsets.top).rounded(),
+             (g.contentSize.height - g.containerSize.height).rounded()]
+        } action: { _, v in
+            scrollTop1017 = v[0] <= 0
+            scrollFits1069 = v[1] <= 1
+        }
+        // 1069 根因：整页套ScrollView，其pan抢走下拉、collapseDrag收不到，
+        // 页面只回弹不缩小（用户视频）。一屏放得下时禁滚动，下拉直达收起手势；
+        // 内容超高（短屏/状态行）保留滚动，靠下面simultaneousGesture兜底跟手。
+        .scrollDisabled(inOverlay && !inlineText && scrollFits1069)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { background4001058(look: look, width: win.width) }
         .foregroundStyle(Color.white)
         .buttonStyle(.plain)
         .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
-        .gesture(collapseDrag, including: inOverlay && !inlineText && scrollTop1017 ? .all : .subviews)
+        .simultaneousGesture(collapseDrag, including: inOverlay && !inlineText && scrollTop1017 ? .all : .subviews)   // 1069 simultaneous兜底超高内容下拉跟手
         .animation(.easeInOut(duration: 0.3), value: inlineText)
     }
 
@@ -1490,11 +1498,12 @@ struct AudiobookNowPlayingView: View {
             .frame(width: d, height: d)
     }
 
-    @ViewBuilder private func topBar4001058(_ t: MusicTrack?, book: MusicAlbum?) -> some View {
+    @ViewBuilder private func topBar4001058(_ t: MusicTrack?, book: MusicAlbum?, pad1070: Bool = false) -> some View {
+        let d1070: CGFloat = pad1070 ? 48 : 38
         HStack(spacing: 8) {
             Button { if inOverlay { ex.collapse() } else { dismiss() } } label: {
                 ZStack {
-                    flatCircle1058(38)
+                    flatCircle1058(d1070)
                     Image(systemName: "chevron.down").font(.system(size: 16, weight: .semibold))
                 }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -1502,7 +1511,7 @@ struct AudiobookNowPlayingView: View {
             .accessibilityLabel("收起播放页")
             Spacer()
             ZStack {
-                flatCircle1058(38)
+                flatCircle1058(d1070)
                 RoutePickerButton(tint: .white)
                     .frame(width: 22, height: 22)
             }
@@ -1514,7 +1523,7 @@ struct AudiobookNowPlayingView: View {
                     for x in book.tracks where user.isFavorite(x.id) == fav { user.toggleFavorite(x.id) }
                 } label: {
                     ZStack {
-                        flatCircle1058(38)
+                        flatCircle1058(d1070)
                         Image(systemName: fav ? "heart.fill" : "heart")
                             .font(.system(size: 17, weight: .regular))
                             .foregroundStyle(fav ? Color(red: 1, green: 0.42, blue: 0.55) : Color.white)
@@ -1529,7 +1538,7 @@ struct AudiobookNowPlayingView: View {
                 }
             } label: {
                 ZStack {
-                    flatCircle1058(38)
+                    flatCircle1058(d1070)
                     Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold))
                 }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -1541,8 +1550,8 @@ struct AudiobookNowPlayingView: View {
 
     @ViewBuilder private func coverRow4001058(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
                                               st: (fraction: Double, remaining: Double, done: Int)?,
-                                              cover: String?, side: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: 20) {
+                                              cover: String?, side: CGFloat, pad1070: Bool = false) -> some View {
+        HStack(alignment: .top, spacing: 0) {   // 1067 右栏靠Spacer右靠
             // 封面本体圆角6，无外玻璃框；点按切文字稿、横滑换章同1018
             MusicCoverFill(cover: cover, hiRes: true)
                 .frame(width: side, height: side)
@@ -1559,13 +1568,16 @@ struct AudiobookNowPlayingView: View {
                 .accessibilityHint("点按显示文字稿")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { if t != nil { flip(true) } }
-            VStack(alignment: .leading, spacing: 0) {
-                Text("当前章节").font(.system(size: 13)).tracking(1)
+            Spacer(minLength: 12)
+            // 1070 iPad右栏文字右靠贴右边距、与封面上下平行；手机左对齐不变
+            VStack(alignment: pad1070 ? .trailing : .leading, spacing: 0) {
+                Text("当前章节").font(.system(size: pad1070 ? 15 : 13)).tracking(1)
                     .foregroundStyle(Color.white.opacity(0.7))
+                    .lineLimit(1).minimumScaleFactor(0.8)
                     .padding(.top, 6)
-                Text("\(idx + 1)").font(.system(size: 40, weight: .regular, design: .serif))
+                Text("\(idx + 1)").font(.system(size: pad1070 ? min(72, side * 0.14) : 40, weight: .regular, design: .serif))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                Text("/ \(total)").font(.system(size: 20))
+                Text("/ \(total)").font(.system(size: pad1070 ? 24 : 20))
                     .foregroundStyle(Color.white.opacity(0.7)).monospacedDigit()
                 MusicClockView { e in
                     let live: (fraction: Double, remaining: Double)? = book.map {
@@ -1573,58 +1585,59 @@ struct AudiobookNowPlayingView: View {
                     }
                     let f: Double = min(max(live?.fraction ?? st?.fraction ?? 0, 0), 1)
                     let remain: Double = live?.remaining ?? st?.remaining ?? 0
-                    let rail = max(30, (side * 0.28).rounded())
-                    VStack(alignment: .leading, spacing: 0) {
-                        ZStack(alignment: .topLeading) {
+                    let rail = max(30, (side * 0.36).rounded())   // 1067 右栏与封面上下平行
+                    VStack(alignment: pad1070 ? .trailing : .leading, spacing: 0) {
+                        ZStack(alignment: pad1070 ? .topTrailing : .topLeading) {
                             Rectangle().fill(Color.white.opacity(0.3)).frame(width: 1, height: rail)
-                                .padding(.leading, 3)
+                                .padding(pad1070 ? .trailing : .leading, 3)
                             Circle().fill(Color.red.opacity(0.85)).frame(width: 7, height: 7)
                                 .offset(y: (rail - 7) * f)
                         }
                         .frame(height: rail)
                         Text("全书 \(BookStats.percentText(f))")
-                            .font(.system(size: 15)).foregroundStyle(Color.white.opacity(0.75))
-                            .lineLimit(1).padding(.top, 12)
+                            .font(.system(size: pad1070 ? 17 : 15)).foregroundStyle(Color.white.opacity(0.75))
+                            .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 12)
                         if remain > 0 {
-                            Text("剩约 \(BookStats.hours(remain))")
-                                .font(.system(size: 15)).foregroundStyle(Color.white.opacity(0.75))
-                                .lineLimit(2).minimumScaleFactor(0.8).padding(.top, 4)
+                            // 1067 窄右栏不折行：≥1小时只显小时（预览「剩 56 小时」）
+                            Text(remain >= 3600 ? "剩约 \(Int(remain / 3600)) 小时" : "剩约 \(BookStats.hours(remain))")
+                                .font(.system(size: pad1070 ? 17 : 15)).foregroundStyle(Color.white.opacity(0.75))
+                                .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 4)
                         }
                     }
                 }
                 .padding(.top, 14)
             }
-            Spacer(minLength: 0)
+            .frame(height: side, alignment: pad1070 ? .topTrailing : .top)   // 1067/1070 右栏高=封面边长，上下平行
         }
     }
 
-    @ViewBuilder private func titleBlock4001058(_ t: MusicTrack?, book: MusicAlbum?) -> some View {
+    @ViewBuilder private func titleBlock4001058(_ t: MusicTrack?, book: MusicAlbum?, pad1070: Bool = false, land1070: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text((book?.title ?? t?.album ?? "").displayBookTitle664)
-                .font(.system(size: 26, weight: .medium)).tracking(2)
+                .font(.system(size: pad1070 ? (land1070 ? 30 : 36) : 26, weight: .medium)).tracking(2)
                 .lineLimit(2).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let a = book?.artist, !a.isEmpty, a != "未知歌手" {
-                Text(a).font(.system(size: 15)).foregroundStyle(Color.white.opacity(0.8))
+                Text(a).font(.system(size: pad1070 ? 17 : 15)).foregroundStyle(Color.white.opacity(0.8))
                     .lineLimit(1).padding(.top, 8)
             }
             if let c = t?.artist, !c.isEmpty, c != book?.artist {
-                Text(c).font(.system(size: 15)).foregroundStyle(Color.white.opacity(0.65))
+                Text(c).font(.system(size: pad1070 ? 17 : 15)).foregroundStyle(Color.white.opacity(0.65))
                     .lineLimit(1).padding(.top, 5)
             }
         }
     }
 
-    @ViewBuilder private func chapterRow4001058(_ t: MusicTrack?, book: MusicAlbum?, idx: Int) -> some View {
+    @ViewBuilder private func chapterRow4001058(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, pad1070: Bool = false) -> some View {
         HStack(spacing: 12) {
-            Text("\(idx + 1)").font(.system(size: 20, weight: .semibold)).monospacedDigit()
+            Text("\(idx + 1)").font(.system(size: pad1070 ? 24 : 20, weight: .semibold)).monospacedDigit()
             Rectangle().fill(Color.white.opacity(0.35)).frame(width: 1, height: 20)
             Text(EpisodeTitle665(raw: t?.title ?? "", bookTitle: book?.title ?? t?.album ?? "").name)
-                .font(.system(size: 17, weight: .medium)).lineLimit(1)
+                .font(.system(size: pad1070 ? 20 : 17, weight: .medium)).lineLimit(1)
             Spacer(minLength: 8)
             Button { player.previous() } label: {
                 ZStack {
-                    flatCircle1058(40)
+                    flatCircle1058(pad1070 ? 48 : 40)
                     Image(systemName: "backward.end.fill").font(.system(size: 15))
                 }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -1632,7 +1645,7 @@ struct AudiobookNowPlayingView: View {
             .accessibilityLabel("上一章")
             Button { player.next() } label: {
                 ZStack {
-                    flatCircle1058(40)
+                    flatCircle1058(pad1070 ? 48 : 40)
                     Image(systemName: "forward.end.fill").font(.system(size: 15))
                 }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -1642,7 +1655,7 @@ struct AudiobookNowPlayingView: View {
         .foregroundStyle(Color.white)
     }
 
-    @ViewBuilder private func progress4001058(dur: Double) -> some View {
+    @ViewBuilder private func progress4001058(dur: Double, pad1070: Bool = false) -> some View {
         VStack(spacing: 0) {
             MusicClockView { e in
                 RoundSlider1017(fraction: min(max((scrub ?? e) / max(dur, 1), 0), 1),
@@ -1667,20 +1680,20 @@ struct AudiobookNowPlayingView: View {
                     Text(player.duration > 0 ? "-" + MusicTime.text(max(0, player.duration - cur)) : "--:--")
                         .fixedSize().layoutPriority(1)
                 }
-                .font(.system(size: 12).monospacedDigit())
+                .font(.system(size: (pad1070 ? 14 : 12)).monospacedDigit())
                 .foregroundStyle(Color.white.opacity(0.7))
             }
         }
     }
 
-    @ViewBuilder private func mainRow4001058(look: Book400Look1058) -> some View {
-        HStack(spacing: 30) {
+    @ViewBuilder private func mainRow4001058(look: Book400Look1058, pad1070: Bool = false, land1070: Bool = false) -> some View {
+        HStack(spacing: pad1070 ? 60 : 30) {
             Button { player.seek(max(0, player.elapsed - 15)) } label: {
                 ZStack {
-                    flatCircle1058(54)
+                    flatCircle1058(pad1070 ? (land1070 ? 64 : 72) : 54)
                     Image(systemName: "gobackward.15").font(.system(size: 24, weight: .light))
                 }
-                .frame(width: 54, height: 54).contentShape(Circle())
+                .frame(width: pad1070 ? (land1070 ? 64 : 72) : 54, height: pad1070 ? (land1070 ? 64 : 72) : 54).contentShape(Circle())
             }
             .accessibilityLabel("后退15秒")
             Button { player.toggle() } label: {
@@ -1695,15 +1708,15 @@ struct AudiobookNowPlayingView: View {
                             .foregroundStyle(look.buttonInk)
                     }
                 }
-                .frame(width: 68, height: 68).contentShape(Circle())
+                .frame(width: pad1070 ? (land1070 ? 76 : 88) : 68, height: pad1070 ? (land1070 ? 76 : 88) : 68).contentShape(Circle())
             }
             .accessibilityLabel(player.loading || player.buffering973 ? "正在缓冲" : (player.playing ? "暂停" : "播放"))
             Button { player.seek(min(player.duration, player.elapsed + 30)) } label: {
                 ZStack {
-                    flatCircle1058(54)
+                    flatCircle1058(pad1070 ? (land1070 ? 64 : 72) : 54)
                     Image(systemName: "goforward.30").font(.system(size: 24, weight: .light))
                 }
-                .frame(width: 54, height: 54).contentShape(Circle())
+                .frame(width: pad1070 ? (land1070 ? 64 : 72) : 54, height: pad1070 ? (land1070 ? 64 : 72) : 54).contentShape(Circle())
             }
             .accessibilityLabel("前进30秒")
         }
@@ -1712,21 +1725,21 @@ struct AudiobookNowPlayingView: View {
     }
 
     /// 1058 五胶囊标签：图标15+字13，平面白10%+白18%描边；选中态白实底黑字
-    private func capsuleLabel4001058(icon: String, text: String, on: Bool = false) -> some View {
+    private func capsuleLabel4001058(icon: String, text: String, on: Bool = false, pad1070: Bool = false) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 15, weight: .light))
-            Text(text).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            Image(systemName: icon).font(.system(size: pad1070 ? 18 : 15, weight: .light))
+            Text(text).font(.system(size: pad1070 ? 16 : 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .foregroundStyle(on ? Color.black : Color.white)
         .frame(maxWidth: .infinity)
-        .frame(height: 40)
+        .frame(height: pad1070 ? 48 : 40)
         .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.10)))
         .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
         .frame(minHeight: 44)
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder private func bottomRow4001058(_ t: MusicTrack?, book: MusicAlbum?) -> some View {
+    @ViewBuilder private func bottomRow4001058(_ t: MusicTrack?, book: MusicAlbum?, pad1070: Bool = false) -> some View {
         HStack(spacing: 8) {
             LockedMenu {
                 Picker("语速", selection: Binding(
@@ -1738,17 +1751,17 @@ struct AudiobookNowPlayingView: View {
                 }
             } label: {
                 capsuleLabel4001058(icon: "speedometer",
-                                    text: player.bookRate == 1 ? "1×" : String(format: "%g×", Double(player.bookRate)))
+                                    text: (player.bookRate == 1 ? "1×" : String(format: "%g×", Double(player.bookRate))) + (pad1070 ? " 语速" : ""), pad1070: pad1070)
             }
             .accessibilityLabel("语速")
             Button {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showSleep555 = true }
             } label: {
-                capsuleLabel4001058(icon: "moon.zzz", text: sleepText)
+                capsuleLabel4001058(icon: "moon.zzz", text: sleepText, pad1070: pad1070)
             }
             .accessibilityLabel(sleepText == "定时" ? "睡眠定时" : sleepText)
             Button { if let t { addBookmark667(t) } } label: {
-                capsuleLabel4001058(icon: "bookmark", text: "书签")
+                capsuleLabel4001058(icon: "bookmark", text: "书签", pad1070: pad1070)
             }
             .disabled(t == nil)
             .accessibilityLabel("书签")
@@ -1760,539 +1773,213 @@ struct AudiobookNowPlayingView: View {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showToc = true }
                 }
             } label: {
-                capsuleLabel4001058(icon: "list.bullet", text: "目录")
+                capsuleLabel4001058(icon: "list.bullet", text: "目录", pad1070: pad1070)
             }
             .accessibilityLabel("目录")
             Button { flip(!inlineText) } label: {
-                capsuleLabel4001058(icon: "text.bubble", text: "文字稿", on: inlineText)
+                capsuleLabel4001058(icon: "text.bubble", text: "文字稿", on: inlineText, pad1070: pad1070)
             }
             .disabled(t == nil)
             .accessibilityLabel(inlineText ? "收起文字稿" : "文字稿")
         }
     }
 
-    // MARK: 1019 iPad有声书播放页浅色大海报版（用户确认预览：竖屏放大海报控件下拉填满）
-    // 竖屏834×1194：边距48内容宽738、封面480左置圆角6、右栏当前章节96serif/
-    // 红点竖线140、书名40、主控黑圆100、底行字19，Spacer下拉填满一屏无大片空白。
-    // 横屏1020：初始整组660居中，点文字稿左右分栏同音乐歌词（见padLandscape1020）。
-    // 分屏窄窗回退手机1018口径（mainStack闸门）；功能全保留现行真接，文字稿浅色墨字。
-    private var padLandscape1019: Bool { Device.windowSize.width > Device.windowSize.height }
+    // MARK: 1070 iPad有声书播放页同步手机深色400版（用户预览定版）
+    // 竖屏834×1194：边距48内容宽738、封面520、右栏右靠与封面上下平行、
+    // 书名36、主控播放88、五胶囊48高、音量，Spacer填满一屏。
+    // 横屏1194×834：整组660居中、封面430、右栏右靠平行、五胶囊；
+    // 点文字稿整体左移（左组660贴左32），右边文字稿区，无分隔竖线。
+    // 背景/控件/弹窗全同手机400版（封面取色深渐变、平面白低透明无玻璃）。
+    private var padLandscape1070: Bool { Device.windowSize.width > Device.windowSize.height }
 
-    @ViewBuilder private func padStack1019(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
+    @ViewBuilder private func padStack1070(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
                                            st: (fraction: Double, remaining: Double, done: Int)?,
                                            dur: Double, cover: String?) -> some View {
-        // 1020 横屏按用户确认预览：初始整组660居中，点文字稿左右分栏同音乐歌词；
-        // 窄regular（分屏宽<760）左右分栏太挤，回退上下版式（竖屏栈，封面按窗高预算收）
-        if padLandscape1019 && Device.windowSize.width >= 760 {
-            padLandscape1020(t, book: book, idx: idx, total: total, st: st, dur: dur, cover: cover)
+        if padLandscape1070 && Device.windowSize.width >= 760 {
+            padLandscape1070(t, book: book, idx: idx, total: total, st: st, dur: dur, cover: cover)
         } else {
-            padPortrait1019(t, book: book, idx: idx, total: total, st: st, dur: dur, cover: cover)
+            padPortrait1070(t, book: book, idx: idx, total: total, st: st, dur: dur, cover: cover)
         }
     }
 
-    @ViewBuilder private func padPortrait1019(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
+    /// 1070 iPad控件列（章节→进度→状态→主控→横线→五胶囊→音量，同手机顺序）
+    @ViewBuilder private func padControls1070(_ t: MusicTrack?, book: MusicAlbum?, idx: Int,
+                                              dur: Double, look: Book400Look1058,
+                                              land1070: Bool = false) -> some View {
+        chapterRow4001058(t, book: book, idx: idx, pad1070: true)
+        progress4001058(dur: dur, pad1070: true)
+            .padding(.top, 2)
+        if let e = player.error {
+            Text(e).font(.system(size: 14))
+                .foregroundStyle(Color(red: 1, green: 0.55, blue: 0.5)).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+        } else if let m = statusNote {
+            Text(m).font(.system(size: 14)).foregroundStyle(Color.white.opacity(0.7)).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+        }
+        mainRow4001058(look: look, pad1070: true, land1070: land1070)
+            .padding(.top, land1070 ? 4 : 10)
+        Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+            .padding(.top, land1070 ? 8 : 16)
+        bottomRow4001058(t, book: book, pad1070: true)
+            .padding(.top, land1070 ? 8 : 14)
+        HStack(spacing: 14) {
+            Image(systemName: "speaker.fill").font(.system(size: 15))
+                .foregroundStyle(Color.white.opacity(0.7))
+            M3VolumeBar(round1017: true, white1058: true)
+            Image(systemName: "speaker.wave.3.fill").font(.system(size: 15))
+                .foregroundStyle(Color.white.opacity(0.7))
+        }
+        .padding(.top, land1070 ? 8 : 14)
+    }
+
+    private var listeningRow1070: some View {
+        HStack(spacing: 10) {
+            Text("正在收听").font(.system(size: 15)).tracking(2)
+                .foregroundStyle(Color.white.opacity(0.7))
+            Rectangle().fill(Color.white.opacity(0.25)).frame(height: 1)
+        }
+    }
+
+    @ViewBuilder private func padPortrait1070(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
                                               st: (fraction: Double, remaining: Double, done: Int)?,
                                               dur: Double, cover: String?) -> some View {
-        // 一屏预算：非封面固定高约662（含上下边距），短窗封面先收，音量不沉屏外
-        let availH1019 = Device.windowSize.height - MusicExpandHost.windowInsets.top - MusicExpandHost.windowInsets.bottom
-        let coverSide: CGFloat = min(480, Device.windowSize.width - 266, max(240, availH1019 - 662))
+        let look = look1058(cover: cover)
+        let win = Device.windowSize
+        let availH = win.height - MusicExpandHost.windowInsets.top - MusicExpandHost.windowInsets.bottom
+        // 竖屏封面520（834×1194）；窄/短窗按宽高预算收，音量不沉屏外
+        let coverSide: CGFloat = min(520, win.width - 266, max(280, availH - 640))
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
-                topBar1018(t, book: book, pad1019: true)
+                topBar4001058(t, book: book, pad1070: true)
                 if inlineText, let t {
-                    inlinePanel(t)
-                        .frame(height: 560)
+                    inlinePanel(t, dark1058: true)
+                        .frame(height: coverSide + 150)
                         .padding(.top, 18)
                         .transition(.opacity)
-                    padControls1019(t, book: book, idx: idx, dur: dur)
+                    Spacer(minLength: 12)
+                    padControls1070(t, book: book, idx: idx, dur: dur, look: look)
                 } else {
-                    listeningRow1019
+                    listeningRow1070
                         .padding(.top, 16)
-                    coverRow1018(t, book: book, idx: idx, total: total, st: st,
-                                 cover: cover, pad1019: true, side1019: coverSide)
+                    coverRow4001058(t, book: book, idx: idx, total: total, st: st,
+                                    cover: cover, side: coverSide, pad1070: true)
                         .padding(.top, 20)
-                    titleBlock1018(t, book: book, pad1019: true)
+                    titleBlock4001058(t, book: book, pad1070: true)
                         .padding(.top, 30)
                     Spacer(minLength: 12)
-                    padControls1019(t, book: book, idx: idx, dur: dur)
+                    padControls1070(t, book: book, idx: idx, dur: dur, look: look)
                 }
             }
             .padding(.horizontal, 48)
             .padding(.top, inOverlay ? 14 : MusicExpandHost.windowInsets.top + 14)
-            .padding(.bottom, inOverlay ? 28 : MusicExpandHost.windowInsets.bottom + 28)
-            .frame(minHeight: max(0, Device.windowSize.height
+            .padding(.bottom, inOverlay ? 24 : MusicExpandHost.windowInsets.bottom + 24)
+            .frame(minHeight: max(0, win.height
                                   - MusicExpandHost.windowInsets.top
-                                  - MusicExpandHost.windowInsets.bottom - 42))
+                                  - MusicExpandHost.windowInsets.bottom - 38))
         }
-        .onScrollGeometryChange(for: CGFloat.self) { g in
-            (g.contentOffset.y + g.contentInsets.top).rounded()
-        } action: { _, v in scrollTop1017 = v <= 0 }
+        .onScrollGeometryChange(for: [CGFloat].self) { g in
+            [(g.contentOffset.y + g.contentInsets.top).rounded(),
+             (g.contentSize.height - g.containerSize.height).rounded()]
+        } action: { _, v in
+            scrollTop1017 = v[0] <= 0
+            scrollFits1069 = v[1] <= 1
+        }
+        .scrollDisabled(inOverlay && !inlineText && scrollFits1069)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(paper1018.ignoresSafeArea())
-        .foregroundStyle(ink1018)
+        .background { background4001058(look: look, width: win.width) }
+        .foregroundStyle(Color.white)
         .buttonStyle(.plain)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
-        .gesture(collapseDrag, including: inOverlay && !inlineText && scrollTop1017 ? .all : .subviews)
+        .simultaneousGesture(collapseDrag, including: inOverlay && !inlineText && scrollTop1017 ? .all : .subviews)
         .animation(.easeInOut(duration: 0.3), value: inlineText)
     }
 
-    // MARK: 1020 iPad横屏有声书播放页（用户确认两张预览）
-    // 初始态1194×834：整组宽660居中左右留白对称，封面320左置+右栏72serif/
-    // 红点竖线86，书名34，章节行，进度，主控黑圆92，分隔线，底行，音量。
-    // 文字稿态同音乐歌词左右分栏：分隔线正中，左半内容宽450封面270居中/
-    // 书名30居中/章节行/进度/主控黑圆84/底行/音量，右半当前句30粗体居中
-    // 上下句19淡出逐句滚动；再点文字稿钮或封面回居中态。无稿右半空态+生成。
-    @ViewBuilder private func padLandscape1020(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
+    /// 1070 横屏播放组（宽660）：居中态与文字稿左移态共用，封面430/文字稿态400
+    @ViewBuilder private func padLandGroup1070(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
+                                               st: (fraction: Double, remaining: Double, done: Int)?,
+                                               dur: Double, cover: String?, look: Book400Look1058,
+                                               textMode: Bool) -> some View {
+        let win = Device.windowSize
+        let availH = win.height - MusicExpandHost.windowInsets.top - MusicExpandHost.windowInsets.bottom
+        // 横屏封面430（1194×834一屏预算：非封面约404）；文字稿态封面400同预览
+        let coverSide: CGFloat = min(textMode ? 400 : 430, max(240, availH - 404))
+        VStack(spacing: 0) {
+            topBar4001058(t, book: book, pad1070: true)
+            listeningRow1070
+                .padding(.top, 8)
+            coverRow4001058(t, book: book, idx: idx, total: total, st: st,
+                            cover: cover, side: coverSide, pad1070: true)
+                .padding(.top, 10)
+            titleBlock4001058(t, book: book, pad1070: true, land1070: true)
+                .padding(.top, 14)
+            Spacer(minLength: 4)
+            padControls1070(t, book: book, idx: idx, dur: dur, look: look, land1070: true)
+        }
+        .frame(width: min(660, win.width - 96))
+    }
+
+    @ViewBuilder private func padLandscape1070(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
                                                st: (fraction: Double, remaining: Double, done: Int)?,
                                                dur: Double, cover: String?) -> some View {
+        let look = look1058(cover: cover)
         let win = Device.windowSize
         Group {
             if inlineText, let t {
-                VStack(spacing: 0) {
-                    topBar1018(t, book: book, pad1019: true)
-                        .padding(.horizontal, 48)
-                    HStack(spacing: 0) {
-                        landLeft1020(t, book: book, idx: idx, total: total, dur: dur, cover: cover)
-                            .frame(width: win.width / 2)
-                        Rectangle().fill(gray1018.opacity(0.35)).frame(width: 1)
-                        inlinePanel(t, land1020: true)
+                // 点文字稿：播放组整体左移贴左32，右边文字稿区，无分隔竖线
+                HStack(alignment: .top, spacing: 32) {
+                    padLandGroup1070(t, book: book, idx: idx, total: total, st: st,
+                                     dur: dur, cover: cover, look: look, textMode: true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text("文字稿").font(.system(size: 26, weight: .bold))
+                            Spacer(minLength: 8)
+                            Text(EpisodeTitle665(raw: t.title, bookTitle: book?.title ?? t.album).name)
+                                .font(.system(size: 15)).foregroundStyle(Color.white.opacity(0.65))
+                                .lineLimit(1)
+                        }
+                        .padding(.top, 6)
+                        inlinePanel(t, land1070: true, dark1058: true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.horizontal, 24)
                             .transition(.opacity)
                     }
-                    .frame(maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
+                .padding(.leading, 32)
+                .padding(.trailing, 32)
                 .padding(.top, inOverlay ? 14 : MusicExpandHost.windowInsets.top + 14)
+                .padding(.bottom, inOverlay ? 18 : MusicExpandHost.windowInsets.bottom + 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 0) {
-                        topBar1018(t, book: book, pad1019: true)
-                        listeningRow1019.padding(.top, 10)
-                        coverRow1018(t, book: book, idx: idx, total: total, st: st, cover: cover,
-                                     pad1019: true,
-                                     // 一屏预算：非封面固定高约546，834高封面收至约244，音量一屏内
-                                     side1019: min(320, max(200, win.height - MusicExpandHost.windowInsets.top - MusicExpandHost.windowInsets.bottom - 546)),
-                                     big1020: 72, rail1020: 86)
-                            .padding(.top, 16)
-                        titleBlock1018(t, book: book, pad1019: true, size1020: 34)
-                            .padding(.top, 22)
-                        Spacer(minLength: 6)
-                        chapterRow1018(t, book: book, idx: idx, pad1019: true)
-                        progress1018(dur: dur, pad1019: true)
-                            .padding(.top, 4)
-                        statusRow1020
-                        mainRow1018(t, book: book, pad1019: true, play1020: 92)
-                            .padding(.top, 8)
-                        Rectangle().fill(gray1018.opacity(0.35)).frame(height: 1)
-                            .padding(.top, 14)
-                        bottomRow1018(t, pad1019: true)
-                            .padding(.top, 8)
-                        volumeRow1020(pad: true)
-                            .padding(.top, 4)
-                    }
-                    .frame(width: min(660, win.width - 96))
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, inOverlay ? 14 : MusicExpandHost.windowInsets.top + 14)
-                    .padding(.bottom, inOverlay ? 18 : MusicExpandHost.windowInsets.bottom + 18)
-                    .frame(minHeight: max(0, win.height
-                                          - MusicExpandHost.windowInsets.top
-                                          - MusicExpandHost.windowInsets.bottom - 32))
+                    padLandGroup1070(t, book: book, idx: idx, total: total, st: st,
+                                     dur: dur, cover: cover, look: look, textMode: false)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, inOverlay ? 14 : MusicExpandHost.windowInsets.top + 14)
+                        .padding(.bottom, inOverlay ? 18 : MusicExpandHost.windowInsets.bottom + 18)
+                        .frame(minHeight: max(0, win.height
+                                              - MusicExpandHost.windowInsets.top
+                                              - MusicExpandHost.windowInsets.bottom - 32))
                 }
-                .onScrollGeometryChange(for: CGFloat.self) { g in
-                    (g.contentOffset.y + g.contentInsets.top).rounded()
-                } action: { _, v in scrollTop1017 = v <= 0 }
+                .onScrollGeometryChange(for: [CGFloat].self) { g in
+                    [(g.contentOffset.y + g.contentInsets.top).rounded(),
+                     (g.contentSize.height - g.containerSize.height).rounded()]
+                } action: { _, v in
+                    scrollTop1017 = v[0] <= 0
+                    scrollFits1069 = v[1] <= 1
+                }
+                .scrollDisabled(inOverlay && !inlineText && scrollFits1069)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(paper1018.ignoresSafeArea())
-        .foregroundStyle(ink1018)
+        .background { background4001058(look: look, width: win.width) }
+        .foregroundStyle(Color.white)
         .buttonStyle(.plain)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
-        .gesture(collapseDrag, including: inOverlay && !inlineText && scrollTop1017 ? .all : .subviews)
+        .simultaneousGesture(collapseDrag, including: inOverlay && !inlineText && scrollTop1017 ? .all : .subviews)
         .animation(.easeInOut(duration: 0.3), value: inlineText)
-    }
-
-    /// 1020 文字稿态左半：全部播放功能（内容宽450，封面270居中）
-    @ViewBuilder private func landLeft1020(_ t: MusicTrack?, book: MusicAlbum?, idx: Int,
-                                           total: Int, dur: Double, cover: String?) -> some View {
-        let win = Device.windowSize
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                coverOnly1020(t, cover: cover,
-                              // 一屏预算：左半非封面固定高约451（含顶栏），短窗封面先收
-                              side: min(270, max(176, win.height - MusicExpandHost.windowInsets.top - MusicExpandHost.windowInsets.bottom - 451)))
-                titleBlock1018(t, book: book, size1020: 30, center1020: true,
-                               sub1020: "\(book?.artist ?? t?.artist ?? "") · 第 \(idx + 1) 章 / 共 \(total) 章")
-                    .padding(.top, 18)
-                Spacer(minLength: 8)
-                chapterRow1018(t, book: book, idx: idx)
-                progress1018(dur: dur, hideCenter1020: true)
-                    .padding(.top, 2)
-                statusRow1020
-                mainRow1018(t, book: book, play1020: 84, red1020: true)
-                    .padding(.top, 6)
-                Rectangle().fill(gray1018.opacity(0.35)).frame(height: 1)
-                    .padding(.top, 12)
-                bottomRow1018(t)
-                    .padding(.top, 8)
-                volumeRow1020(pad: false)
-                    .padding(.top, 4)
-            }
-            .frame(width: min(450, win.width / 2 - 64))
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, inOverlay ? 18 : MusicExpandHost.windowInsets.bottom + 18)
-            .frame(minHeight: max(0, win.height
-                                  - MusicExpandHost.windowInsets.top
-                                  - MusicExpandHost.windowInsets.bottom - 76))
-        }
-    }
-
-    /// 1020 分栏左封面（居中，点按回居中态，横滑换章同coverRow1018）
-    @ViewBuilder private func coverOnly1020(_ t: MusicTrack?, cover: String?, side: CGFloat) -> some View {
-        ZStack {
-            MusicCoverFill(cover: cover, hiRes: true)
-                .frame(width: side, height: side)
-                .clipped()
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .shadow(color: Color.black.opacity(0.2), radius: 14, y: 8)
-        .opacity(coverHidden ? 0 : 1)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ex.reportCover($0) }
-        .contentShape(Rectangle())
-        .onTapGesture { flip(false) }
-        .gesture(coverDrag1017, including: inOverlay ? .all : .subviews)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("书封面")
-        .accessibilityHint("点按收起文字稿")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { flip(false) }
-    }
-
-    @ViewBuilder private var statusRow1020: some View {
-        if let e = player.error {
-            Text(e).font(.system(size: 13)).foregroundStyle(Color.red).lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-        } else if let m = statusNote {
-            Text(m).font(.system(size: 13)).foregroundStyle(gray1018).lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-        }
-    }
-
-    private func volumeRow1020(pad: Bool) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: "speaker.fill").font(.system(size: pad ? 16 : 13)).foregroundStyle(gray1018)
-            M3VolumeBar(round1017: true)
-            Image(systemName: "speaker.wave.3.fill").font(.system(size: pad ? 16 : 13)).foregroundStyle(gray1018)
-        }
-    }
-
-    private var listeningRow1019: some View {
-        HStack(spacing: 10) {
-            Text("正在收听").font(.system(size: 16)).tracking(2).foregroundStyle(gray1018)
-            Rectangle().fill(gray1018.opacity(0.35)).frame(height: 1)
-        }
-    }
-
-    /// iPad竖屏控件列：章节行→进度→状态→主控→分隔线→底行→音量
-    @ViewBuilder private func padControls1019(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, dur: Double) -> some View {
-        VStack(spacing: 0) {
-            chapterRow1018(t, book: book, idx: idx, pad1019: true)
-                .padding(.top, 20)
-            progress1018(dur: dur, pad1019: true)
-                .padding(.top, 10)
-            if let e = player.error {
-                Text(e).font(.system(size: 15)).foregroundStyle(Color.red).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-            } else if let m = statusNote {
-                Text(m).font(.system(size: 15)).foregroundStyle(gray1018).lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-            }
-            Spacer(minLength: 10)
-            mainRow1018(t, book: book, pad1019: true)
-                .padding(.top, 18)
-            Rectangle().fill(gray1018.opacity(0.35)).frame(height: 1)
-                .padding(.top, 28)
-            bottomRow1018(t, pad1019: true)
-                .padding(.top, 14)
-            HStack(spacing: 14) {
-                Image(systemName: "speaker.fill").font(.system(size: 16)).foregroundStyle(gray1018)
-                M3VolumeBar(round1017: true)
-                Image(systemName: "speaker.wave.3.fill").font(.system(size: 16)).foregroundStyle(gray1018)
-            }
-            .padding(.top, 10)
-        }
-    }
-
-    @ViewBuilder private func topBar1018(_ t: MusicTrack?, book: MusicAlbum?, pad1019: Bool = false) -> some View {
-        HStack(spacing: pad1019 ? 36 : 28) {
-            Button { if inOverlay { ex.collapse() } else { dismiss() } } label: {
-                Image(systemName: "chevron.down").font(.system(size: pad1019 ? 24 : 20, weight: .medium))
-                    .frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
-            }
-            .accessibilityLabel("收起播放页")
-            Spacer()
-            RoutePickerButton(tint: UIColor(red: 0.35, green: 0.34, blue: 0.32, alpha: 1))
-                .frame(width: pad1019 ? 32 : 27, height: pad1019 ? 32 : 27)
-                .accessibilityLabel("输出设备").hit44(8)
-            if let book {
-                let fav = !book.tracks.isEmpty && book.tracks.allSatisfy { user.isFavorite($0.id) }
-                Button {
-                    for x in book.tracks where user.isFavorite(x.id) == fav { user.toggleFavorite(x.id) }
-                } label: {
-                    Image(systemName: fav ? "heart.fill" : "heart")
-                        .font(.system(size: pad1019 ? 28 : 24, weight: .regular))
-                        .foregroundStyle(fav ? Color.red.opacity(0.8) : ink1018)
-                        .frame(width: 32, height: 44).contentShape(Rectangle())
-                }
-                .accessibilityLabel(fav ? "取消收藏" : "收藏")
-            }
-            Button {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                    showMore555 = true; playerExpand555 = nil
-                }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: pad1019 ? 24 : 20, weight: .semibold))
-                    .frame(width: 32, height: 44, alignment: .trailing).contentShape(Rectangle())
-            }
-            .accessibilityLabel("更多")
-        }
-        .foregroundStyle(ink1018)
-    }
-
-    @ViewBuilder private func coverRow1018(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, total: Int,
-                                           st: (fraction: Double, remaining: Double, done: Int)?,
-                                           cover: String?, pad1019: Bool = false,
-                                           side1019: CGFloat? = nil,
-                                           big1020: CGFloat? = nil,
-                                           rail1020: CGFloat? = nil) -> some View {
-        // 手机一屏预算：非封面固定高约656，封面按窗高收（393宽短窗收至下限172，
-        // 440×956收至约207），音量尽量一屏内、不沉屏外靠滚
-        let availH1018 = Device.windowSize.height - MusicExpandHost.windowInsets.top - MusicExpandHost.windowInsets.bottom
-        let coverSide = side1019 ?? min(Device.windowSize.width * 0.58, 340, max(172, availH1018 - 656))
-        HStack(alignment: .top, spacing: 20) {
-            ZStack {
-                MusicCoverFill(cover: cover, hiRes: true)
-                    .frame(width: coverSide, height: coverSide)
-                    .clipped()
-            }
-            .clipShape(RoundedRectangle(cornerRadius: pad1019 ? 6 : 4, style: .continuous))
-            .shadow(color: Color.black.opacity(0.2), radius: 14, y: 8)
-            .opacity(coverHidden ? 0 : 1)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ex.reportCover($0) }
-            .contentShape(Rectangle())
-            .onTapGesture { if t != nil { flip(true) } }
-            .gesture(coverDrag1017, including: inOverlay ? .all : .subviews)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("书封面")
-            .accessibilityHint("点按显示文字稿")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { if t != nil { flip(true) } }
-            VStack(alignment: .leading, spacing: 0) {
-                Text("当前章节").font(.system(size: pad1019 ? 16 : 13)).tracking(1).foregroundStyle(gray1018)
-                    .padding(.top, 10)
-                Text("\(idx + 1)").font(.system(size: big1020 ?? (pad1019 ? 96 : 64), weight: .regular, design: .serif))
-                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                Text("/ \(total)").font(.system(size: pad1019 ? 20 : 16)).foregroundStyle(gray1018).monospacedDigit()
-                MusicClockView { e in
-                    let live: (fraction: Double, remaining: Double)? = book.map {
-                        BookStats.live($0, idx: idx, elapsed: scrub ?? e, chapterDuration: player.duration)
-                    }
-                    let f: Double = min(max(live?.fraction ?? st?.fraction ?? 0, 0), 1)
-                    let remain: Double = live?.remaining ?? st?.remaining ?? 0
-                    VStack(alignment: .leading, spacing: 10) {
-                        ZStack(alignment: .topLeading) {
-                            Rectangle().fill(gray1018.opacity(0.4)).frame(width: 1, height: rail1020 ?? (pad1019 ? 140 : 56))
-                                .padding(.leading, 4)
-                            Circle().fill(Color.red.opacity(0.75)).frame(width: pad1019 ? 9 : 7, height: pad1019 ? 9 : 7)
-                                .offset(y: ((rail1020 ?? (pad1019 ? 140 : 56)) - (pad1019 ? 9 : 7)) * f)
-                        }
-                        .frame(height: rail1020 ?? (pad1019 ? 140 : 56))
-                        Text("全书 \(BookStats.percentText(f))")
-                            .font(.system(size: pad1019 ? 17 : 14)).foregroundStyle(gray1018).lineLimit(1)
-                        if remain > 0 {
-                            Text("剩约 \(BookStats.hours(remain))")
-                                .font(.system(size: pad1019 ? 17 : 14)).foregroundStyle(gray1018)
-                                .lineLimit(2).minimumScaleFactor(0.8)
-                        }
-                    }
-                }
-                .padding(.top, pad1019 ? 30 : 22)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    @ViewBuilder private func titleBlock1018(_ t: MusicTrack?, book: MusicAlbum?, pad1019: Bool = false,
-                                             size1020: CGFloat? = nil, center1020: Bool = false,
-                                             sub1020: String? = nil) -> some View {
-        VStack(alignment: center1020 ? .center : .leading, spacing: 0) {
-            Text((book?.title ?? t?.album ?? "").displayBookTitle664)
-                .font(.system(size: size1020 ?? (pad1019 ? 40 : 32), weight: .medium)).tracking(2)
-                .lineLimit(2).minimumScaleFactor(0.7)
-                .multilineTextAlignment(center1020 ? .center : .leading)
-                .frame(maxWidth: .infinity, alignment: center1020 ? .center : .leading)
-            if let sub1020 {
-                Text(sub1020).font(.system(size: 15)).foregroundStyle(gray1018).lineLimit(1)
-                    .padding(.top, 8)
-            } else if let a = book?.artist, !a.isEmpty, a != "未知歌手" {
-                Text(a).font(.system(size: pad1019 ? 19 : 16)).foregroundStyle(gray1018).lineLimit(1)
-                    .padding(.top, 14)
-            }
-            if sub1020 == nil, let c = t?.artist, !c.isEmpty, c != book?.artist {
-                Text(c).font(.system(size: pad1019 ? 18 : 15)).foregroundStyle(gray1018).lineLimit(1)
-                    .padding(.top, 6)
-            }
-        }
-    }
-
-    @ViewBuilder private func chapterRow1018(_ t: MusicTrack?, book: MusicAlbum?, idx: Int, pad1019: Bool = false) -> some View {
-        HStack(spacing: 14) {
-            Text("\(idx + 1)").font(.system(size: pad1019 ? 24 : 20, weight: .semibold)).monospacedDigit()
-            Rectangle().fill(gray1018.opacity(0.5)).frame(width: 1, height: 20)
-            Text(EpisodeTitle665(raw: t?.title ?? "", bookTitle: book?.title ?? t?.album ?? "").name)
-                .font(.system(size: pad1019 ? 24 : 20, weight: .medium)).lineLimit(1)
-            Spacer(minLength: 8)
-            Button { player.previous() } label: {
-                Image(systemName: "backward.end.fill").font(.system(size: pad1019 ? 20 : 17))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel("上一章")
-            Button { player.next() } label: {
-                Image(systemName: "forward.end.fill").font(.system(size: pad1019 ? 20 : 17))
-                    .frame(width: 44, height: 44, alignment: .trailing).contentShape(Rectangle())
-            }
-            .accessibilityLabel("下一章")
-        }
-        .foregroundStyle(ink1018)
-    }
-
-    @ViewBuilder private func progress1018(dur: Double, pad1019: Bool = false, hideCenter1020: Bool = false) -> some View {
-        VStack(spacing: 0) {
-            MusicClockView { e in
-                RoundSlider1017(fraction: min(max((scrub ?? e) / max(dur, 1), 0), 1),
-                                enabled: player.duration > 0,
-                                onScrub: { f in scrub = min(f * dur, max(0, player.duration - 1.5)) },
-                                onCommit: { if let s = scrub { player.seek(s); scrub = nil } })
-                .accessibilityLabel("本章进度")
-                .accessibilityValue(Text(player.duration > 0
-                    ? "已播 \(MusicTime.text(scrub ?? e))，共 \(MusicTime.text(player.duration))"
-                    : "时长未知"))
-            }
-            MusicClockView { e in
-                let cur = scrub ?? e
-                HStack {
-                    Text(MusicTime.text(cur)).fixedSize().layoutPriority(1)
-                    Spacer(minLength: 6)
-                    if !hideCenter1020 {
-                    Text(player.duration > 0
-                         ? "本章还剩约 \(max(0, Int(((player.duration - cur) / Double(max(player.bookRate, 0.1)) / 60).rounded()))) 分钟"
-                         : "时长未知，进度不可拖动")
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    Spacer(minLength: 6)
-                    Text(player.duration > 0 ? "-" + MusicTime.text(max(0, player.duration - cur)) : "--:--")
-                        .fixedSize().layoutPriority(1)
-                }
-                .font(.system(size: pad1019 ? 16 : 14).monospacedDigit())
-                .foregroundStyle(gray1018)
-            }
-        }
-    }
-
-    @ViewBuilder private func mainRow1018(_ t: MusicTrack?, book: MusicAlbum?, pad1019: Bool = false, play1020: CGFloat? = nil, red1020: Bool = false) -> some View {
-        HStack(spacing: 0) {
-            Button { flip(!inlineText) } label: {
-                Image(systemName: "text.bubble").font(.system(size: pad1019 ? 30 : 25, weight: .light))
-                    .foregroundStyle(inlineText ? (red1020 ? Color.red.opacity(0.8) : Color(red: 0.42, green: 0.35, blue: 0.80)) : gray1018)
-                    .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
-            }
-            .disabled(t == nil)
-            .accessibilityLabel(inlineText ? "收起文字稿" : "文字稿")
-            Button { player.seek(max(0, player.elapsed - 15)) } label: {
-                Image(systemName: "gobackward.15").font(.system(size: pad1019 ? 37 : 31, weight: .light))
-                    .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
-            }
-            .accessibilityLabel("后退15秒")
-            Button { player.toggle() } label: {
-                ZStack {
-                    if player.loading || player.buffering973 {   // 载入/缓冲只播放键一处转圈，封面不再重复
-                        ProgressView().controlSize(.small).tint(Color.white)
-                    } else {
-                        Image(systemName: player.playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: play1020.map { $0 * 0.38 } ?? (pad1019 ? 38 : 32), weight: .semibold)).foregroundStyle(Color.white)
-                    }
-                }
-                .frame(width: play1020 ?? (pad1019 ? 100 : 84), height: play1020 ?? (pad1019 ? 100 : 84))
-                .background(Circle().fill(ink1018))
-                .contentShape(Circle())
-            }
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel(player.loading || player.buffering973 ? "正在缓冲" : (player.playing ? "暂停" : "播放"))
-            Button { player.seek(min(player.duration, player.elapsed + 30)) } label: {
-                Image(systemName: "goforward.30").font(.system(size: pad1019 ? 37 : 31, weight: .light))
-                    .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
-            }
-            .accessibilityLabel("前进30秒")
-            Button {
-                if book?.tracks.isEmpty != false {
-                    markNote = "这本书还没有章节"
-                    MusicToast851.shared.show("这本书还没有章节")
-                } else {
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showToc = true }
-                }
-            } label: {
-                Image(systemName: "list.bullet").font(.system(size: pad1019 ? 27 : 22, weight: .light))
-                    .foregroundStyle(gray1018)
-                    .frame(maxWidth: .infinity, minHeight: 56).contentShape(Rectangle())
-            }
-            .accessibilityLabel("目录")
-        }
-        .foregroundStyle(ink1018)
-    }
-
-    @ViewBuilder private func bottomRow1018(_ t: MusicTrack?, pad1019: Bool = false) -> some View {
-        HStack(spacing: 0) {
-            LockedMenu {
-                Picker("语速", selection: Binding(
-                    get: { player.bookRate },
-                    set: { player.setBookRate($0) })) {
-                    ForEach([3, 2.5, 2, 1.75, 1.5, 1.25, 1, 0.75] as [Float], id: \.self) { r in
-                        Text("\(String(format: "%g", Double(r))) 倍").tag(r)
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(player.bookRate == 1 ? "1×" : String(format: "%g×", Double(player.bookRate)))
-                        .font(.system(size: pad1019 ? 19 : 16, weight: .semibold)).foregroundStyle(ink1018)
-                    Text("语速").font(.system(size: pad1019 ? 19 : 15)).foregroundStyle(gray1018)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel("语速")
-            Button {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { showSleep555 = true }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "moon.zzz").font(.system(size: pad1019 ? 20 : 17, weight: .light))
-                    Text(sleepText).font(.system(size: pad1019 ? 19 : 15))
-                }
-                .foregroundStyle(gray1018)
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel(sleepText == "定时" ? "睡眠定时" : sleepText)
-            Button { if let t { addBookmark667(t) } } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "bookmark").font(.system(size: pad1019 ? 20 : 17, weight: .light))
-                    Text("书签").font(.system(size: pad1019 ? 19 : 15))
-                }
-                .foregroundStyle(gray1018)
-                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-            }
-            .disabled(t == nil)
-            .accessibilityLabel("书签")
-        }
     }
 
     private func addBookmark667(_ t: MusicTrack) {
@@ -2323,8 +2010,19 @@ struct AudiobookNowPlayingView: View {
     /// 播放页往下拖：交给 MusicExpand（同音乐播放页）
     private var collapseDrag: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
-            .onChanged { v in if inOverlay { ex.dragChanged(v.translation) } }
-            .onEnded { v in if inOverlay { ex.dragEnded(v) } }
+            .onChanged { v in
+                // 1069 只认向下占优（同音乐935）：进度/音量横拖、上滚不被收起接管，
+                // simultaneous挂法下尤其需要；首次显著位移定轴，本手势不改判
+                if collapseAxis1069 == 0 {
+                    collapseAxis1069 = (v.translation.height > 0
+                                        && v.translation.height > abs(v.translation.width)) ? 1 : 2
+                }
+                if collapseAxis1069 == 1, inOverlay { ex.dragChanged(v.translation) }
+            }
+            .onEnded { v in
+                defer { collapseAxis1069 = 0 }
+                if collapseAxis1069 == 1, inOverlay { ex.dragEnded(v) }
+            }
     }
 
     /// 1017 封面横滑上一章/下一章（与上一章/下一章钮并存），竖拖收起同 collapseDrag
@@ -2357,11 +2055,11 @@ struct AudiobookNowPlayingView: View {
     }
 
     /// 播放页中间的文字稿：生成中显示进度，生成好显示全文，点一句跳到那里
-    @ViewBuilder private func inlinePanel(_ t: MusicTrack, land1020: Bool = false,
+    @ViewBuilder private func inlinePanel(_ t: MusicTrack, land1070: Bool = false,
                                           dark1058: Bool = false) -> some View {
-        // 1019 iPad文字稿浅色墨字；1058 手机400版深底白字（dark1058，iPad默认false不变）
-        let fg1018: Color = dark1058 ? Color.white : ink1018
-        let sub1018: Color = dark1058 ? Color.white.opacity(0.65) : gray1018
+        // 1070 手机+iPad400版深底白字（dark1058）
+        let fg1018: Color = Color.white   // 1070深底白字
+        let sub1018: Color = Color.white.opacity(0.65)
         let mine = job.trackId == t.id
         let lines = mine && !job.lines.isEmpty ? job.lines : savedLines
         if mine && job.running && lines.isEmpty {
@@ -2376,9 +2074,9 @@ struct AudiobookNowPlayingView: View {
                 HStack(spacing: 12) {
                     Button("查看详情") { showTranscript = true }
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(dark1058 ? Color.black : Color.white)
+                        .foregroundStyle(Color.black)
                         .padding(.horizontal, 16).frame(height: 38)
-                        .background(Capsule().fill(dark1058 ? Color.white : ink1018))
+                        .background(Capsule().fill(Color.white))
                     Button("停止") { job.cancel() }
                         .font(.system(size: 14, weight: .semibold)).foregroundStyle(fg1018)
                         .padding(.horizontal, 16).frame(height: 38)
@@ -2402,13 +2100,13 @@ struct AudiobookNowPlayingView: View {
                     .font(.system(size: 24, weight: .heavy)).foregroundStyle(fg1018)
                 Text("生成后会像歌词一样跟着播放滚动")
                     .font(.system(size: 14)).foregroundStyle(sub1018)
-                if mine, !job.status.isEmpty, !job.running { Text(job.status).font(.system(size: 12)).foregroundStyle(dark1058 ? Color(red: 1, green: 0.65, blue: 0.35) : Color(red: 0.70, green: 0.30, blue: 0)) }   // 深橙纸底/浅橙深底，均保对比
+                if mine, !job.status.isEmpty, !job.running { Text(job.status).font(.system(size: 12)).foregroundStyle(Color(red: 1, green: 0.65, blue: 0.35)) }   // 深橙纸底/浅橙深底，均保对比
                 Button { job.start(t) } label: {
                     Label("生成文字稿", systemImage: "waveform")
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(dark1058 ? Color.black : Color.white)
+                        .foregroundStyle(Color.black)
                         .padding(.horizontal, 18).frame(height: 40)
-                        .background(Capsule().fill(dark1058 ? Color.white : ink1018))
+                        .background(Capsule().fill(Color.white))
                 }
                 .disabled(job.running)
                 .opacity(job.running ? 0.5 : 1)
@@ -2420,8 +2118,7 @@ struct AudiobookNowPlayingView: View {
         } else {
             TranscriptFollowView(lines: lines, trackId: t.id,
                                  note: mine && job.running ? "还在识别 \(Int(job.progress * 100))%，后面的内容稍后出现" : nil,
-                                 center1020: land1020, dark1058: dark1058)
-            // 1019 手机/iPad浅色文字稿墨字
+                                 land1070: land1070, dark1058: dark1058)
         }
     }
 
@@ -2977,8 +2674,8 @@ struct TranscriptFollowView: View {
     var lines: [TranscriptJob.Line]
     var trackId: String
     var note: String? = nil
-    var center1020 = false   // 1020 iPad横屏分栏：当前句30粗体居中、上下句19淡出
-    var dark1058 = false   // 1058 手机400版深底白字（默认墨字，iPad不变）
+    var land1070 = false   // 1070 iPad横屏右区：时间戳+台词左对齐，当前行高亮底
+    var dark1058 = false   // 1058/1070 400版深底白字
     @ObservedObject private var clock = MusicClock.shared
     @State private var touchedAt: Date = .distantPast
 
@@ -2995,33 +2692,40 @@ struct TranscriptFollowView: View {
     var body: some View {
         let playing = MusicPlayer.shared.current?.id == trackId
         let cur = playing ? currentIndex(clock.elapsed) : nil
-        let base: Color = dark1058 ? Color.white : Color(red: 0.12, green: 0.12, blue: 0.12)   // 1019浅色墨字/1058深底白字
+        let base: Color = dark1058 ? Color.white : Color(red: 0.12, green: 0.12, blue: 0.12)   // 400版深底白字
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: center1020 ? .center : .leading, spacing: center1020 ? 26 : 14) {
+                LazyVStack(alignment: .leading, spacing: land1070 ? 18 : 14) {
                     if let note { Text(note).font(.caption).foregroundStyle(base.opacity(0.6)) }
                     ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
                         let on = i == cur
                         Button { if playing { MusicPlayer.shared.seek(l.at) } } label: {
-                            Text(l.text)
-                                .font(.system(size: center1020 ? (on ? 30 : 19) : (on ? 23 : 20),
-                                              weight: on ? .bold : .semibold))
-                                .foregroundStyle(on ? base : base.opacity(
-                                    center1020
-                                        ? (cur.map { max(0.16, 0.5 - 0.16 * Double(abs(i - $0))) } ?? 0.6)
-                                        : (cur == nil ? 0.75 : 0.35)))
-                                .multilineTextAlignment(center1020 ? .center : .leading)
-                                .frame(maxWidth: .infinity,
-                                       alignment: center1020 ? .center : .topLeading)
-                                .contentShape(Rectangle())
+                            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                                if land1070 {
+                                    Text(MusicTime.text(l.at))
+                                        .font(.system(size: 14).monospacedDigit())
+                                        .foregroundStyle(base.opacity(on ? 0.85 : 0.45))
+                                        .frame(width: 52, alignment: .leading)
+                                }
+                                Text(l.text)
+                                    .font(.system(size: land1070 ? 19 : (on ? 23 : 20),
+                                                  weight: on ? .bold : .semibold))
+                                    .foregroundStyle(on ? base : base.opacity(cur == nil ? 0.75 : 0.45))
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                            }
+                            .padding(.horizontal, land1070 ? 12 : 0)
+                            .padding(.vertical, land1070 ? 8 : 0)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(land1070 && on ? Color.white.opacity(0.12) : Color.clear))
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .id(i)
                         .animation(.easeInOut(duration: 0.25), value: on)
                     }
                 }
-                .padding(.vertical, center1020 ? 300 : 40)
-                .padding(.horizontal, center1020 ? 48 : 0)
+                .padding(.vertical, land1070 ? 24 : 40)
             }
             .scrollIndicators(.hidden)
             .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in touchedAt = Date() })

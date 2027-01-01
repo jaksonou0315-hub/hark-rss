@@ -670,7 +670,15 @@ private struct MusicExpandStage: View {
             // 全程无玻璃框/高光边、五段渐隐+⑤压暗同落定 morphCover（1061 避脸模糊已去）；横屏/分屏/手机不变
             let padBig1060 = Device.isPad && hSize1022 == .regular && size.width >= 700 && size.width <= size.height
                 && !radio && !book && !t.isMV914
+            let phone1067 = phoneBig719 && !t.isMV914   // 1067 手机音乐封面348居中，MV不动
             let to: CGRect = {
+                if phone1067 {
+                    if small { return CGRect(x: LyricsMiniArt.leading, y: insets.top + LyricsMiniArt.musicTop,
+                                             width: LyricsMiniArt.size, height: LyricsMiniArt.size) }
+                    let side = min(348, size.width * 348 / 440)
+                    return CGRect(x: (size.width - side) / 2, y: insets.top + (size.width - side) / 2,
+                                  width: side, height: side)
+                }
                 if phoneBig719 || padBig1060 { return CGRect(x: 0, y: 0, width: size.width, height: size.width) }   // 749/1060 飞行落点屏顶 y=0 正方形
                 if ex.coverTarget.width > 1 { return ex.coverTarget.offsetBy(dx: -origin.x, dy: -origin.y) }
                 // 889 飞行落点兜底（coverTarget 未上报时）与播放页 singleCover889 同口径按可用高压缩，
@@ -714,7 +722,7 @@ private struct MusicExpandStage: View {
             let big653 = phoneBig719 || padBig1060 || (!book && NowPlayingChrome.bigPosterZone654(to))   // 1060 无玻璃框/圆角0
             let corner: CGFloat = book
                 ? 6 + ((padRegular1022 ? 6 : 4) - 6) * cp
-                : 6 + ((big653 ? 0 : (small ? 8 : NowPlayingChrome.corner)) - 6) * cp
+                : 6 + ((phone1067 ? (small ? 12 : 18) : (big653 ? 0 : (small ? 8 : NowPlayingChrome.corner))) - 6) * cp   // 1067 落定圆角18
             ZStack(alignment: .topLeading) {
                 // 795 High5：794 后落定层已删 blur26 溢出（接缝由无缝背景
                 // ①③承担），飞行封面同步删 blur26 层；mask 改与落定 morphCover
@@ -731,7 +739,7 @@ private struct MusicExpandStage: View {
                 .frame(width: r.width, height: (phoneBig719 || padBig1060 || book) ? r.height : (big653 ? r.width : r.height))   // 1019 有声书方封面用实高   // 749/1060 飞行封面落点正方形
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                 .mask {
-                    LinearGradient(stops: phoneBig719 || padBig1060
+                    LinearGradient(stops: (phoneBig719 && !phone1067) || padBig1060
                                    ? [.init(color: .white, location: 0),
                                       .init(color: .white, location: 0.72),   // 795 五段同 morphCover 落定剖面
                                       .init(color: .white.opacity(0.8), location: 0.82),
@@ -765,7 +773,7 @@ private struct MusicExpandStage: View {
                             .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)
                     }
                 }
-                .shadow(color: .black.opacity(big653 ? 0 : (book ? 0.2 : 0.25) * Double(cp)), radius: big653 ? 0 : (book ? 14 : 18) * cp, y: big653 ? 0 : 8 * cp)   // 719 大海报过渡全程无影无边；1019有声书落定阴影黑20%r14y8
+                .shadow(color: .black.opacity(phone1067 ? 0.35 * Double(cp) : (big653 ? 0 : (book ? 0.2 : 0.25) * Double(cp))), radius: phone1067 ? 18 * cp : (big653 ? 0 : (book ? 14 : 18) * cp), y: phone1067 ? 8 * cp : (big653 ? 0 : 8 * cp))   // 1067 飞行带影同落定   // 719 大海报过渡全程无影无边；1019有声书落定阴影黑20%r14y8
                 .position(x: r.midX, y: (phoneBig719 || padBig1060 || book) ? r.midY : (big653 ? r.minY + r.width / 2 : r.midY))
                 // 795 High5：⑤ 歌词区压暗随飞行进度 cp 淡入（数值/位置同
                 // morphCover ⑤：r*0.9 透明→r*1.6 黑0.28→底黑0.35，r=W/H），

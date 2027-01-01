@@ -341,7 +341,7 @@ struct ArtistAboutCard: View {
                         }
                     }
                     .padding(18)
-                    .artistCard1051()   // 1051 关于卡同分区卡口径白10%圆角26描边
+                    .artistCard1051(old1068: inset1063 == 16)   // 1068 手机关于卡回1048扁平旧卡；iPad保持1051卡
                     .padding(.horizontal, inset1063)
                     Text("来源：" + ([r?.source].compactMap { $0 } + (f.born != nil || f.genres != nil ? ["MusicBrainz"] : [])).joined(separator: " · "))
                         .font(.system(size: 11)).foregroundStyle(ink738.opacity(0.45)).padding(.horizontal, inset1063 + 4).padding(.top, 8)
