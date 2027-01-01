@@ -213,17 +213,27 @@ struct SeamlessCoverBackground<Fluid: View>: View {
         // 新 edge 未就绪时下半暂用上一首 strip 占位（交叉淡化盖着），不闪黑
         let shownEdge795 = realEdge795 ?? prev795?.edge
         // 795 High6：流动层亮度上限相对 strip 峰值。
-        // ceilingCap = min(0.68, max(0.12, stripPeak))，stripPeak = strip 12 像素
-        // 最大通道值（与 shader highlight 同口径）。shader 里 ceiling 取
-        // min(原 0.68 深色上限, ceilingCap)，流动层最亮通道 ≤ stripPeak；
-        // 再乘 opacity 0.85 与 ①（strip 色）混合，合成最亮 ≤ stripPeak，
-        // 不超封面底边，接缝不出放光带。stripPeak < 0.12 时 floor 0.12 生效
-        // 保流动可见，绝对亮度 ≤0.12 仍是暗底。edge 未就绪先按 floor 压住，
-        // 就绪后 Fluid 内 0.25s 平滑升到目标，不跳。律动仍只动
-        // scale/offset/opacity，不叠白、不动 brightness。
+        // ceilingCap = min(0.46, max(0.12, stripPeak))（1075 原 0.68：浅色封面
+        // stripPeak≈1 时流动层峰值 0.68 灰，白字对比只有约 2.2:1 洗灰；
+        // 0.46 灰相对亮度约 0.18，白字对比约 4.6:1，饱和色亮度更低对比更高），
+        // stripPeak = strip 12 像素最大通道值（与 shader highlight 同口径）。
+        // shader 里 ceiling 取 min(原深色上限, ceilingCap)，流动层最亮通道
+        // ≤ stripPeak；再乘 opacity 0.85 与 ①（strip 色）混合，合成最亮
+        // ≤ stripPeak，不超封面底边，接缝不出放光带。stripPeak < 0.12 时
+        // floor 0.12 生效保流动可见，绝对亮度 ≤0.12 仍是暗底。edge 未就绪
+        // 先按 floor 压住，就绪后 Fluid 内 0.25s 平滑升到目标，不跳。
+        // 律动仍只动 scale/offset/opacity，不叠白、不动 brightness。
         let ceiling795: Float = shownEdge795.map {
-            Float(min(0.68, max(0.12, Self.stripPeak795($0))))
+            Float(min(0.46, max(0.12, Self.stripPeak795($0))))
         } ?? 0.12
+        // 1075 自适应压暗（浅色封面洗灰根因：①③ 模糊层近白、上半无压暗，
+        // ⑤ 只压下半 0.28–0.35，歌词态标题/歌词白字压在浅灰上看不清）。
+        // 按封面相对亮度（整图平均与底边 strip 最大像素取大）算黑罩不透明度：
+        // RGB 等比缩放保色相/饱和，只降亮度；目标相对亮度 0.15
+        // （白字对比 (1.05)/(0.20)≈5.25:1，留余量给局部亮斑），
+        // 缩放系数 k=(0.15/L)^(1/2.4) 近似 gamma 还原，罩=1-k 封顶 0.62。
+        // 深色/饱和封面 L≤0.15 罩为 0 不动原样；edge 未就绪先罩 0.35 防闪浅。
+        let scrim1075: Double = shownEdge795.map { Self.scrim1075($0) } ?? 0.35
 
         GeometryReader { geo in
             let w = geo.size.width
@@ -246,23 +256,17 @@ struct SeamlessCoverBackground<Fluid: View>: View {
                         .blur(radius: 60, opaque: true)
                 }
 
-                // ② 793 流动层：r*0.9 以上完全透明（封面下沿无流动），
-                // r*1.3 起到底完全显示。整体 opacity 0.85 叠在①封面色底上；
-                // 795 ceiling 改相对 strip 峰值（见 ceiling795），暗底边亮主体
-                // 也不再在接缝下亮出光带；律动只动 scale/offset/opacity。
+                // ② 793 流动层：1075 去下半 mask 全屏铺满（原 r*0.9 以上透明、
+                // r*1.3 起才显，律动只有下半部分，用户截图指出）；光斑分布
+                // 同批在 shader 里上下铺开（fullSpots1075，MV 不入）。
+                // 整体 opacity 0.85 叠在①封面色底上；795 ceiling 相对 strip
+                // 峰值（见 ceiling795），暗底边亮主体也不在接缝下亮出光带；
+                // 律动只动 scale/offset/opacity。③ 过渡层半透，顶部律动透出。
                 fluid()
                     .frame(width: w, height: h)
                     .opacity(0.85)
                     .environment(\.fluidCeiling795, ceiling795)
                     .environment(\.colorScheme, .dark)   // 795 Low：流动层显式钉深色，不随外界翻白
-                    .mask(
-                        LinearGradient(stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .clear, location: r * 0.9),
-                            .init(color: .black, location: min(1, r * 1.3)),
-                            .init(color: .black, location: 1)
-                        ], startPoint: .top, endPoint: .bottom)
-                    )
 
                 // ③ 过渡层
                 transitionLayer(w: w, h: h, ch: ch, r: r,
@@ -291,6 +295,14 @@ struct SeamlessCoverBackground<Fluid: View>: View {
                     .opacity(prevOpacity795)
                     .allowsHitTesting(false)
                 }
+
+                // 1075 自适应压暗罩：盖 ①②③ 与切歌淡出层，morphCover 清晰
+                // 封面在其上层不被压（封面原样），背景全屏等比降亮保色，
+                // 白字对比达标；切歌罩值 0.35s 平滑过渡不跳。
+                Color.black.opacity(scrim1075)
+                    .frame(width: w, height: h)
+                    .allowsHitTesting(false)
+                    .animation(.easeInOut(duration: 0.35), value: scrim1075)
             }
             .frame(width: w, height: h)
             .clipped()
@@ -349,18 +361,46 @@ struct SeamlessCoverBackground<Fluid: View>: View {
 
     /// strip 12 像素最大通道值 0...1（与 shader highlight=peak 通道同口径）
     private static func stripPeak795(_ edge: CoverEdge) -> Double {
-        guard let cg = edge.strip.cgImage else { return 0 }
+        stripStats1075(edge).peak
+    }
+
+    /// 1075 sRGB 分量线性化（相对亮度公式）
+    private static func linear1075(_ v: Double) -> Double {
+        v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+    }
+
+    /// 1075 strip 峰值通道 + 12 像素最大相对亮度（局部亮斑口径）
+    private static func stripStats1075(_ edge: CoverEdge) -> (peak: Double, luminance: Double) {
+        guard let cg = edge.strip.cgImage else { return (0, 0) }
         var raw = [UInt8](repeating: 0, count: 12 * 4)
         let info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
         guard let ctx = CGContext(data: &raw, width: 12, height: 1, bitsPerComponent: 8,
                                   bytesPerRow: 12 * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: info) else { return 0 }
+                                  bitmapInfo: info) else { return (0, 0) }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 12, height: 1))
         var peak: UInt8 = 0
+        var luminance = 0.0
         for i in 0..<12 {
             peak = max(peak, raw[i * 4], raw[i * 4 + 1], raw[i * 4 + 2])
+            let l = 0.2126 * linear1075(Double(raw[i * 4]) / 255)
+                + 0.7152 * linear1075(Double(raw[i * 4 + 1]) / 255)
+                + 0.0722 * linear1075(Double(raw[i * 4 + 2]) / 255)
+            luminance = max(luminance, l)
         }
-        return Double(peak) / 255
+        return (Double(peak) / 255, luminance)
+    }
+
+    /// 1075 自适应压暗罩不透明度：封面相对亮度（平均色与 strip 亮斑取大）
+    /// 压到目标 0.15（白字对比约 5.25:1）；深色/饱和封面不罩保原色。
+    private static func scrim1075(_ edge: CoverEdge) -> Double {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(edge.average).getRed(&r, green: &g, blue: &b, alpha: &a)
+        let avgLuminance = 0.2126 * linear1075(Double(r))
+            + 0.7152 * linear1075(Double(g))
+            + 0.0722 * linear1075(Double(b))
+        let luminance = max(avgLuminance, stripStats1075(edge).luminance)
+        guard luminance > 0.15 else { return 0 }
+        return min(0.62, 1 - pow(0.15 / luminance, 1 / 2.4))
     }
 
     /// ③ 过渡层：预渲染图或实时 extended+blur22，mask stops 定版不动
@@ -379,11 +419,14 @@ struct SeamlessCoverBackground<Fluid: View>: View {
             }
         }
         .mask(
+            // 1075 ③ 半透（原上半全不透明盖死②，顶部只有一片模糊灰、
+            // 律动透不出）：顶段 0.55 让流动律动透出约一半，接缝仍由
+            // ①+③ 叠合抹平；下段渐隐口径不变。
             LinearGradient(stops: [
-                .init(color: .black, location: 0),
-                .init(color: .black, location: r * 0.90),
-                .init(color: .black.opacity(0.6), location: r * 1.08),
-                .init(color: .clear, location: min(1, r * 1.30))
+                .init(color: .black.opacity(0.55), location: 0),
+                .init(color: .black.opacity(0.55), location: r * 0.60),
+                .init(color: .black.opacity(0.30), location: r * 0.95),
+                .init(color: .clear, location: min(1, r * 1.25))
             ], startPoint: .top, endPoint: .bottom)
         )
     }

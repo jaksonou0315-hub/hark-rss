@@ -3377,11 +3377,18 @@ struct NowPlayingView: View {
     /// 794 793 流动+律动层（无缝背景②与无封面/iPad 兜底共用同一实例口径，
     /// 颜色只来自封面纹理/palette，换歌内部 0.6 秒交叉过渡）
     private func fluidBackground794(artwork: UIImage?, key: String, palette: ArtworkColors) -> some View {
+        // 1075 非 MV：律动光斑上下全屏（fullSpots1075）+ 流动层峰值封顶
+        // 0.46（浅色封面不洗灰、白字对比≥4.5；无缝路径内层 env 按 strip
+        // 再收紧覆盖此值）+ 钉深色（兜底渐变/亮度口径恒深底）。
+        // MV 锁定页三样都不加，背景原样。
         FluidArtworkBackground(artwork: artwork,
                                artworkKey: key.isEmpty ? nil : key,
                                colors: palette,
                                playing: player.playing,
-                               audio: player.fluidAnalyzer748)
+                               audio: player.fluidAnalyzer748,
+                               fullSpots1075: !isMV914)
+            .environment(\.fluidCeiling795, isMV914 ? nil : 0.46)
+            .transformEnvironment(\.colorScheme) { if !isMV914 { $0 = .dark } }   // MV 不改外界口径
             .ignoresSafeArea()   // 749 流动背景铺满状态栏区，不留空块
     }
 
@@ -3495,16 +3502,18 @@ struct NowPlayingView: View {
                         .position(x: r.midX, y: r.midY)   // 732 封面矩形已含上推，中心即落点中心
                         .id(disp.id)
                         .transition(slide)
-                    // 794 ⑤ 歌词区轻压暗（用户原版数值，r=封面高/屏高，封面高=屏宽）：
-                    // 在清晰封面之上、控件歌词之下；无封面兜底时同样压暗流动层保白字
+                    // 794 ⑤ 歌词区轻压暗（r=封面高/屏高，封面高=屏宽）：
+                    // 在清晰封面之上、控件歌词之下；无封面兜底时同样压暗流动层保白字。
+                    // 1075 下调 0.28/0.35→0.16/0.22：背景已有全屏自适应压暗罩
+                    // （Seamless scrim1075 按封面亮度），⑤ 只补下半纵深防双压过黑。
                     if phone654 || padBig1060 {   // 1060 ⑤ 压暗同手机
                         let h794 = Device.windowSize.height
                         let r794 = W / h794
                         LinearGradient(stops: [
                             .init(color: .clear, location: 0),
                             .init(color: .clear, location: r794 * 0.9),
-                            .init(color: .black.opacity(0.28), location: min(1, r794 * 1.6)),
-                            .init(color: .black.opacity(0.35), location: 1)
+                            .init(color: .black.opacity(0.16), location: min(1, r794 * 1.6)),
+                            .init(color: .black.opacity(0.22), location: 1)
                         ], startPoint: .top, endPoint: .bottom)
                         .frame(width: W, height: h794)
                         .position(x: W / 2 - o.x - (lyr ? 0 : dragX), y: h794 / 2 - o.y)   // 抵消封面拖动 offset，压暗不跟着滑

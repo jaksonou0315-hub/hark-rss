@@ -61,6 +61,8 @@ struct FluidArtworkBackground: View {
     var colors: ArtworkColors = .fallback
     var playing: Bool = true
     weak var audio: FluidAudioLevels?
+    /// 1075 律动光斑上下全屏铺开（原全在下半 y0.58–0.90）；MV 锁定页传 false 原样
+    var fullSpots1075: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -70,7 +72,7 @@ struct FluidArtworkBackground: View {
         FluidBackgroundSurface(artwork: artwork, artworkKey: artworkKey, colors: colors, audio: audio,
             running: playing && !reduceMotion,
             dark: colorScheme == .dark, increasedContrast: contrast == .increased,
-            reduceMotion: reduceMotion, ceilingCap795: ceiling795 ?? 1)
+            reduceMotion: reduceMotion, ceilingCap795: ceiling795 ?? 1, fullSpots1075: fullSpots1075)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .ignoresSafeArea()
@@ -87,6 +89,7 @@ private struct FluidBackgroundSurface: UIViewRepresentable {
     let increasedContrast: Bool
     let reduceMotion: Bool
     let ceilingCap795: Float
+    let fullSpots1075: Bool
 
     func makeUIView(context: Context) -> FluidBackgroundNativeView {
         let view = FluidBackgroundNativeView(frame: .zero)
@@ -98,7 +101,7 @@ private struct FluidBackgroundSurface: UIViewRepresentable {
         view.audio = audio
         view.update(artwork: artwork, artworkKey: artworkKey, colors: colors, running: running, dark: dark,
                     increasedContrast: increasedContrast, reduceMotion: reduceMotion,
-                    ceilingCap795: ceilingCap795)
+                    ceilingCap795: ceilingCap795, fullSpots1075: fullSpots1075)
     }
 }
 
@@ -241,10 +244,12 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         var detail: Float = 0
         /// 795 流动层亮度上限（相对 strip 峰值）；1 = 不额外封顶
         var ceilingCap: Float = 1
+        /// 1075 1 = 光斑全屏分布，0 = 原下半分布（MV）
+        var fullSpots: Float = 0
 
         init(size: SIMD2<Float>, time: Float, darkness: Float, blend: Float, contrast: Float,
              energy: Float = 0, bands: [Float] = [], pulse: Float = 0, melodyPulse: Float = 0,
-             melody: Float = 0, detail: Float = 0, ceilingCap: Float = 1) {
+             melody: Float = 0, detail: Float = 0, ceilingCap: Float = 1, fullSpots: Float = 0) {
             self.size = size
             self.time = time
             self.darkness = darkness
@@ -256,6 +261,7 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
             self.melody = melody
             self.detail = detail
             self.ceilingCap = ceilingCap
+            self.fullSpots = fullSpots
             func band(_ i: Int) -> Float { i < bands.count ? bands[i] : 0 }
             bandsLow = SIMD4(band(0), band(1), band(2), band(3))
             bandsHigh = SIMD4(band(4), band(5), 0, 0)
@@ -337,7 +343,7 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         float2 size;
         float time, darkness, blend, contrast, energy, pulse;
         float4 bandsLow, bandsHigh;
-        float melodyPulse, melody, detail, ceilingCap;
+        float melodyPulse, melody, detail, ceilingCap, fullSpots;
     };
     vertex Vertex artworkFlowVertex(uint id [[vertex_id]]) {
         float2 p = float2((id << 1) & 2, id & 2);
@@ -389,6 +395,12 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
         float2(0.22, 0.90), float2(0.80, 0.84), float2(0.28, 0.76),
         float2(0.74, 0.70), float2(0.44, 0.64), float2(0.84, 0.58)
     };
+    // 1075 全屏分布：低频靠底、高频靠顶（原设计口径），上下都有律动；
+    // fullSpots=0（MV 锁定页）走原下半分布不变。
+    constant float2 spotHomeFull1075[6] = {
+        float2(0.22, 0.88), float2(0.80, 0.76), float2(0.28, 0.60),
+        float2(0.74, 0.44), float2(0.44, 0.28), float2(0.84, 0.13)
+    };
     constant float spotRadius[6] = { 0.66, 0.60, 0.52, 0.48, 0.42, 0.36 };   // 793 光斑放大
     /// How strongly each band magnifies the artwork under its lens.
     constant float spotLens[6] = { 0.76, 0.71, 0.61, 0.59, 0.56, 0.56 };   // 795 透镜再放大补 fold 下调（合并拉力 cap 0.62 不变防翻面）
@@ -399,8 +411,9 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
     }
     float2 spotCenter(uint i, float level, constant Uniforms &u) {
         float phase = float(i) * 1.7;
-        float2 outward = normalize(spotHome[i] - 0.5);
-        return spotHome[i] + float2(sin(u.time * 0.11 + phase), cos(u.time * 0.10 + phase * 1.3)) * 0.09
+        float2 home = u.fullSpots > 0.5 ? spotHomeFull1075[i] : spotHome[i];
+        float2 outward = normalize(home - 0.5);
+        return home + float2(sin(u.time * 0.11 + phase), cos(u.time * 0.10 + phase * 1.3)) * 0.09
             + outward * level * 0.18;   // 793 光斑漂移+律动外扩加大
     }
     float2 spotLensUV(float2 screenUV, constant Uniforms &u) {
@@ -648,6 +661,7 @@ final class FluidBackgroundNativeView: UIView {
     private var ceiling795: Float = 1
     private var targetCeiling795: Float = 1
     private var ceilingInit795 = false
+    private var fullSpots1075 = false   // 1075 光斑全屏分布开关（MV 关）
     // 795 纹理失败退避：同图身份（key|指纹）失败计数 + 定时重试，上限 5 次
     private var desired795: (image: CGImage, id: ObjectIdentifier, key: String?, identity: String)?
     private var failIdentity795: String?
@@ -714,7 +728,8 @@ final class FluidBackgroundNativeView: UIView {
     }
 
     func update(artwork: UIImage?, artworkKey: String? = nil, colors: ArtworkColors, running: Bool,
-                dark: Bool, increasedContrast: Bool, reduceMotion: Bool, ceilingCap795: Float = 1) {
+                dark: Bool, increasedContrast: Bool, reduceMotion: Bool, ceilingCap795: Float = 1,
+                fullSpots1075: Bool = false) {
         let redraw = self.running != running || self.increasedContrast != increasedContrast
             || self.reducedMotion != reduceMotion || (reduceMotion && targetDark != (dark ? 1 : 0))
         self.running = running
@@ -723,6 +738,7 @@ final class FluidBackgroundNativeView: UIView {
         targetDark = dark ? 1 : 0
         if reduceMotion || window == nil { self.dark = targetDark }
         targetCeiling795 = ceilingCap795
+        self.fullSpots1075 = fullSpots1075
         if !ceilingInit795 || reduceMotion || window == nil {
             ceiling795 = targetCeiling795
             ceilingInit795 = true
@@ -905,7 +921,7 @@ final class FluidBackgroundNativeView: UIView {
             contrast: increasedContrast ? 1 : 0, energy: Float(motion.energy),
             bands: motion.bands.map(Float.init), pulse: Float(motion.pulse),
             melodyPulse: Float(motion.melodyPulse), melody: Float(motion.melody), detail: Float(motion.detail),
-            ceilingCap: ceiling795)
+            ceilingCap: ceiling795, fullSpots: fullSpots1075 ? 1 : 0)
         let previous = previous
         if surface.isHidden {
             CATransaction.begin()
