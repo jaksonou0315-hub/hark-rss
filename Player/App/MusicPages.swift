@@ -3383,7 +3383,7 @@ struct NowPlayingView: View {
         // iPad竖屏大海报（1075 截图面）；MV锁定页、电台、iPad横屏splitWide、
         // 分屏卡片态一律原样（1075 漏闸门把这三处背景也带变了）。
         let bg1077 = (phone654 || padBig1060) && !isMV914
-        FluidArtworkBackground(artwork: artwork,
+        return FluidArtworkBackground(artwork: artwork,
                                artworkKey: key.isEmpty ? nil : key,
                                colors: palette,
                                playing: player.playing,

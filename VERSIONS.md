@@ -1,3 +1,6 @@
+## 1.23.1090 (1275)
+只修编译（1089 run531/Codemagic失败 MusicPages:3381 fluidBackground794 opaque无return，加return；布局颜色功能不动）。
+
 ## 1.23.1089 (1274)
 iPad迷你条+底栏下滑收回（叠1088，攒批不出包，用户定版短展开图+收回图二；手机不动）。展开态迷你条居中560贴胶囊上方（979原口径确认保留）；新增PadBarMinimize1089/PadScrollMinimize1089（PadTabBar979）：iPad regular内容下滑胶囊收成选中圆56（图标+小字）+搜索圆，迷你条宽420落两圆中间同排（MusicAccessory联动、根层miniGap1089留位），回滑/回顶/点选中圆展开，切tab/进详情自动展开；846壳胶囊同收回（无迷你条两圆相邻，点选中圆只展开不退出）。改PadTabBar979/MusicExtras/HarkPlayerApp/HarkBottomMenu490/project.yml/VERSIONS.md。未编译未真机验。
 
