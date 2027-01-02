@@ -2736,7 +2736,7 @@ struct NowPlayingView: View {
             // 无封面图退回原流动背景/palette 兜底；iPad/横屏/卡片态原全屏流动不变。
             if big653, !isMV914, let cover794 = bgCoverShown795 {
                 SeamlessCoverBackground(image: cover794, imageKey: bgKeyShown795) {
-                    fluidBackground794(artwork: bgCoverShown795, key: bgKeyShown795, palette: palette746)
+                    fluidBackground794(artwork: bgCoverShown795, key: bgKeyShown795, palette: palette746, ceiling1077: nil)
                 }
             } else {
                 fluidBackground794(artwork: bgCoverShown795, key: bgKeyShown795, palette: palette746)
@@ -3067,31 +3067,33 @@ struct NowPlayingView: View {
         splitWide ? .spring(response: 0.45, dampingFraction: 0.86) : .spring(duration: 0.6, bounce: 0.05)
     }
 
-    /// 宽屏封面 / 控制块的宽度 = 半屏；大封面边长
-    private func wideMetrics() -> (half: CGFloat, cover: CGFloat) {
+    /// 宽屏左栏宽 + 大封面边长。1078 用户定版（图1比例）：有歌词分栏时左 40% / 右歌词 60%，
+    /// 两栏之间不加竖线；无歌词整栏居中、MV 锁定页均保持原半屏宽不动。
+    private func wideMetrics() -> (left: CGFloat, cover: CGFloat) {
         let sz: CGSize = box == .zero ? Device.windowSize : box
-        let half: CGFloat = floor(sz.width / 2)
+        let left: CGFloat = floor(sz.width * (wideShowLyrics890 && !isMV914 ? 0.4 : 0.5))
         // 889 横屏高度超支修：旧封面=屏高 46%（mini 横屏 342、11 寸 377）+顶栏/控件/间距
         // 总高超可用高，底部四键被裁；改按可用高预算分配（coverBudget889），
-        // mini 横屏约 264、11 寸约 340、13 寸仍封顶 460 不变。
-        let cs: CGFloat = max(160, min(half - 112, 460, coverBudget889))
-        return (half, cs)
+        // mini 横屏约 264、11 寸约 340、13 寸仍封顶 460 不变。1078 左栏收窄后封面同受 left-112 约束。
+        let cs: CGFloat = max(160, min(left - 112, 460, coverBudget889))
+        return (left, cs)
     }
 
     /// 890 用户定版：有歌词 = 左边全部播放功能（封面/标题/进度/播放控制/底部四键）+ 右边歌词；
     /// 没有歌词（或用户收起歌词栏）= 整个播放栏放屏幕中间，不留空右栏。同一栏同一个视图不复制，
     /// 位置变化由同一个弹簧动画过去，不会同时存在两份进度条 / 音量条（音量条底下是唯一一个 MPVolumeView）
+    /// 1078 分栏比例左 40% / 右 60%，无竖线（HStack spacing 0、本就没有分隔件）。
     private func wideLayout(_ t: MusicTrack, fg: Color) -> some View {
         let m = wideMetrics()
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
                 Spacer(minLength: 12)
-                if isMV914 { mvSlot914(width: min(m.half - 56, coverBudget889 * 16 / 9), corner: 14) }   // 914 iPad 横屏左栏 16:9 画面，右歌词不变；973 矮窗按高预算收窄不裁底部四键
+                if isMV914 { mvSlot914(width: min(m.left - 56, coverBudget889 * 16 / 9), corner: 14) }   // 914 iPad 横屏左栏 16:9 画面，右歌词不变；973 矮窗按高预算收窄不裁底部四键
                 else { coverSlot(m.cover) }
                 Spacer(minLength: 12)
-                controlsBlock(t, width: m.half, fg: fg)
+                controlsBlock(t, width: m.left, fg: fg)
             }
-            .frame(width: m.half)
+            .frame(width: m.left)
             if wideShowLyrics890 {
                 LyricsPane(big: true, onActivity: nil, onBlank: nil)
                     .padding(.trailing, 24)
@@ -3104,10 +3106,10 @@ struct NowPlayingView: View {
     }
 
     /// morphCover 在宽屏时的位置：竖直位置用量到的封面占位（两态一样高），横向按状态算
-    /// （B = 页面正中，A = 左半边正中），这样和左移的那一栏在同一个动画里走，不会等量完再跳
+    /// （B = 页面正中，A = 左栏正中），这样和左移的那一栏在同一个动画里走，不会等量完再跳
     private func wideCardRect(local: CGRect, pageWidth: CGFloat) -> CGRect {
         let m = wideMetrics()
-        let cx: CGFloat = wideShowLyrics890 ? m.half / 2 : pageWidth / 2   // 890 封面落点跟右栏有无走
+        let cx: CGFloat = wideShowLyrics890 ? m.left / 2 : pageWidth / 2   // 890/1078 封面落点跟右栏有无及左栏宽（40%）走
         let side: CGFloat = local.width > 1 ? local.width : m.cover
         return CGRect(x: cx - side / 2, y: local.minY, width: side, height: side)
     }
@@ -3376,19 +3378,19 @@ struct NowPlayingView: View {
 
     /// 794 793 流动+律动层（无缝背景②与无封面/iPad 兜底共用同一实例口径，
     /// 颜色只来自封面纹理/palette，换歌内部 0.6 秒交叉过渡）
-    private func fluidBackground794(artwork: UIImage?, key: String, palette: ArtworkColors) -> some View {
-        // 1075 非 MV：律动光斑上下全屏（fullSpots1075）+ 流动层峰值封顶
-        // 0.46（浅色封面不洗灰、白字对比≥4.5；无缝路径内层 env 按 strip
-        // 再收紧覆盖此值）+ 钉深色（兜底渐变/亮度口径恒深底）。
-        // MV 锁定页三样都不加，背景原样。
+    private func fluidBackground794(artwork: UIImage?, key: String, palette: ArtworkColors, ceiling1077: Float? = 0.46) -> some View {
+        // 1075/1077 范围收回：全屏律动+峰值封顶0.46+钉深色只给手机大海报/
+        // iPad竖屏大海报（1075 截图面）；MV锁定页、电台、iPad横屏splitWide、
+        // 分屏卡片态一律原样（1075 漏闸门把这三处背景也带变了）。
+        let bg1077 = (phone654 || padBig1060) && !isMV914
         FluidArtworkBackground(artwork: artwork,
                                artworkKey: key.isEmpty ? nil : key,
                                colors: palette,
                                playing: player.playing,
                                audio: player.fluidAnalyzer748,
-                               fullSpots1075: !isMV914)
-            .environment(\.fluidCeiling795, isMV914 ? nil : 0.46)
-            .transformEnvironment(\.colorScheme) { if !isMV914 { $0 = .dark } }   // MV 不改外界口径
+                               fullSpots1075: bg1077)
+            .environment(\.fluidCeiling795, bg1077 ? ceiling1077 : nil)   // 1077 Seamless路径传nil让strip ceiling生效，内层固定值曾覆盖外层
+            .transformEnvironment(\.colorScheme) { if bg1077 { $0 = .dark } }
             .ignoresSafeArea()   // 749 流动背景铺满状态栏区，不留空块
     }
 
@@ -3429,7 +3431,8 @@ struct NowPlayingView: View {
                     // 在封面之下，不用 glassEffect 盖封面防折射糊图；常驻只淡透明度（364 框框教训），
                     // 尺寸跟封面同一个动画长缩，歌词态小封面不露框
                     // 714 大海报态整层不创建：glassEffect 不吃 opacity 0，底边仍露一圈玻璃边（截图根因）
-                    if !big653 && !coverHidden {   // 719 过渡中 morphCover 透明隐藏，glassEffect 不吃 opacity 会露边，整层不创建
+                    // 1078 iPad 横屏（wide）去玻璃框：只留封面圆角+影，玻璃面整层不创建
+                    if !big653 && !wide && !coverHidden {   // 719 过渡中 morphCover 透明隐藏，glassEffect 不吃 opacity 会露边，整层不创建
                         MusicGlassSurface(shape: RoundedRectangle(cornerRadius: NowPlayingChrome.corner + 8, style: .continuous),
                                           tint: Color.white.opacity(0.10), clear: true)
                             .frame(width: r.width + 16, height: r.height + 16)
@@ -3477,7 +3480,8 @@ struct NowPlayingView: View {
                             // 封面还在从小长大，于是先冒出一个大框框等封面长进去（回大海报时视频里那个框）；
                             // 常驻后边框尺寸跟封面同一个动画一起长缩，歌词态只是透明
                             // 714 大海报态高光边整层不创建（同玻璃框），上半清晰海报无边
-                            if !big653 && !coverHidden { Group {   // 719 同上，高光边过渡中不创建
+                            // 1078 iPad 横屏同去高光边/反光带，只留封面圆角+影
+                            if !big653 && !wide && !coverHidden { Group {   // 719 同上，高光边过渡中不创建
                                 LinearGradient(stops: [.init(color: .white.opacity(0.20), location: 0),
                                                        .init(color: .white.opacity(0.04), location: 0.38),
                                                        .init(color: .clear, location: 0.55),
@@ -3497,23 +3501,25 @@ struct NowPlayingView: View {
                             .opacity(lyr ? 0 : 1) } }
                         .shadow(color: .black.opacity(phone1067 ? (lyr ? 0.2 : 0.35) : (big653 ? 0 : (lyr ? 0.2 : 0.25))), radius: lyr ? 6 : 18, y: lyr ? 3 : 8)   // 1067 封面带影
                         // 1.23.382 封面辉光跟海报色走（原固定色，灰海报上发色不对版）
-                        .shadow(color: lyr || big653 ? .clear : Color.white.opacity(0.12),
+                        // 1078 iPad 横屏只留上面黑影，辉光同去
+                        .shadow(color: lyr || big653 || wide ? .clear : Color.white.opacity(0.12),
                                 radius: lyr ? 0 : 26, y: lyr ? 0 : 10)
                         .position(x: r.midX, y: r.midY)   // 732 封面矩形已含上推，中心即落点中心
                         .id(disp.id)
                         .transition(slide)
                     // 794 ⑤ 歌词区轻压暗（r=封面高/屏高，封面高=屏宽）：
                     // 在清晰封面之上、控件歌词之下；无封面兜底时同样压暗流动层保白字。
-                    // 1075 下调 0.28/0.35→0.16/0.22：背景已有全屏自适应压暗罩
-                    // （Seamless scrim1075 按封面亮度），⑤ 只补下半纵深防双压过黑。
+                    // 1075 下调 0.28/0.35→0.16/0.22 只给非 MV（背景已有全屏
+                    // 自适应压暗罩）；1077 MV 锁定页恢复原 0.28/0.35，
+                    // 1075 漏闸门曾把手机 MV 下半带亮。
                     if phone654 || padBig1060 {   // 1060 ⑤ 压暗同手机
                         let h794 = Device.windowSize.height
                         let r794 = W / h794
                         LinearGradient(stops: [
                             .init(color: .clear, location: 0),
                             .init(color: .clear, location: r794 * 0.9),
-                            .init(color: .black.opacity(0.16), location: min(1, r794 * 1.6)),
-                            .init(color: .black.opacity(0.22), location: 1)
+                            .init(color: .black.opacity(isMV914 ? 0.28 : (padBig1060 ? 0.30 : 0.16)), location: min(1, r794 * 1.6)),   // 1077 iPad标题压封面渐隐尾段，⑤补足scrim够不到的清晰封面
+                            .init(color: .black.opacity(isMV914 ? 0.35 : (padBig1060 ? 0.38 : 0.22)), location: 1)
                         ], startPoint: .top, endPoint: .bottom)
                         .frame(width: W, height: h794)
                         .position(x: W / 2 - o.x - (lyr ? 0 : dragX), y: h794 / 2 - o.y)   // 抵消封面拖动 offset，压暗不跟着滑

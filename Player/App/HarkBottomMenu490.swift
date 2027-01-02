@@ -155,7 +155,8 @@ struct HarkRootTabShell846<Content: View>: View {
             Tab("搜索", systemImage: "magnifyingglass", value: 4, role: .search) { Color.clear.toolbar(pad979 || hidden ? .hidden : .automatic, for: .tabBar) }
         }
         .modifier(BottomBarPad928(enabled: bottomBarOnPad928 && pad979))
-        .modifier(MinimizingPhone979(pad: pad979))   // 979 870 只留手机，iPad 胶囊常驻
+        .modifier(MinimizingPhone979(pad: pad979))   // 979 870 只留手机
+        .modifier(PadScrollMinimize1089(enabled: pad979))   // 1089 壳内胶囊下滑收回同根层（无迷你条，两圆相邻）
         .noBars669()           // 与影视 RootView 同：去顶底色块/滚动边缘模糊
         // 979 iPad 藏系统栏换同款底部胶囊（媒体库选中，点其余退出切根 tab，
         // 搜索走频道内 onSearch 不串频道）；手机 compact 原系统栏口径不变

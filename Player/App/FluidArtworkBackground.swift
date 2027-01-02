@@ -411,10 +411,11 @@ final class ArtworkFlowRenderer: @unchecked Sendable {
     }
     float2 spotCenter(uint i, float level, constant Uniforms &u) {
         float phase = float(i) * 1.7;
-        float2 home = u.fullSpots > 0.5 ? spotHomeFull1075[i] : spotHome[i];
+        float2 home = mix(spotHome[i], spotHomeFull1075[i], clamp(u.fullSpots, 0.0, 1.0));   // 1077 平滑迁移不跳变
         float2 outward = normalize(home - 0.5);
-        return home + float2(sin(u.time * 0.11 + phase), cos(u.time * 0.10 + phase * 1.3)) * 0.09
+        float2 c = home + float2(sin(u.time * 0.11 + phase), cos(u.time * 0.10 + phase * 1.3)) * 0.09
             + outward * level * 0.18;   // 793 光斑漂移+律动外扩加大
+        return clamp(c, float2(0.02), float2(0.98));   // 1077 顶底光斑不飘出画面削弱律动
     }
     float2 spotLensUV(float2 screenUV, constant Uniforms &u) {
         float2 aspect = u.size / min(u.size.x, u.size.y);
@@ -662,6 +663,7 @@ final class FluidBackgroundNativeView: UIView {
     private var targetCeiling795: Float = 1
     private var ceilingInit795 = false
     private var fullSpots1075 = false   // 1075 光斑全屏分布开关（MV 关）
+    private var fullSpotsValue1077: Float = 0   // 1077 平滑值，切换不跳变
     // 795 纹理失败退避：同图身份（key|指纹）失败计数 + 定时重试，上限 5 次
     private var desired795: (image: CGImage, id: ObjectIdentifier, key: String?, identity: String)?
     private var failIdentity795: String?
@@ -732,6 +734,7 @@ final class FluidBackgroundNativeView: UIView {
                 fullSpots1075: Bool = false) {
         let redraw = self.running != running || self.increasedContrast != increasedContrast
             || self.reducedMotion != reduceMotion || (reduceMotion && targetDark != (dark ? 1 : 0))
+            || self.fullSpots1075 != fullSpots1075 || abs(targetCeiling795 - ceilingCap795) > 0.001   // 1077 暂停/减弱动态切换也重绘
         self.running = running
         self.reducedMotion = reduceMotion
         self.increasedContrast = increasedContrast
@@ -741,11 +744,23 @@ final class FluidBackgroundNativeView: UIView {
         self.fullSpots1075 = fullSpots1075
         if !ceilingInit795 || reduceMotion || window == nil {
             ceiling795 = targetCeiling795
+            fullSpotsValue1077 = fullSpots1075 ? 1 : 0
             ceilingInit795 = true
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        fallback.colors = [UIColor(colors.primary).cgColor, UIColor(colors.secondary).cgColor]
+        // 1077 fallback渐变同受ceiling约束（原只shader封顶，纹理未就绪/Metal失败时浅色palette洗灰）
+        func capped1077(_ c: Color) -> CGColor {
+            let ui = UIColor(c)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+            let peak = max(r, g, b)
+            let cap = CGFloat(ceilingCap795)
+            guard peak > cap, peak > 0 else { return ui.cgColor }
+            let k = cap / peak
+            return UIColor(red: r * k, green: g * k, blue: b * k, alpha: a).cgColor
+        }
+        fallback.colors = [capped1077(colors.primary), capped1077(colors.secondary)]
         fallback.startPoint = .zero
         fallback.endPoint = CGPoint(x: 1, y: 1)
         fallback.opacity = dark ? 0.73 : 0.98
@@ -878,6 +893,7 @@ final class FluidBackgroundNativeView: UIView {
         guard window != nil, surface != nil, current != nil,
               running || needsFrame || previous != nil || abs(dark - targetDark) > 0.001
                 || abs(ceiling795 - targetCeiling795) > 0.001
+                || abs(fullSpotsValue1077 - (fullSpots1075 ? 1 : 0)) > 0.001
                 || (!reducedMotion && !motion.isAtRest) else {
             link?.invalidate()
             link = nil
@@ -899,6 +915,7 @@ final class FluidBackgroundNativeView: UIView {
         self.lastTime = now
         dark += (targetDark - dark) * Float(1 - exp(-delta / 0.25))
         ceiling795 += (targetCeiling795 - ceiling795) * Float(1 - exp(-delta / 0.25))
+        fullSpotsValue1077 += ((fullSpots1075 ? 1 : 0) - fullSpotsValue1077) * Float(1 - exp(-delta / 0.25))
         let live = running && (audio?.isLive ?? false)
         let onsets: (bass: Float, melody: Float) = audio?.takeOnsets() ?? (bass: 0, melody: 0)
         for i in 0..<FluidBackgroundMotion.bandCount {
@@ -921,7 +938,7 @@ final class FluidBackgroundNativeView: UIView {
             contrast: increasedContrast ? 1 : 0, energy: Float(motion.energy),
             bands: motion.bands.map(Float.init), pulse: Float(motion.pulse),
             melodyPulse: Float(motion.melodyPulse), melody: Float(motion.melody), detail: Float(motion.detail),
-            ceilingCap: ceiling795, fullSpots: fullSpots1075 ? 1 : 0)
+            ceilingCap: ceiling795, fullSpots: fullSpotsValue1077)
         let previous = previous
         if surface.isHidden {
             CATransaction.begin()

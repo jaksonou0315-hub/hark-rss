@@ -435,6 +435,7 @@ private struct RootOverlays569: ViewModifier {
             // 底部换手绘胶囊；手机 compact 两行口径原样
             .modifier(BottomBarPad928(enabled: Device.isPad && hSize929 == .regular))   // 928 tabBarOnly 防 iPad 侧边栏形态，979 系统栏本身已藏；983 手机横屏不套
             .modifier(MinimizingPhone979(pad: Device.isPad && hSize929 == .regular))
+            .modifier(PadScrollMinimize1089(enabled: Device.isPad && hSize929 == .regular))   // 1089 iPad 胶囊下滑收回同手机，手机不挂
             // 818 根搜索右滑拖动中藏真实迷你条（底栏在 SwipeBack 内藏），
             // 只留快照里的迷你条/底栏，消双影；滑出切 tab/回弹落定后恢复
             .modifier(MusicAccessory(active: music.active && !music.hideMini672 && !swipeStore818.dragging818, light785: miniLight785, pad979: Device.isPad && hSize929 == .regular, padBarHidden979: padHide979.hidden))   // 672 整理电台时操作栏替换迷你条；785 浅底翻深字；979 iPad 迷你条浮胶囊上方
@@ -443,13 +444,16 @@ private struct RootOverlays569: ViewModifier {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if Device.isPad, hSize929 == .regular, !padHide979.rootHidden979 {   // 983 壳/详情登记任一在场根胶囊让位
                     PadBottomBar979(selection: tab979,
-                                    fg: miniLight785 ? Color(red: 0.16, green: 0.13, blue: 0.11) : .white) { t in
+                                    fg: miniLight785 ? Color(red: 0.16, green: 0.13, blue: 0.11) : .white,
+                                    miniGap1089: music.active && !music.hideMini672 && !swipeStore818.dragging818 ? 420 : 0) { t in   // 1089 收回态给紧凑迷你条留位
                         tab979 = t   // 搜索同系统圆口径：lastTab 不变，搜索归属按来路分流
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.snappy(duration: 0.25), value: padHide979.rootHidden979)
+            .onChange(of: tab979) { _, _ in PadBarMinimize1089.shared.set1089(false) }   // 1089 切 tab 回展开态
+            .onChange(of: padHide979.rootHidden979) { _, hidden in if hidden { PadBarMinimize1089.shared.set1089(false) } }   // 进详情/壳先展开，回来不卡收回态
             .overlay { MusicExpandHost().environmentObject(engine) }
             .overlay { TrackMenu550Host().environmentObject(engine) }
             .overlay { BookSheet555Host() }

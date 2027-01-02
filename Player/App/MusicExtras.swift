@@ -821,17 +821,23 @@ struct MusicAccessory: ViewModifier {
     /// 浮在胶囊上方居中（胶囊藏起的详情页落回底部 16），不与胶囊重叠
     var pad979 = false
     var padBarHidden979 = false
+    @ObservedObject private var minimize1089 = PadBarMinimize1089.shared   // 1089 iPad 底栏收回联动
     @ViewBuilder
     func body(content: Content) -> some View {
         if pad979 {
+            // 1089 展开态居中 560 贴胶囊上方（用户定版短展开图）；底栏下滑
+            // 收回时迷你条落到选中圆/搜索圆中间同排、宽 420（图二，胶囊
+            // 侧 miniGap1089 同宽留位）；详情藏栏时落回底部 16 展开宽
+            let collapsed1089 = minimize1089.minimized1089 && !padBarHidden979
             content.overlay(alignment: .bottom) {
                 if active {
                     MiniPlayerBar(light785: light785) { MusicPresence.shared.showNowPlaying = true }
                         .dynamicTypeSize(.large)
-                        .frame(maxWidth: 560)
+                        .frame(maxWidth: collapsed1089 ? 420 : 560)
                         .padding(.horizontal, 12)
-                        .padding(.bottom, padBarHidden979 ? 16 : 80)   // 胶囊高56+底距16+间隔8
+                        .padding(.bottom, padBarHidden979 || collapsed1089 ? 16 : 80)   // 胶囊高56+底距16+间隔8
                         .animation(.snappy(duration: 0.25), value: padBarHidden979)
+                        .animation(.snappy(duration: 0.25), value: collapsed1089)
                 }
             }
         } else if #available(iOS 26.1, *) {

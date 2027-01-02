@@ -671,6 +671,9 @@ private struct MusicExpandStage: View {
             let padBig1060 = Device.isPad && hSize1022 == .regular && size.width >= 700 && size.width <= size.height
                 && !radio && !book && !t.isMV914
             let phone1067 = phoneBig719 && !t.isMV914   // 1067 手机音乐封面348居中，MV不动
+            // 1078 iPad 横屏宽窗（同 splitWide 口径）封面去玻璃框，只留圆角+影，飞行同步
+            let padWide1078 = padRegular1022 && !book && !radio && !t.isMV914
+                && size.width >= 900 && size.width > size.height
             let to: CGRect = {
                 if phone1067 {
                     if small { return CGRect(x: LyricsMiniArt.leading, y: insets.top + LyricsMiniArt.musicTop,
@@ -759,15 +762,15 @@ private struct MusicExpandStage: View {
                 }
                 .background {
                     // 1.23.382 飞行途中也带略大一圈的清玻璃框，落定与播放页大封面玻璃框衔接不跳
-                    // 1019 有声书浅色版封面无玻璃框
-                    if !big653 && !book {
+                    // 1019 有声书浅色版封面无玻璃框；1078 iPad 横屏同去框
+                    if !big653 && !book && !padWide1078 {
                         RoundedRectangle(cornerRadius: corner + 8, style: .continuous)
                             .fill(Color.white.opacity(0.07 * Double(cp)))
                             .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)
                     }
                 }
                 .overlay {
-                    if !big653 && !book {
+                    if !big653 && !book && !padWide1078 {   // 1078 iPad 横屏去玻璃框描边
                         RoundedRectangle(cornerRadius: corner + 8, style: .continuous)
                             .stroke(Color.white.opacity(0.55 * Double(cp)), lineWidth: 1.2)
                             .frame(width: r.width + 16 * cp, height: r.height + 16 * cp)

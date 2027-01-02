@@ -137,20 +137,48 @@ struct PodcastPlayerView: View {
     // + 进度/控制/胶囊约 207 + 简介卡定高 188 + 底部留白 12 ≈ 917，余量约 39 防矮屏挤压；
     // 整页不再上下滑动，长标题两行截断、长简介只在卡内滚动。
     private func narrowBody(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
-        // 678 按代码：封面260圆角22、标题居中、Slider、快退15/深圆80、简介卡、底五项
-        VStack(spacing: 0) {
-            cover678(x, side: min(260, size.width - 80, max(180, size.height * 0.30)))
-                .padding(.top, 14)
-            titles(m, x).padding(.horizontal, 26).padding(.top, 22)
-            controlsBlock(m, x, compact: true).padding(.horizontal, 26).padding(.top, 18)
-            PodIntroCard678(show: x.show, text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。")
-                .padding(.horizontal, 18).padding(.top, 22)
-            Spacer(minLength: 0)
-            PodPlayerOptions(m: m, show: x.show, onQueue: { showQueue = true })
-                .padding(.horizontal, 28).padding(.bottom, 8)
+        Group {
+            if size.width >= 600 {
+                padPortrait1088(m, x)          // 1088 iPad 竖屏固定尺寸（用户1087包，符号随批）
+            } else {
+                // 手机：原 678/978 代码原样
+                VStack(spacing: 0) {
+                    cover678(x, side: min(260, size.width - 80, max(180, size.height * 0.30)))
+                        .padding(.top, 14)
+                    titles(m, x).padding(.horizontal, 26).padding(.top, 22)
+                    controlsBlock(m, x, compact: true).padding(.horizontal, 26).padding(.top, 18)
+                    PodIntroCard678(show: x.show, text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。")
+                        .padding(.horizontal, 18).padding(.top, 22)
+                    Spacer(minLength: 0)
+                    PodPlayerOptions(m: m, show: x.show, onQueue: { showQueue = true })
+                        .padding(.horizontal, 28).padding(.bottom, 8)
+                }
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
         }
-        .frame(maxWidth: 560)   // 978 iPad 竖屏窄版封顶居中（背景全宽；手机宽<560 不变）
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// 1088 iPad 竖屏：封面 420、列宽 560，底栏跟在简介卡后面，整组上下居中
+    private func padPortrait1088(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
+        GeometryReader { g in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    cover678(x, side: 420)
+                    titles(m, x).padding(.horizontal, 26).padding(.top, 22)
+                    controlsBlock(m, x, compact: true).padding(.horizontal, 26).padding(.top, 18)
+                    PodIntroCard678(show: x.show, text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。")
+                        .padding(.horizontal, 18).padding(.top, 22)
+                    PodPlayerOptions(m: m, show: x.show, onQueue: { showQueue = true })
+                        .padding(.horizontal, 28).padding(.top, 28)
+                }
+                .frame(width: 560)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: g.size.height)       // 够高就居中，不够就滚
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
     }
 
     private func cover678(_ x: (show: PodcastShow, episode: PodcastEpisode), side: CGFloat) -> some View {
@@ -159,22 +187,56 @@ struct PodcastPlayerView: View {
             .shadow(color: Color.brown.opacity(0.3), radius: 17, y: 14)
     }
 
+    /// 1088 iPad 横屏 A 版（用户1087包）：封面 520（宽<1100 用 440）·右栏 440·间距 72·标题 30 两行·播放键 92·整组居中
     private func wideBody(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
-        HStack(alignment: .center, spacing: m.f(44)) {
-            cover678(x, side: min(size.width * 0.36, size.height - 170, 540))   // 978 宽屏封面与窄屏共用同一外观（去玻璃底/描边/内边距）
-            ScrollView {
-                VStack(spacing: m.f(18)) {
-                    titles(m, x)
-                    controlsBlock(m, x)
-                    PodIntroCard678(show: x.show, text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。")
+        let side: CGFloat = size.width >= 1100 ? 520 : 440
+        let colW: CGFloat = 440
+        let dur: Double = player.duration > 0 ? player.duration : (x.episode.duration ?? 0)
+        return GeometryReader { g in
+            ScrollView(.vertical, showsIndicators: false) {
+                HStack(alignment: .center, spacing: 72) {
+                    cover678(x, side: side)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(subtitle(x))
+                            .font(.system(size: 15)).foregroundStyle(PodAddTheme.ink2).lineLimit(1)
+                        Text(x.episode.title)
+                            .font(.system(size: 30, weight: .semibold))
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 8)
+                        errorLine1088.padding(.top, 6)
+                        PodScrubber(duration: dur, m: m).padding(.top, 24)
+                        PodTransport(m: m, big1088: true)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 24)
+                        PodPlayerOptions(m: m, show: x.show, onQueue: { showQueue = true })
+                            .padding(.top, 28)
+                        PodIntroCard678(show: x.show, text: x.episode.summary ?? x.show.summary ?? "这一期没有简介。")
+                            .padding(.top, 24)
+                    }
+                    .frame(width: colW, alignment: .leading)
                 }
-                .padding(.vertical, m.f(26))
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: g.size.height)
             }
-            .scrollIndicators(.hidden)
-            .frame(maxWidth: 540)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(.horizontal, m.f(40))
-        .frame(maxHeight: .infinity)
+    }
+
+    /// 横屏标题左对齐后，错误 / 加载行单独放（titles() 是居中版，横屏不用它）
+    @ViewBuilder private var errorLine1088: some View {
+        if let e = player.error {
+            Button { player.retryCurrent933() } label: {
+                Text("\(e) · 点按重试").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.75, green: 0.15, blue: 0.1))
+                    .lineLimit(2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(e)，点按重试")
+        } else if player.loading {
+            Text("正在加载…").font(.system(size: 13)).foregroundStyle(PodAddTheme.ink2)
+        }
     }
 
     private func titles(_ m: PodMetrics, _ x: (show: PodcastShow, episode: PodcastEpisode)) -> some View {
@@ -274,21 +336,22 @@ struct PodScrubber: View {
 /// 678 快退15玻璃圆56 / 深圆播放80白图标 / 快进15
 struct PodTransport: View {
     var m: PodMetrics
+    var big1088 = false   // 1088 iPad 横屏大档（间距44/播放92/图标32/圆60）；默认手机竖屏原样
     @ObservedObject private var player = MusicPlayer.shared
 
     var body: some View {
-        HStack(spacing: 34) {
+        HStack(spacing: big1088 ? 44 : 34) {
             round678("gobackward.15", "后退 15 秒") { skip(-15) }
             Button { player.toggle() } label: {
                 Group {
                     if player.loading { ProgressView().tint(.white) }
                     else {
                         Image(systemName: player.playing ? "pause.fill" : "play.fill")
-                            .font(.system(size: 28)).foregroundStyle(.white)
+                            .font(.system(size: big1088 ? 32 : 28)).foregroundStyle(.white)
                             .offset(x: player.playing ? 0 : 2)
                     }
                 }
-                .frame(width: 80, height: 80)
+                .frame(width: big1088 ? 92 : 80, height: big1088 ? 92 : 80)
                 .background(PodAddTheme.ink, in: Circle())
                 .contentShape(Circle())
             }
@@ -302,7 +365,7 @@ struct PodTransport: View {
         Button(action: action) {
             Image(systemName: icon).font(.title3.weight(.semibold))
                 .foregroundStyle(PodAddTheme.ink)
-                .frame(width: 56, height: 56).podPlayerGlassCircle()
+                .frame(width: big1088 ? 60 : 56, height: big1088 ? 60 : 56).podPlayerGlassCircle()
                 .contentShape(Circle())
         }
         .accessibilityLabel(label)

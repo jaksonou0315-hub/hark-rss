@@ -68,45 +68,38 @@ struct SageDesign: View {
     @State private var showPlayer = false
 
     var body: some View {
-        // 846 底栏换影视同款真系统 TabView 壳（前四媒体库/直播/来源/设置
-        // +搜索圆，与 RootView 一模一样）：原底部只有声音/混音/我三项自绘
-        // 胶囊（整条 interactive 玻璃吞点按）。内部三页改顶部胶囊保留，
-        // 点四项切根 tab 退出全屏（含媒体库重 tap 回音乐页），搜索回根搜索。
-        HarkRootTabShell846(
-            bottomBarOnPad928: true,   // 929 iPad 媒体库菜单回底部（同手机/阅读）
-            tint: .white,
-            onSearch: { HarkRootMenu490.switchTab(4); dismiss() },
-            onSelectRoot: { t in HarkRootMenu490.switchTab(t); dismiss() }
-        ) {
-            VStack(spacing: 0) {
-                tabBar
-                    .padding(.top, 4)
-                ZStack(alignment: .bottom) {
-                    Group {
-                        switch tab {
-                        case .sounds: SageSoundLibrary(onBack: { dismiss() })
-                        case .mixes: SageMixes().frame(maxWidth: JingSage.maxW)
-                        case .me: SageMe().frame(maxWidth: JingSage.maxW)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-
-                    if !mixer.active.isEmpty {
-                        JingNowBar { showPlayer = true }
-                            .frame(maxWidth: JingSage.maxW)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 10)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+        // 1086 环境音是单独通道，不套 app 底栏（846 影视同款四项壳撤下，
+        // 媒体库/直播/来源/设置+搜索圆不再显示，音乐迷你条也不再挂到壳上）；
+        // 声音/混音/我的三项胶囊从顶部回到底部，退出走声音页左上返回。
+        VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                Group {
+                    switch tab {
+                    case .sounds: SageSoundLibrary(onBack: { dismiss() })
+                    case .mixes: SageMixes().frame(maxWidth: JingSage.maxW)
+                    case .me: SageMe().frame(maxWidth: JingSage.maxW)
                     }
                 }
-                .animation(.snappy, value: mixer.active.isEmpty)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+                if !mixer.active.isEmpty {
+                    JingNowBar { showPlayer = true }
+                        .frame(maxWidth: JingSage.maxW)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .animation(.snappy, value: mixer.active.isEmpty)
+            tabBar   // 1086 回底部（悬浮播放条在其上方）
         }
         .background {
             ZStack { JingSage.bg; JingScene(strength: 0.55) }.ignoresSafeArea()
         }
         .foregroundStyle(JingSage.text)
         .preferredColorScheme(.dark)
+        .dynamicTypeSize(.large)   // 1086 字号锁定（原壳内口径保留）
+        .hidesPadBar979(shell: true)   // 1086 iPad 根胶囊让位（原壳登记保留，壳胶囊已无）
         .environmentObject(library)
         .sheet(isPresented: $showPlayer) {
             SagePlayer().environmentObject(mixer).environmentObject(library).environmentObject(alarm)
@@ -121,7 +114,7 @@ struct SageDesign: View {
         .onChange(of: alarm.ringing) { _, r in if r && !showPlayer { wakeCover = true } }
     }
 
-    // 846 内部三页胶囊移到顶部（底部让给影视同款四项底栏），声音/混音/我的功能项保留
+    // 1086 内部三页胶囊回底部（846 曾移到顶部让给 app 四项底栏，现 app 底栏不显示）
     private var tabBar: some View {
         HarkBottomMenu490(items: [
             HarkBottomMenuItem490(id: "sounds", title: "声音", icon: "square.grid.2x2", selected: tab == .sounds) { tab = .sounds },

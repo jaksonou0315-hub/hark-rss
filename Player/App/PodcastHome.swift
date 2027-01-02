@@ -39,9 +39,15 @@ struct MusicPodcastSection: View {
         let m = PodMetrics(width: width, regular: hSize == .regular)
         VStack(alignment: .leading, spacing: 0) { // 675 按代码：节头自带 top18/bottom10
             PodHomeTopBar(m: m)
-            continueBlock(m)
-            PodRecentUpdates(m: m, openPlayer: { showPlayer = true })
-            PodShelf(m: m)
+            if m.wide && width >= 1080 {          // 1084 横屏两栏（1087 用户1086包门槛900→1080）
+                wideBody1084(m)
+            } else if m.wide {                    // 1087 iPad 竖屏（用户1086包）
+                portraitBody1087(m)
+            } else {                              // 手机原样
+                continueBlock(m)
+                PodRecentUpdates(m: m, openPlayer: { showPlayer = true })
+                PodShelf(m: m)
+            }
         }
         .frame(maxWidth: 1100)   // 978 iPad 内容封顶居中（量宽量封顶后，列数/继续卡按封顶宽算；手机不变）
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
@@ -85,6 +91,108 @@ struct MusicPodcastSection: View {
                 PodContinueCard(m: m, openPlayer: { showPlayer = true })
                 if showRecent {
                     PodRecentListening(m: m, openPlayer: { showPlayer = true })
+                }
+            }
+        }
+    }
+
+    // MARK: - 1084 iPad 横屏两栏（用户1082包，符号随批1084）：左栏420继续听竖版大卡，
+    // 右栏最近收听2条并排·最近更新一行5个·订阅播客胶囊+一行6个
+    @ViewBuilder private func wideBody1084(_ m: PodMetrics) -> some View {
+        let rightW: CGFloat = max(300, width - 420 - 32)
+        HStack(alignment: .top, spacing: 32) {
+            // 左栏
+            VStack(alignment: .leading, spacing: 0) {
+                Text("继续听").font(.title3.bold())
+                    .padding(.top, 18).padding(.bottom, 10)
+                PodContinueTall1084(m: m, openPlayer: { showPlayer = true })
+            }
+            .frame(width: 420)
+
+            // 右栏
+            VStack(alignment: .leading, spacing: 0) {
+                recentPair1084(m)
+                updatesRow1084(m, rightW: rightW)
+                PodShelf(m: m, wide1084: true, rightW1084: rightW)
+            }
+            .frame(width: rightW, alignment: .leading)
+        }
+    }
+
+    /// 最近收听：两条并排
+    @ViewBuilder private func recentPair1084(_ m: PodMetrics) -> some View {
+        let list: [PodcastStore.Latest] = store.recentListening(2)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("最近收听").font(.title3.bold())
+                Spacer()
+            }
+            .padding(.top, 18).padding(.bottom, 10)
+            if list.isEmpty {
+                Text("听过的单集会出现在这里，下次接着听。")
+                    .font(.footnote).foregroundStyle(PodAddTheme.ink3)
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(list) { x in
+                        PodListenRow(item: x, m: m, openPlayer: { showPlayer = true })
+                            .frame(maxWidth: .infinity)
+                    }
+                    if list.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                }
+            }
+        }
+    }
+
+    /// 最近更新：一行 5 个，格宽按右栏算
+    @ViewBuilder private func updatesRow1084(_ m: PodMetrics, rightW: CGFloat) -> some View {
+        let list: [PodcastStore.Latest] = store.latest(5)
+        let gap: CGFloat = 12
+        let side: CGFloat = floor((rightW - gap * 4) / 5)
+        VStack(alignment: .leading, spacing: 0) {
+            PodSectionHeader(title: "最近更新", trailing: "近 7 天 \(store.weekCount()) 期", m: m)
+            if list.isEmpty {
+                Text("添加播客后，新出的单集会出现在这里。")
+                    .font(.footnote).foregroundStyle(PodAddTheme.ink3)
+            } else {
+                HStack(alignment: .top, spacing: gap) {
+                    ForEach(list) { x in PodUpdateCard(item: x, side: side, m: m) }
+                }
+            }
+        }
+    }
+
+    // MARK: - 1087 iPad 竖屏（用户1086包，符号随批1087）：继续听整宽大卡 + 最近收听 2×2
+    @ViewBuilder private func portraitBody1087(_ m: PodMetrics) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("继续听").font(.title3.bold())
+                .padding(.top, 18).padding(.bottom, 10)
+            PodContinueWide1087(m: m, openPlayer: { showPlayer = true })
+            recentGrid1087(m)
+            PodRecentUpdates(m: m, openPlayer: { showPlayer = true })   // 原样
+            PodShelf(m: m)                                               // 原样（oneRow）
+        }
+    }
+
+    /// 最近收听：2×2，固定行高 72
+    @ViewBuilder private func recentGrid1087(_ m: PodMetrics) -> some View {
+        let list: [PodcastStore.Latest] = store.recentListening(4)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("最近收听").font(.title3.bold())
+                Spacer()
+            }
+            .padding(.top, 18).padding(.bottom, 10)
+            if list.isEmpty {
+                Text("听过的单集会出现在这里，下次接着听。")
+                    .font(.footnote).foregroundStyle(PodAddTheme.ink3)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16),
+                                    GridItem(.flexible(), spacing: 16)],
+                          alignment: .leading, spacing: 12) {
+                    ForEach(list) { x in
+                        PodListenRow(item: x, m: m, openPlayer: { showPlayer = true })
+                            .frame(height: 72)
+                    }
                 }
             }
         }
@@ -221,6 +329,235 @@ struct PodContinueCard: View {
 
     private func toggle(_ x: PodcastStore.Latest, now: Bool) {
         if now { player.toggle() } else { start(x) }
+    }
+}
+
+// MARK: - 1084 继续听竖版大卡（iPad 横屏左栏）
+
+struct PodContinueTall1084: View {
+    var m: PodMetrics
+    var openPlayer: () -> Void
+    @ObservedObject private var store = PodcastStore.shared
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var resume = MusicResume.podcasts
+
+    private var item: PodcastStore.Latest? {
+        if let x = store.episode(for: player.current) {
+            return PodcastStore.Latest(show: x.show, episode: x.episode)
+        }
+        return store.recentListening(1).first ?? store.latest(1).first
+    }
+
+    var body: some View {
+        if let x = item {
+            card(x)
+        } else {
+            PodContinueCard(m: m, openPlayer: openPlayer)   // 空态沿用原卡
+        }
+    }
+
+    private func card(_ x: PodcastStore.Latest) -> some View {
+        let tid: String = PodcastStore.trackId(x.episode, x.show)
+        let now: Bool = player.current?.id == tid
+        let frac: Double = resume.progress(tid) ?? 0
+        let ink2 = Color(red: 0.42, green: 0.34, blue: 0.27)
+        return VStack(spacing: 0) {
+            Button { open(x, now: now) } label: {
+                VStack(spacing: 0) {
+                    MusicCover(cover: x.episode.image ?? x.show.artwork, size: 220, corner: 18,
+                               gen: (x.show.title, x.show.author))
+                        .shadow(color: .black.opacity(0.15), radius: 10, y: 5)
+                    Text(x.episode.title)
+                        .font(.system(size: 19, weight: .semibold)).lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 24)
+                    Text(x.show.title + " · " + meta(x))
+                        .font(.footnote).foregroundStyle(ink2).lineLimit(1)
+                        .padding(.top, 6)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PodPressStyle())
+
+            ProgressView(value: frac).tint(Color(red: 0.78, green: 0.41, blue: 0.16))
+                .padding(.top, 24)
+            Text(PodText.remain(tid, x.episode.duration) ?? "最新一集 · 未开始")
+                .font(.caption).foregroundStyle(ink2)
+                .padding(.top, 8)
+
+            Spacer(minLength: 16)
+
+            HStack(spacing: 44) {
+                skipButton("gobackward.15", -15, enabled: now)
+                Button { toggle(x, now: now) } label: {
+                    Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 60, height: 60)
+                        .background(Color(red: 0.17, green: 0.11, blue: 0.07), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PodPressStyle())
+                .accessibilityLabel(now && player.playing ? "暂停" : "继续收听")
+                skipButton("goforward.30", 30, enabled: now)
+            }
+            .padding(.bottom, 6)
+        }
+        .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 22)
+        .frame(maxWidth: .infinity, minHeight: 500)
+        .podAddGlass(24)
+    }
+
+    /// 只在这一集正在播放器里时可用（没起播时 seek 无意义）
+    private func skipButton(_ icon: String, _ step: Double, enabled: Bool) -> some View {
+        Button {
+            let target = min(max(0, player.elapsed + step), max(0, player.duration - 1))
+            player.seek(target)
+        } label: {
+            Image(systemName: icon).font(.system(size: 22, weight: .medium))
+                .foregroundStyle(PodAddTheme.ink)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PodPressStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel(step < 0 ? "后退 15 秒" : "前进 30 秒")
+    }
+
+    private func meta(_ x: PodcastStore.Latest) -> String {
+        var parts: [String] = []
+        if x.episode.date != nil { parts.append(PodText.ago(x.episode.date)) }
+        if let mm = PodText.minutes(x.episode.duration) { parts.append(mm) }
+        if parts.isEmpty { parts.append(x.show.author) }
+        return parts.joined(separator: " · ")
+    }
+    private func start(_ x: PodcastStore.Latest) {
+        player.play(store.tracks(x.show), start: x.show.episodes.firstIndex(of: x.episode) ?? 0)
+    }
+    private func open(_ x: PodcastStore.Latest, now: Bool) { if !now { start(x) }; openPlayer() }
+    private func toggle(_ x: PodcastStore.Latest, now: Bool) { if now { player.toggle() } else { start(x) } }
+}
+
+
+// MARK: - 1087 iPad 竖屏继续听整宽大卡（用户1086包 PodContinueWide1086，符号随批1087；
+// 卡高168·封面120·播放键52·标题19 固定尺寸，宽度跟内容列走）
+struct PodContinueWide1087: View {
+    var m: PodMetrics
+    var openPlayer: () -> Void
+    @ObservedObject private var store = PodcastStore.shared
+    @ObservedObject private var player = MusicPlayer.shared
+    @ObservedObject private var resume = MusicResume.podcasts
+
+    private let cardH: CGFloat = 168
+    private let coverSide: CGFloat = 120
+    private let playSide: CGFloat = 52
+    private let ink2 = Color(red: 0.42, green: 0.34, blue: 0.27)
+
+    private var item: PodcastStore.Latest? {
+        if let x = store.episode(for: player.current) {
+            return PodcastStore.Latest(show: x.show, episode: x.episode)
+        }
+        return store.recentListening(1).first ?? store.latest(1).first
+    }
+
+    var body: some View {
+        if let x = item {
+            card(x)
+        } else {
+            PodContinueCard(m: m, openPlayer: openPlayer)   // 空态沿用原卡
+        }
+    }
+
+    private func card(_ x: PodcastStore.Latest) -> some View {
+        let tid: String = PodcastStore.trackId(x.episode, x.show)
+        let now: Bool = player.current?.id == tid
+        let frac: Double = resume.progress(tid) ?? 0
+        return HStack(alignment: .center, spacing: 24) {
+            Button { open(x, now: now) } label: {
+                MusicCover(cover: x.episode.image ?? x.show.artwork, size: coverSide, corner: 16,
+                           gen: (x.show.title, x.show.author))
+                    .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+            }
+            .buttonStyle(PodPressStyle())
+
+            VStack(alignment: .leading, spacing: 0) {
+                Button { open(x, now: now) } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(x.episode.title)
+                            .font(.system(size: 19, weight: .semibold)).lineLimit(1)
+                        Text(x.show.title + " · " + meta(x))
+                            .font(.system(size: 13)).foregroundStyle(ink2).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PodPressStyle())
+
+                ProgressView(value: frac).tint(Color(red: 0.78, green: 0.41, blue: 0.16))
+                    .padding(.top, 16)
+                HStack {
+                    Text(now ? PodText.clock(player.elapsed) : "")   // 只有正在播这集时显示已播时间
+                    Spacer()
+                    Text(PodText.remain(tid, x.episode.duration) ?? "最新一集 · 未开始")
+                }
+                .font(.system(size: 11)).foregroundStyle(ink2).monospacedDigit()
+                .padding(.top, 6)
+
+                HStack(spacing: 24) {
+                    skipButton("gobackward.15", -15, enabled: now)
+                    Button { toggle(x, now: now) } label: {
+                        Image(systemName: now && player.playing ? "pause.fill" : "play.fill")
+                            .font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: playSide, height: playSide)
+                            .background(Color(red: 0.17, green: 0.11, blue: 0.07), in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PodPressStyle())
+                    .accessibilityLabel(now && player.playing ? "暂停" : "继续收听")
+                    skipButton("goforward.30", 30, enabled: now)
+                }
+                .padding(.top, 8)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, minHeight: cardH, maxHeight: cardH, alignment: .leading)
+        .podAddGlass(24)
+    }
+
+    private func skipButton(_ icon: String, _ step: Double, enabled: Bool) -> some View {
+        Button {
+            let target = min(max(0, player.elapsed + step), max(0, player.duration - 1))
+            player.seek(target)
+        } label: {
+            Image(systemName: icon).font(.system(size: 20, weight: .medium))
+                .foregroundStyle(PodAddTheme.ink)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PodPressStyle())
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel(step < 0 ? "后退 15 秒" : "前进 30 秒")
+    }
+
+    private func meta(_ x: PodcastStore.Latest) -> String {
+        var parts: [String] = []
+        if x.episode.date != nil { parts.append(PodText.ago(x.episode.date)) }
+        if let mm = PodText.minutes(x.episode.duration) { parts.append(mm) }
+        if parts.isEmpty { parts.append(x.show.author) }
+        return parts.joined(separator: " · ")
+    }
+    private func start(_ x: PodcastStore.Latest) {
+        player.play(store.tracks(x.show), start: x.show.episodes.firstIndex(of: x.episode) ?? 0)
+    }
+    private func open(_ x: PodcastStore.Latest, now: Bool) { if !now { start(x) }; openPlayer() }
+    private func toggle(_ x: PodcastStore.Latest, now: Bool) { if now { player.toggle() } else { start(x) } }
+}
+
+// 1087 PodText 原无 clock(_:)（PodcastPages.swift 只有 ago/day/stamp/minutes/remain/showLine），按用户包补
+extension PodText {
+    static func clock(_ t: Double) -> String {
+        let s = max(0, Int(t.rounded()))
+        let h = s / 3600, m = (s % 3600) / 60, ss = s % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, ss) : String(format: "%d:%02d", m, ss)
     }
 }
 
@@ -415,6 +752,8 @@ struct PodListenRow: View {
 
 struct PodShelf: View {
     var m: PodMetrics
+    var wide1084 = false          // 1084 iPad 横屏右栏：一行 6 个（默认手机原样）
+    var rightW1084: CGFloat = 0
     @ObservedObject private var store = PodcastStore.shared
     @AppStorage("podcast.shelfTab") private var selRaw = "全部"
 
@@ -474,7 +813,18 @@ struct PodShelf: View {
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 18)
             }
-            PodShelfGrid(shows: filtered, row: "pshelf-" + sel, m: m, addTile: false) // 675 全量四列格
+            if wide1084 {
+                let gap: CGFloat = 14
+                let side: CGFloat = floor((rightW1084 - gap * 5) / 6)
+                HStack(alignment: .top, spacing: gap) {
+                    ForEach(Array(filtered.prefix(6))) { s in
+                        PodShelfTile(show: s, row: "pshelf-" + sel, side: side, m: m)
+                    }
+                }
+            } else {
+                // 1084 补 oneRow: true（528 主页只一行，原来漏传）；675 全量四列格
+                PodShelfGrid(shows: filtered, row: "pshelf-" + sel, m: m, addTile: false, oneRow: true)
+            }
         }
     }
 

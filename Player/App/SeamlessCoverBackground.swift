@@ -22,6 +22,7 @@ private let seamlessLog795 = Logger(subsystem: "HarkPlayer", category: "Seamless
 struct CoverEdge {
     let strip: UIImage      // 12×1 像素，拉伸后是平滑的横向渐变
     let average: Color
+    var bright1077: Double = 0   // 1077 12×12网格90分位相对亮度（局部亮区口径，平均色会漏）
 
     private static let context = CIContext(options: [.useSoftwareRenderer: false])
 
@@ -61,7 +62,25 @@ struct CoverEdge {
             let color = Color(red: Double(px[0]) / 255,
                               green: Double(px[1]) / 255,
                               blue: Double(px[2]) / 255)
-            return CoverEdge(strip: UIImage(cgImage: stripCG), average: color)
+            // 1077 区域亮度：整图缩12×12逐格相对亮度取90分位，
+            // 上白下黑封面平均色亮度低估、strip只看底边，都测不到顶部亮区。
+            var grid = [UInt8](repeating: 0, count: 12 * 12 * 4)
+            let scaled1077 = ci.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+                .transformed(by: CGAffineTransform(scaleX: 12 / e.width, y: 12 / e.height))
+            context.render(scaled1077, toBitmap: &grid, rowBytes: 12 * 4,
+                           bounds: CGRect(x: 0, y: 0, width: 12, height: 12),
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            func lin1077(_ v: UInt8) -> Double {
+                let x = Double(v) / 255
+                return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+            }
+            var lums1077: [Double] = []
+            for i in 0..<(12 * 12) {
+                lums1077.append(0.2126 * lin1077(grid[i * 4]) + 0.7152 * lin1077(grid[i * 4 + 1]) + 0.0722 * lin1077(grid[i * 4 + 2]))
+            }
+            lums1077.sort()
+            let bright1077 = lums1077[min(lums1077.count - 1, Int(Double(lums1077.count) * 0.9))]
+            return CoverEdge(strip: UIImage(cgImage: stripCG), average: color, bright1077: bright1077)
         }.value
     }
 }
@@ -273,6 +292,13 @@ struct SeamlessCoverBackground<Fluid: View>: View {
                                 image: image, edge: shownEdge795,
                                 prerendered: prerender?.transition)
 
+                // 1077 新罩只盖新层（上一首淡出层自带旧罩，见下），
+                // 切歌不再亮闪/双压。
+                Color.black.opacity(scrim1075)
+                    .frame(width: w, height: h)
+                    .allowsHitTesting(false)
+                    .animation(.easeInOut(duration: 0.35), value: scrim1075)
+
                 // 795 High7：上一套 ①③ 盖在新层上 0.4s 淡出（与封面横滑
                 // spring 0.42 同步），切歌背景交叉淡化而非瞬切；淡出期间
                 // ② 流动层在下面已按自身 0.6s 纹理交叉过渡，露出时已是新图。
@@ -290,19 +316,15 @@ struct SeamlessCoverBackground<Fluid: View>: View {
                         transitionLayer(w: w, h: h, ch: ch, r: r,
                                         image: prev795.image, edge: prev795.edge,
                                         prerendered: prevPrerender?.transition)
+                        // 1077 上一首自带它自己的压暗罩随淡出层一起走
+                        Color.black.opacity(prev795.edge.map { Self.scrim1075($0) } ?? 0.35)
+                            .frame(width: w, height: h)
                     }
                     .frame(width: w, height: h)
                     .opacity(prevOpacity795)
                     .allowsHitTesting(false)
                 }
 
-                // 1075 自适应压暗罩：盖 ①②③ 与切歌淡出层，morphCover 清晰
-                // 封面在其上层不被压（封面原样），背景全屏等比降亮保色，
-                // 白字对比达标；切歌罩值 0.35s 平滑过渡不跳。
-                Color.black.opacity(scrim1075)
-                    .frame(width: w, height: h)
-                    .allowsHitTesting(false)
-                    .animation(.easeInOut(duration: 0.35), value: scrim1075)
             }
             .frame(width: w, height: h)
             .clipped()
@@ -398,7 +420,7 @@ struct SeamlessCoverBackground<Fluid: View>: View {
         let avgLuminance = 0.2126 * linear1075(Double(r))
             + 0.7152 * linear1075(Double(g))
             + 0.0722 * linear1075(Double(b))
-        let luminance = max(avgLuminance, stripStats1075(edge).luminance)
+        let luminance = max(avgLuminance, stripStats1075(edge).luminance, edge.bright1077)   // 1077 区域亮区入账
         guard luminance > 0.15 else { return 0 }
         return min(0.62, 1 - pow(0.15 / luminance, 1 / 2.4))
     }

@@ -84,16 +84,55 @@ extension View {
     }
 }
 
+/// 1089 iPad 底栏下滑收回（同手机 870 样子，用户定版图二）：iPad 系统栏
+/// 已藏、870 的 tabBarMinimizeBehavior 无栏可收，改手绘胶囊自己收——
+/// 内容下滑收成选中圆 + 搜索圆，迷你条紧凑版落两圆中间同排；回滑/回顶/
+/// 点选中圆展开。状态全局一份，根层与 846 壳共用（同一时刻只一处胶囊在场）。
+final class PadBarMinimize1089: ObservableObject {
+    static let shared = PadBarMinimize1089()
+    @Published private(set) var minimized1089 = false
+    func set1089(_ v: Bool) {
+        guard v != minimized1089 else { return }
+        withAnimation(.snappy(duration: 0.25)) { minimized1089 = v }
+    }
+}
+
+/// 1089 滚动驱动收回：挂在根/壳容器上读子 ScrollView 偏移（同 MusicPages
+/// 祖先挂 onScrollGeometryChange 口径）。只认纵向位移：横滑行 y 不变不触发；
+/// 回顶（y<40）必展开。手机不挂（enabled=false 原样走系统 870）。
+struct PadScrollMinimize1089: ViewModifier {
+    let enabled: Bool
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onScrollGeometryChange(for: CGFloat.self) { g in
+                (g.contentOffset.y + g.contentInsets.top).rounded()
+            } action: { old, y in
+                if y < 40 { PadBarMinimize1089.shared.set1089(false) }
+                else if y - old > 8 { PadBarMinimize1089.shared.set1089(true) }
+                else if old - y > 8 { PadBarMinimize1089.shared.set1089(false) }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// 979 iPad 底部玻璃胶囊：四文字标签 + 右侧独立搜索圆。
 /// selection 桥接现有根 tab 状态（0媒体库 1直播 2来源 3设置 4搜索），
 /// fg 随页面深浅翻（深页白字、浅页深字，同迷你条 785 口径）。
 struct PadBottomBar979: View {
     var selection: Int
     var fg: Color = .white
+    /// 1089 收回态中间给紧凑迷你条留的空位宽（根层有迷你条时传 420，
+    /// 壳内/无迷你条传 0 两圆相邻居中）
+    var miniGap1089: CGFloat = 0
     var onSelect: (Int) -> Void
     @Namespace private var ns979
+    @ObservedObject private var minimize1089 = PadBarMinimize1089.shared
 
     private let titles979 = ["媒体库", "直播", "来源", "设置"]
+    private let icons1089 = ["play.rectangle.fill", "antenna.radiowaves.left.and.right", "externaldrive.fill", "gearshape.fill"]
 
     /// 1002 菜单栏看不清（用户 iPad 影视截图：清玻璃胶囊压海报，
     /// 「来源」被海报颜色吞掉）：玻璃后垫实衬底——白字深页垫黑 58%、
@@ -110,17 +149,25 @@ struct PadBottomBar979: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 2) {
-                ForEach(0..<4, id: \.self) { i in
-                    item979(i)
+            if minimize1089.minimized1089 {
+                minimizedItem1089   // 1089 收回：只剩选中圆，点它展开不切 tab
+                if miniGap1089 > 0 {
+                    Color.clear.frame(width: miniGap1089, height: 56)   // 紧凑迷你条同排落位（MusicAccessory overlay）
                 }
+            } else {
+                HStack(spacing: 2) {
+                    ForEach(0..<4, id: \.self) { i in
+                        item979(i)
+                    }
+                }
+                .padding(4)
+                .glass(in: Capsule(), interactive: false)   // 846 玻璃只作背景不吞点按
+                .background(Capsule().fill(backing1002))   // 1002 实衬底垫玻璃后，压海报也看得清
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 4)   // 1002 与海报拉开层次
             }
-            .padding(4)
-            .glass(in: Capsule(), interactive: false)   // 846 玻璃只作背景不吞点按
-            .background(Capsule().fill(backing1002))   // 1002 实衬底垫玻璃后，压海报也看得清
-            .shadow(color: .black.opacity(0.25), radius: 12, y: 4)   // 1002 与海报拉开层次
 
             Button {
+                PadBarMinimize1089.shared.set1089(false)   // 1089 进搜索先展开，回页是展开态
                 withAnimation(.snappy(duration: 0.25)) { onSelect(4) }
             } label: {
                 Image(systemName: "magnifyingglass")
@@ -142,6 +189,35 @@ struct PadBottomBar979: View {
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity)
         .dynamicTypeSize(.large)   // 字号锁定 16 固定
+    }
+
+    /// 1089 收回态选中圆（图二）：56 圆、图标+小字、选中胶囊底色；
+    /// 搜索选中时左圆显媒体库（搜索圆在右高亮，点左圆回媒体库）
+    private var minimizedItem1089: some View {
+        let i = selection < 4 ? selection : 0
+        return Button {
+            if selection < 4 {
+                PadBarMinimize1089.shared.set1089(false)   // 点选中圆只展开，不重选/不退出壳
+            } else {
+                PadBarMinimize1089.shared.set1089(false)
+                withAnimation(.snappy(duration: 0.25)) { onSelect(0) }
+            }
+        } label: {
+            VStack(spacing: 1) {
+                Image(systemName: icons1089[i]).font(.system(size: 17, weight: .semibold))
+                Text(titles979[i]).font(.system(size: 9, weight: .semibold)).lineLimit(1)
+            }
+            .foregroundStyle(fg)
+            .frame(width: 56, height: 56)
+            .background(Circle().fill(fg.opacity(0.22)))
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glass(in: Circle(), interactive: false)
+        .background(Circle().fill(backing1002))
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
+        .accessibilityLabel("\(titles979[i])，点按展开底栏")
+        .accessibilityAddTraits(selection < 4 ? [.isSelected] : [])
     }
 
     private func item979(_ i: Int) -> some View {

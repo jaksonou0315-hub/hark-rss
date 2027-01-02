@@ -1,3 +1,40 @@
+## 1.23.1089 (1274)
+iPad迷你条+底栏下滑收回（叠1088，攒批不出包，用户定版短展开图+收回图二；手机不动）。展开态迷你条居中560贴胶囊上方（979原口径确认保留）；新增PadBarMinimize1089/PadScrollMinimize1089（PadTabBar979）：iPad regular内容下滑胶囊收成选中圆56（图标+小字）+搜索圆，迷你条宽420落两圆中间同排（MusicAccessory联动、根层miniGap1089留位），回滑/回顶/点选中圆展开，切tab/进详情自动展开；846壳胶囊同收回（无迷你条两圆相邻，点选中圆只展开不退出）。改PadTabBar979/MusicExtras/HarkPlayerApp/HarkBottomMenu490/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1088 (1273)
+播客播放页iPad（叠1087，攒批不出包，用户1087包，符号随批1088；手机窄屏原样一行没改）。只改PodcastPlayer.swift narrowBody/wideBody+PodTransport可选参数：①narrowBody宽≥600走padPortrait1088竖屏固定尺寸（封面420·列宽560·底栏紧跟简介卡间距28·整组上下居中放不下滚动），宽<600手机原678/978代码。②wideBody横屏A版：封面520（宽<1100用440）·右栏440·间距72·节目行15+标题30两行左对齐·errorLine1088错误重试/加载行·进度·大播放键·底五项·简介卡，整组居中放不下滚动。③PodTransport加big1088默认false（横屏间距44/播放92/图标32/快退圆60，手机竖屏34/80/28/56不变）。改PodcastPlayer/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1087 (1272)
+播客首页iPad竖屏（叠1086，攒批不出包，用户1086包，符号随批1087；手机/iPad横屏版式不动）。①MusicPodcastSection.body三段分支：m.wide&&width≥1080横屏两栏wideBody1084（门槛按包900→1080，宽900–1079的横屏分屏改走竖屏版）、else if m.wide竖屏portraitBody1087、else手机原样。②portraitBody1087：继续听整宽大卡+最近收听2×2（recentGrid1087固定行高72、格间距16/12、空态文案）+最近更新/书架原样。③新PodContinueWide1087：卡高168·封面120·播放键52·标题19固定尺寸，进度+已播/剩余时间、−15/播放/+30（未起播快退快进禁用变淡0.35，空态沿用原卡），清玻璃24。PodText原无clock(_:)按包补extension。改PodcastHome/project.yml/VERSIONS.md。未编译未真机验。
+## 1.23.1086 (1271)
+环境音首页底栏修复（叠1085，攒批不出包）：撤846影视同款app四项底栏壳（媒体库/直播/来源/设置+搜索圆不再显示，音乐迷你条不再挂壳），声音/混音/我的三项胶囊从顶部回到底部（悬浮播放条在其上方），退出走声音页左上返回；字号锁定与iPad根胶囊让位登记保留。改JingSageDesign/project.yml/VERSIONS.md。未编译未真机验。
+## 1.23.1085 (1270)
+电台播放页B版极简（叠1084，攒批不出包，用户1083包整段替换RadioNowPlayingView，符号随批1085；对外参数不改宿主不动）。方台标+装饰声波（RadioWave1085，真出声才动、其余静止变暗），黄铜旋钮/频率表盘删（BrassTuningKnob860/RadioFrequencyDial860及RotaryKnob860.swift整删），选台改底行列表钮弹列表（当前台金色声波标）。尺寸写死三档：手机宽<600台标300/播放72/台名28/声波300×40，iPad竖台标480/播放84/台名36/声波480×48/LIVE顶栏正中，iPad横台标520（宽<1100用440）/右栏420/间距72/LIVE顶栏正中；整组可用高居中，放不下整页滚动不缩放。LIVE/状态胶囊938口径（真出声红LIVE，其余灰底写连接中/缓冲中/重连/失败/已暂停）、台名下频率·地区·收藏序号·已收听、出错点按重试、底行收藏/定时/选台/分享、iPad音量条、台标下滑收起、字号锁定。改RadioNowPlayingView/project.yml/VERSIONS.md，删RotaryKnob860.swift。未编译未真机验。
+
+## 1.23.1084 (1269)
+播客首页iPad横屏两栏（叠1083，攒批不出包，用户1082包四处，符号随批1084；宽≥900两栏，手机/iPad竖屏版式不变）。①MusicPodcastSection.body分支m.wide&&width≥900走wideBody1084，否则原continueBlock/最近更新/书架。②wideBody1084：左栏420继续听竖版大卡，右栏最近收听2条并排（1条补空位）·最近更新一行5个（格宽按右栏算）·订阅播客胶囊+一行6个。③新PodContinueTall1084：封面220/标题19两行居中/节目·时间/进度+剩余时间/−15·播放60·+30（未起播快退快进禁用变淡，空态沿用原卡，minHeight500清玻璃24）。④PodShelf加wide1084/rightW1084默认手机原样，横屏一行6个；顺带手机书架PodShelfGrid补oneRow:true（528主页只一行原漏传；注：else分支无条件，iPad竖屏<900书架同截一行，包内代码如此）。改PodcastHome/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1083 (1268)
+电台首页iPad横屏两栏（叠1082，攒批不出包，用户1081包四处，符号随批1083；宽≥900两栏，手机/iPad竖屏不变）。①MusicRadioSection加width1083/rightW1083状态与wide1083分支，onGeometryChange量宽。②wideBody1083：左栏420竖版正在播放大卡+音量条+添加/收藏，右栏分类胶囊·热门5列×2行最多10个（tile按右栏宽算下限96）·最近收听2条并排。③RadioNowCard加tall默认false，tallCard1083台标200/状态/台名24/分类/收藏·播放56·分享，playButton加size参数默认52。④新RadioVolumeRow1083两端喇叭音量条。改RadioHome/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1082 (1267)
+iPad有声书横屏一次改完（叠1081，攒批不出包，用户1080包三处，只横屏、竖屏手机不动）。①padLandGroup1070：顶栏plain去圆底、封面离顶栏padding 8→20、groupW上限宽-96-32；封面预算按1077可用高直用口径等价换算426→438（用户包基于1074为availH扣insets/预算466，1077已修不双扣安全区不回退）、下限160→200。②topBar4001058加plain1082默认false：四圆底条件不创建、触控区44保留、chevron/ellipsis左右-12对齐内容边，竖屏调用默认圆底原样。③横屏文字稿右栏标题改顶部正中两行（文字稿26 bold+章节名15白65%居中），HStack左右32留白（1077已有）。改Audiobook/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1081 (1266)
+手机有声书顶栏图标并入抓手行、去圆底（叠1080，攒批不出包，用户1077方案）。phoneStack1058删独立Capsule段与topBar4001058调用，换grabberBar1081同行：抓手40×5居中，左chevron.down、右AirPlay/收藏/ellipsis，图标无圆底（plainIcon1081 19 semibold、ellipsis 18 semibold，触控区44，左右-12对齐32pt内容边），动作换topBar原调用（收起inOverlay collapse否则dismiss、RoutePickerButton、整书收藏toggleFavorite已收藏粉心、更多showMore555）；正在收听行padding top 12→8。顶栏高61→46，1080封面剩余空间自适应自动回收。iPad锁定不动（padStack仍topBar4001058 pad1070圆底原样）。改Audiobook/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1080 (1265)
+手机有声书封面按剩余空间自适应（叠1079，攒批不出包，用户1076方案A-D）。phoneStack1058删1077固定591预算：新增rest1080/box1080状态，VStack padding后frame(minHeight:)前onGeometryChange量内容高减coverSide得除封面外自然高，onScrollGeometryChange追加第三项容器可用高（containerSize减上下contentInsets）；coverSide上限min(300,宽-168)（32×2边距+20间距+84右栏，440宽上限272）、量到后取min(上限,max(170,box-rest-4))向下取整，未量到先上限。iPad regular锁定版式不动（窄窗compact走手机口径同自适应）。改Audiobook/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1079 (1264)
+修iPad有声书横屏开文字稿后转竖屏布局不切（叠1078，攒批不出包，用户视频纠正：非自动转竖，是转竖后仍停横版挤压）。根因：padStack1070横竖分支在GeometryReader外读Device.windowSize判定，旋转时无观察状态变化body不重算，分支停在横版。修：分支改GeometryReader量真实容器尺寸（宽>高且≥1000横版、否则竖版，1077窄窗门槛不变），旋转/分屏尺寸变化必重算；文字稿态竖版走既有padPortrait1070文字稿槽。方向不锁、跟随系统。改Audiobook/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1078 (1263)
+iPad音乐横屏歌词页改左40右60（叠1077，攒批不出包，用户选图1比例、不要竖线）。wideMetrics左栏宽：有歌词分栏且非MV时窗宽40%（右歌词栏maxWidth撑满余下60%，HStack spacing0无分隔竖线），无歌词整栏居中与MV锁定页保持原半屏50%不动；封面边长同受left-112约束（11寸仍约340、13寸约434），controlsBlock宽随左栏，wideCardRect封面落点改左栏正中（m.left/2）与左栏同弹簧。追加：iPad横屏封面去掉玻璃框（morphCover玻璃面+高光边/反光带+辉光整层不创建，飞行封面MusicExpand同步去框/描边），只留封面圆角16+黑影。改MusicPages/MusicExpand/project.yml/VERSIONS.md。未编译未真机验。
+
+## 1.23.1077 (1262)
+1071–1076自查全修含Medium（叠1076，攒批不出包，用户全修）。High章节名裁号：chapterName1071重写，「1章/第1章/第一章/Chapter 1/01」同号全裁干净，不同号/裁空/残量词不动。1075范围收回：全屏律动+ceiling0.46+钉深色只给手机/iPad竖屏大海报，MV/电台/iPad横屏/分屏卡片原样；手机MV⑤压暗恢复0.28/0.35。音乐Medium：Seamless路径ceiling传nil让strip封顶生效（内层固定0.46曾覆盖）；CoverEdge加12×12网格90分位区域亮度入scrim（上白下黑不漏）；切歌上一首自带旧罩随淡出、新罩只盖新层不亮闪双压；iPad竖屏⑤补0.30/0.38盖标题渐隐尾段；fallback渐变同受ceiling压暗；光斑分布平滑迁移+中心clamp+暂停切换重绘。有声书Medium：三端GeometryReader可用高直用不双扣安全区（封面预算手机avail-591/iPad竖avail-567/横avail-426，minHeight一屏）；横屏文字稿padding同口径不跳位；横屏门槛宽≥1000窄窗回竖版；文字稿态外层同禁滚；小封面右栏随缩不溢出；文字稿打开/换章强制居中当前句；生成中同空态居中。锁定页/海报通道不动。改Audiobook/MusicPages/SeamlessCoverBackground/FluidArtworkBackground/project.yml/VERSIONS.md。未编译未真机验。
+
 ## 1.23.1076 (1261)
 1075编译修复（用户出包）：Audiobook.swift titleBlock4001058 两行 `book?.artist.flatMap`/`t?.artist.flatMap` 可选链把 flatMap 绑到非可选 String 的字符序列上（$0 为 Character 无 isEmpty）编译错误，加括号改 `(book?.artist).flatMap`/`(t?.artist).flatMap` 走 Optional.flatMap。只修编译不改布局颜色功能。改Audiobook/project.yml/VERSIONS.md。未真机验。
 

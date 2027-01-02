@@ -17,6 +17,9 @@ struct MusicRadioSection: View {
     @State private var showSort = false
     @State private var askClearRecents938 = false   // 938 最近清除先确认
     @State private var cat = "全部"
+    @State private var width1083: CGFloat = 0   // 1083 iPad横屏两栏（用户1081包，宽≥900；手机/竖屏不变）
+    @State private var rightW1083: CGFloat = 0
+    private var wide1083: Bool { width1083 >= 900 }
 
     /// 分类胶囊筛过的台（全部 = 全部）
     private var filtered: [RadioStation] {
@@ -28,6 +31,8 @@ struct MusicRadioSection: View {
             header   // 460 全 UI 收一档（393 屏宽基准）
             if radio.stations.isEmpty {
                 emptyState
+            } else if wide1083 {
+                wideBody1083
             } else {
                 RadioNowCard(openPlayer: { showPlayer = true })
                     .frame(maxWidth: 640, alignment: .leading)
@@ -39,6 +44,9 @@ struct MusicRadioSection: View {
             }
         }
         .padding(.bottom, 20)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+            if abs(w - width1083) > 1 { width1083 = w }
+        }
         .frame(maxWidth: 1100)   // 978 iPad 内容封顶居中（背景在分页层全宽；手机宽<1100 不变）
         .frame(maxWidth: .infinity)
         .radioToastHost()
@@ -249,6 +257,109 @@ struct MusicRadioSection: View {
         return days < 30 ? "\(days) 天前" : d.formatted(.dateTime.month().day())
     }
 
+
+    // MARK: 1083 iPad横屏两栏（左420竖版正在播放大卡+音量+添加/收藏；右分类·热门5列×2行·最近2条并排）
+
+    private var wideBody1083: some View {
+        HStack(alignment: .top, spacing: 32) {
+            VStack(spacing: 14) {
+                RadioNowCard(openPlayer: { showPlayer = true }, tall: true)
+                RadioVolumeRow1083()
+                actionRowWide1083
+            }
+            .frame(width: 420)
+            VStack(alignment: .leading, spacing: 10) {
+                categoryRow
+                hotSectionWide1083
+                recentWide1083
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                if abs(w - rightW1083) > 1 { rightW1083 = w }
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private var actionRowWide1083: some View {
+        let h: CGFloat = RadioHomeMetrics.actionHeight
+        return HStack(spacing: 10) {
+            RadioAddCapsule(height: h) { showImport = true }
+            RadioFavCircle(size: h)
+        }
+    }
+
+    /// 热门电台：5列×2行最多10个；标题/查看全部同手机
+    private var hotSectionWide1083: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            RadioSectionHeader(title: "热门电台", horizontalPadding: 0,
+                               topPadding: 8, bottomPadding: 8) {
+                NavigationLink(value: MusicRoute.radio(.moreCat938(cat))) {
+                    HStack(spacing: 4) {
+                        Text("查看全部")
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold))
+                    }
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hit44(6)
+            }
+            let items: [RadioStation] = Array(filtered.prefix(10))
+            if items.isEmpty {
+                HStack(spacing: 10) {
+                    Text("这个分类还没有电台")
+                        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.65))
+                    Button("查看全部电台") { cat = "全部" }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(RadioStyle.gold)
+                        .buttonStyle(.plain).hit44(6)
+                }
+                .padding(.vertical, 8)
+            } else {
+                let gap: CGFloat = 16
+                let tile: CGFloat = max(96, ((rightW1083 - gap * 4) / 5).rounded(.down))
+                let pid: UUID? = playingId
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(tile), spacing: gap, alignment: .top), count: 5),
+                          alignment: .leading, spacing: 18) {
+                    ForEach(items) { s in
+                        RadioHotCard(station: s, width: tile, playing: pid == s.id)
+                    }
+                }
+            }
+        }
+    }
+
+    /// 最近收听：两条并排（没听过整块隐藏）
+    @ViewBuilder private var recentWide1083: some View {
+        let items: [RadioStation] = Array(radio.recentStations.prefix(2))
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                RadioSectionHeader(title: "最近收听", horizontalPadding: 0,
+                                   topPadding: 10, bottomPadding: 4) {
+                    Button("清除") { askClearRecents938 = true }
+                        .font(.system(size: 14)).foregroundStyle(.white.opacity(0.45))
+                        .buttonStyle(.plain).hit44(6)
+                }
+                HStack(alignment: .top, spacing: 24) {
+                    ForEach(items) { s in
+                        RadioStationRow(name: s.name,
+                                        detail: RadioPlayback938.statusText(for: s.id) ?? recentSub671(s),
+                                        isPlaying: playingId == s.id,
+                                        paused: !player.playing,
+                                        horizontalPadding: 0,
+                                        logo: { RadioLogo(station: s, size: 50, corner671: 12) },
+                                        onPlay: { RadioToast.shared.showIf(RadioPlay.tap(s)) })
+                        .lockedContextMenu { RadioStationMenu938(station: s) }
+                        .frame(maxWidth: .infinity)
+                    }
+                    if items.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                }
+            }
+        }
+    }
+
     // MARK: 添加电台 + 收藏
 
     private var actionRow: some View {
@@ -268,6 +379,7 @@ struct MusicRadioSection: View {
 
 struct RadioNowCard: View {
     let openPlayer: () -> Void
+    var tall: Bool = false   // 1083 iPad横屏左栏竖版大卡（默认false手机不变）
     @ObservedObject private var radio = RadioStore.shared
     @ObservedObject private var player = MusicPlayer.shared
 
@@ -282,7 +394,7 @@ struct RadioNowCard: View {
 
     var body: some View {
         if let s = station {
-            card(s)
+            if tall { tallCard1083(s) } else { card(s) }
         }
     }
 
@@ -325,7 +437,7 @@ struct RadioNowCard: View {
     }
 
     /// 琥珀实心圆播放键 52
-    private func playButton(_ s: RadioStation) -> some View {
+    private func playButton(_ s: RadioStation, size: CGFloat = 52) -> some View {
         let on: Bool = live && player.playing
         let busy: Bool = live && player.loading
         return Button {
@@ -337,16 +449,58 @@ struct RadioNowCard: View {
                     ProgressView().tint(RadioStyle.goldInk)
                 } else {
                     Image(systemName: on ? "pause.fill" : "play.fill")
-                        .font(.system(size: 20))
+                        .font(.system(size: size * 0.38))
                         .foregroundStyle(RadioStyle.goldInk)
                         .offset(x: on ? 0 : 2)
                 }
             }
-            .frame(width: 52, height: 52)
+            .frame(width: size, height: size)
             .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on ? "暂停" : (live && player.error != nil ? "重试播放" : "播放"))
+    }
+
+
+    /// 1083 竖版大卡：台标200居中、状态、台名24、分类、收藏·播放56·分享
+    private func tallCard1083(_ s: RadioStation) -> some View {
+        VStack(spacing: 0) {
+            Button(action: openPlayer) { RadioLogo(station: s, size: 200, corner671: 24) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("打开播放器")
+                .padding(.top, 28)
+            Text(RadioPlayback938.shortStatus(for: s.id) ?? "待播放")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(player.error != nil && live
+                                 ? Color(red: 1, green: 0.54, blue: 0.50) : RadioStyle.gold)
+                .padding(.top, 18)
+            Button(action: openPlayer) {
+                Text(s.name).font(.system(size: 24, weight: .heavy)).foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+            Text(live && player.error != nil ? "\(player.error ?? "") · 点播放重试" : RadioCategory.of(s))
+                .font(.system(size: 14)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                .padding(.top, 4)
+            HStack {
+                favButton(s)
+                Spacer()
+                playButton(s, size: 56)
+                Spacer()
+                shareButton(s)
+            }
+            .font(.system(size: 20))
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 22)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous)
+            .fill(Color(red: 0.08, green: 0.05, blue: 0.04).opacity(0.55)))
     }
 
     /// 收藏 · 分享 · 音量
@@ -506,5 +660,18 @@ struct RadioFavCircle: View {
         .buttonStyle(.plain)
         .hit44(2)
         .accessibilityLabel("我的收藏")
+    }
+}
+
+/// 1083 左栏音量条（卡片外，两端喇叭）
+struct RadioVolumeRow1083: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "speaker.fill").font(.system(size: 13))
+            SystemVolumeSlider(tint: .white).frame(height: 26)
+            Image(systemName: "speaker.wave.3.fill").font(.system(size: 13))
+        }
+        .foregroundStyle(.white.opacity(0.75))
+        .padding(.horizontal, 4)
     }
 }
